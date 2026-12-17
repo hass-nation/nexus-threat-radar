@@ -199,10 +199,14 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 `VITE_BASE_PATH=/nexus-threat-radar/` and deploys `web/dist` to
 <https://hass-nation.github.io/nexus-threat-radar/>. Pages is static-only:
 there is no gateway, NATS or ClickHouse there (and no Cloudflare token
-may ever be baked into a `VITE_*` variable), so the demo intentionally
-renders the GATEWAY OFFLINE / NO FEED state, with the globe, synthetic
-benchmark, WASM analytics and empty-table SQL console functional
-offline. DuckDB-Wasm falls back to its single-threaded MVP bundle where
+may ever be baked into a `VITE_*` variable), so the demo runs in static snapshot mode
+(`VITE_STATIC_DEMO=1`): it serves `data/demo-overview.json` — a frozen
+`/api/v1/overview` captured from the labelled synthetic-fixture pipeline
+by the CI integration job (artifact `demo-overview`) — bannered
+SYNTHETIC DEMO with timestamps shifted to page load, the stream client
+disabled, and replay reporting no stored history. Globe, charts,
+alerts and SQL console render from the snapshot; nothing is presented
+as live telemetry. DuckDB-Wasm falls back to its single-threaded MVP bundle where
 `SharedArrayBuffer` (COOP/COEP) is unavailable, as on Pages. Live data
 requires hosting the Zig gateway separately behind TLS + access
 control and rebuilding with absolute `VITE_GATEWAY_BASE` /

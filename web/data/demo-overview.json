@@ -1,0 +1,604 @@
+{
+  "generated_at": 1797527216856,
+  "data_state": "live",
+  "notice": "Aggregate Cloudflare Radar telemetry. Not individually observed attacks.",
+  "feed": {
+    "last_fetched_at": 1797527212861,
+    "latest_observation_at": 1797527212617,
+    "schema_version": 1,
+    "source": "cloudflare_radar",
+    "stale_after_ms": 3600000
+  },
+  "series": [
+    {
+      "series_key": "attacks.layer3.bytes.global",
+      "kind": "attack_l3",
+      "label": "SYNTHETIC FIXTURE — L3 bytes series",
+      "layer": "L3",
+      "unit": "bytes",
+      "agg_interval": "1h",
+      "normalization": "RAW_VALUES",
+      "points": [
+        {
+          "ts": 1797444412617,
+          "value": 2560000
+        },
+        {
+          "ts": 1797448012617,
+          "value": 2700000
+        },
+        {
+          "ts": 1797451612617,
+          "value": 2580000
+        },
+        {
+          "ts": 1797455212617,
+          "value": 2720000
+        },
+        {
+          "ts": 1797458812617,
+          "value": 2600000
+        },
+        {
+          "ts": 1797462412617,
+          "value": 2740000
+        },
+        {
+          "ts": 1797466012617,
+          "value": 2620000
+        },
+        {
+          "ts": 1797469612617,
+          "value": 2500000
+        },
+        {
+          "ts": 1797473212617,
+          "value": 2640000
+        },
+        {
+          "ts": 1797476812617,
+          "value": 2520000
+        },
+        {
+          "ts": 1797480412617,
+          "value": 2660000
+        },
+        {
+          "ts": 1797484012617,
+          "value": 2540000
+        },
+        {
+          "ts": 1797487612617,
+          "value": 2680000
+        },
+        {
+          "ts": 1797491212617,
+          "value": 2560000
+        },
+        {
+          "ts": 1797494812617,
+          "value": 2700000
+        },
+        {
+          "ts": 1797498412617,
+          "value": 2580000
+        },
+        {
+          "ts": 1797502012617,
+          "value": 2720000
+        },
+        {
+          "ts": 1797505612617,
+          "value": 2600000
+        },
+        {
+          "ts": 1797509212617,
+          "value": 2740000
+        },
+        {
+          "ts": 1797512812617,
+          "value": 2620000
+        },
+        {
+          "ts": 1797516412617,
+          "value": 2500000
+        },
+        {
+          "ts": 1797520012617,
+          "value": 2640000
+        },
+        {
+          "ts": 1797523612617,
+          "value": 2520000
+        },
+        {
+          "ts": 1797527212617,
+          "value": 2660000
+        }
+      ],
+      "observed_at": 1797527212617,
+      "fetched_at": 1797527212617,
+      "last_updated": 1797527212617,
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/attacks.layer3.bytes.global",
+      "confidence": 0,
+      "date_start": null,
+      "date_end": null,
+      "notice": "SYNTHETIC TEST FIXTURE — NOT CLOUDFLARE RADAR TELEMETRY. Pipeline integration test only."
+    },
+    {
+      "series_key": "attacks.layer7.requests.global",
+      "kind": "attack_l7",
+      "label": "SYNTHETIC FIXTURE — L7 requests series",
+      "layer": "L7",
+      "unit": "requests",
+      "agg_interval": "1h",
+      "normalization": "RAW_VALUES",
+      "points": [
+        {
+          "ts": 1797444412617,
+          "value": 1000
+        },
+        {
+          "ts": 1797448012617,
+          "value": 1010
+        },
+        {
+          "ts": 1797451612617,
+          "value": 1020
+        },
+        {
+          "ts": 1797455212617,
+          "value": 1030
+        },
+        {
+          "ts": 1797458812617,
+          "value": 1040
+        },
+        {
+          "ts": 1797462412617,
+          "value": 1000
+        },
+        {
+          "ts": 1797466012617,
+          "value": 1010
+        },
+        {
+          "ts": 1797469612617,
+          "value": 1020
+        },
+        {
+          "ts": 1797473212617,
+          "value": 1030
+        },
+        {
+          "ts": 1797476812617,
+          "value": 1040
+        },
+        {
+          "ts": 1797480412617,
+          "value": 1000
+        },
+        {
+          "ts": 1797484012617,
+          "value": 1010
+        },
+        {
+          "ts": 1797487612617,
+          "value": 1020
+        },
+        {
+          "ts": 1797491212617,
+          "value": 1030
+        },
+        {
+          "ts": 1797494812617,
+          "value": 1040
+        },
+        {
+          "ts": 1797498412617,
+          "value": 1000
+        },
+        {
+          "ts": 1797502012617,
+          "value": 1010
+        },
+        {
+          "ts": 1797505612617,
+          "value": 1020
+        },
+        {
+          "ts": 1797509212617,
+          "value": 1030
+        },
+        {
+          "ts": 1797512812617,
+          "value": 1040
+        },
+        {
+          "ts": 1797516412617,
+          "value": 1000
+        },
+        {
+          "ts": 1797520012617,
+          "value": 1010
+        },
+        {
+          "ts": 1797523612617,
+          "value": 1020
+        },
+        {
+          "ts": 1797527212617,
+          "value": 5000
+        }
+      ],
+      "observed_at": 1797527212617,
+      "fetched_at": 1797527212617,
+      "last_updated": 1797527212617,
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/attacks.layer7.requests.global",
+      "confidence": 0,
+      "date_start": null,
+      "date_end": null,
+      "notice": "SYNTHETIC TEST FIXTURE — NOT CLOUDFLARE RADAR TELEMETRY. Pipeline integration test only."
+    },
+    {
+      "series_key": "bgp.updates.global",
+      "kind": "bgp_updates",
+      "label": "SYNTHETIC FIXTURE — BGP updates series",
+      "layer": "BGP",
+      "unit": "updates",
+      "agg_interval": "1h",
+      "normalization": "RAW_VALUES",
+      "points": [
+        {
+          "ts": 1797444412617,
+          "value": 80
+        },
+        {
+          "ts": 1797448012617,
+          "value": 83
+        },
+        {
+          "ts": 1797451612617,
+          "value": 86
+        },
+        {
+          "ts": 1797455212617,
+          "value": 89
+        },
+        {
+          "ts": 1797458812617,
+          "value": 92
+        },
+        {
+          "ts": 1797462412617,
+          "value": 95
+        },
+        {
+          "ts": 1797466012617,
+          "value": 98
+        },
+        {
+          "ts": 1797469612617,
+          "value": 80
+        },
+        {
+          "ts": 1797473212617,
+          "value": 83
+        },
+        {
+          "ts": 1797476812617,
+          "value": 86
+        },
+        {
+          "ts": 1797480412617,
+          "value": 89
+        },
+        {
+          "ts": 1797484012617,
+          "value": 92
+        },
+        {
+          "ts": 1797487612617,
+          "value": 95
+        },
+        {
+          "ts": 1797491212617,
+          "value": 98
+        },
+        {
+          "ts": 1797494812617,
+          "value": 80
+        },
+        {
+          "ts": 1797498412617,
+          "value": 83
+        },
+        {
+          "ts": 1797502012617,
+          "value": 86
+        },
+        {
+          "ts": 1797505612617,
+          "value": 89
+        },
+        {
+          "ts": 1797509212617,
+          "value": 92
+        },
+        {
+          "ts": 1797512812617,
+          "value": 95
+        },
+        {
+          "ts": 1797516412617,
+          "value": 98
+        },
+        {
+          "ts": 1797520012617,
+          "value": 80
+        },
+        {
+          "ts": 1797523612617,
+          "value": 83
+        },
+        {
+          "ts": 1797527212617,
+          "value": 90
+        }
+      ],
+      "observed_at": 1797527212617,
+      "fetched_at": 1797527212617,
+      "last_updated": 1797527212617,
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/bgp.updates.global",
+      "confidence": 0,
+      "date_start": null,
+      "date_end": null,
+      "notice": "SYNTHETIC TEST FIXTURE — NOT CLOUDFLARE RADAR TELEMETRY. Pipeline integration test only."
+    }
+  ],
+  "geo": [
+    {
+      "cc": "US",
+      "name": "United States of America",
+      "layer": "L7",
+      "direction": "origin",
+      "value": 42,
+      "unit": "%",
+      "lat": 39.5385,
+      "lon": -97.4826,
+      "h3_r2": "8226e7fffffffff",
+      "h3_r3": "8326e4fffffffff",
+      "h3_r4": "8426e45ffffffff"
+    },
+    {
+      "cc": "DE",
+      "name": "Germany",
+      "layer": "L7",
+      "direction": "origin",
+      "value": 11.5,
+      "unit": "%",
+      "lat": 50.9617,
+      "lon": 9.6783,
+      "h3_r2": "821faffffffffff",
+      "h3_r3": "831facfffffffff",
+      "h3_r4": "841fac3ffffffff"
+    },
+    {
+      "cc": "BR",
+      "name": "Brazil",
+      "layer": "L7",
+      "direction": "target",
+      "value": 6.25,
+      "unit": "%",
+      "lat": -12.0987,
+      "lon": -49.5594,
+      "h3_r2": "828167fffffffff",
+      "h3_r3": "838166fffffffff",
+      "h3_r4": "8481661ffffffff"
+    },
+    {
+      "cc": "FR",
+      "name": "France",
+      "layer": "L7",
+      "direction": "target",
+      "value": 4.2,
+      "unit": "%",
+      "lat": 46.6961,
+      "lon": 2.5523,
+      "h3_r2": "821f97fffffffff",
+      "h3_r3": "831f94fffffffff",
+      "h3_r4": "841f94dffffffff"
+    },
+    {
+      "cc": "US",
+      "name": "United States of America",
+      "layer": "L3",
+      "direction": "origin",
+      "value": 31,
+      "unit": "%",
+      "lat": 39.5385,
+      "lon": -97.4826,
+      "h3_r2": "8226e7fffffffff",
+      "h3_r3": "8326e4fffffffff",
+      "h3_r4": "8426e45ffffffff"
+    }
+  ],
+  "flows": [
+    {
+      "layer": "L7",
+      "origin_cc": "US",
+      "origin_name": "United States of America",
+      "target_cc": "DE",
+      "target_name": "Germany",
+      "value": 4.3,
+      "unit": "%",
+      "origin_lat": 39.5385,
+      "origin_lon": -97.4826,
+      "target_lat": 50.9617,
+      "target_lon": 9.6783
+    },
+    {
+      "layer": "L7",
+      "origin_cc": "BR",
+      "origin_name": "Brazil",
+      "target_cc": "FR",
+      "target_name": "France",
+      "value": 1.4,
+      "unit": "%",
+      "origin_lat": -12.0987,
+      "origin_lon": -49.5594,
+      "target_lat": 46.6961,
+      "target_lon": 2.5523
+    }
+  ],
+  "outages": [
+    {
+      "id": "fixture-outage-1",
+      "event_type": "outage",
+      "scope": "country",
+      "description": "SYNTHETIC TEST FIXTURE — not a real outage",
+      "locations": [
+        "US"
+      ],
+      "asns": [
+        64496
+      ],
+      "start_date": "2026-12-17T00:00:00Z",
+      "end_date": null,
+      "outage_cause": "fixture",
+      "outage_type": "synthetic",
+      "data_source": "synthetic_test_fixture",
+      "linked_url": null
+    }
+  ],
+  "bgp_events": [
+    {
+      "description": "SYNTHETIC TEST FIXTURE — not a real BGP event",
+      "end_time": null,
+      "event_category": "hijack",
+      "event_type": "HIJACK",
+      "id": "fixture-hijack-1",
+      "origin_asns": [
+        64496
+      ],
+      "prefixes": [
+        "203.0.113.0/24"
+      ],
+      "source": "synthetic_test_fixture",
+      "start_time": "2026-12-17T00:00:00Z",
+      "target_asns": [
+        64497
+      ]
+    }
+  ],
+  "anomalies": [
+    {
+      "id": "24a7f9289e9cc610e77423da7de9fa37fcc16e7609f056fa6f3f917c00295db0",
+      "series_key": "attacks.layer7.requests.global",
+      "ts": 1797527212617,
+      "observed": 5000,
+      "baseline_median": 1020,
+      "baseline_mad": 10,
+      "modified_z": 268.45099999999996,
+      "delta_pct": 390.19607843137254,
+      "severity": "critical",
+      "direction": "above",
+      "method": "modified_z_score_mad",
+      "window_size": 23,
+      "detected_at": 1797527212861
+    }
+  ],
+  "provenance": [
+    {
+      "kind": "bgp_events",
+      "series_key": "bgp_events.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/bgp_events",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "flows",
+      "series_key": "flows.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/flows",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "geo",
+      "series_key": "geo.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/geo",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "outages",
+      "series_key": "outages.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/outages",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "series",
+      "series_key": "attacks.layer3.bytes.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/attacks.layer3.bytes.global",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "series",
+      "series_key": "attacks.layer7.requests.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/attacks.layer7.requests.global",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "series",
+      "series_key": "bgp.updates.global",
+      "source": "synthetic_test_fixture",
+      "source_url": "fixture://synthetic/bgp.updates.global",
+      "fetched_at": 1797527212617,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 4239,
+      "stale": false
+    },
+    {
+      "kind": "anomalies",
+      "series_key": "anomalies",
+      "source": "nexus_processor",
+      "source_url": "fixture://synthetic/attacks.layer7.requests.global",
+      "fetched_at": 1797527212861,
+      "observed_at": 1797527212617,
+      "confidence": 0,
+      "age_ms": 3995,
+      "stale": false
+    }
+  ]
+}

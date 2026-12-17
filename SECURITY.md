@@ -31,7 +31,9 @@ involved).
   set as a `VITE_*` variable, and never be baked into the static
   GitHub Pages build.
 - The GitHub Pages deployment is a static demo with no backend: it
-  cannot ingest or display live telemetry and holds no secrets.
+  serves a labelled synthetic fixture snapshot captured in CI
+  (`web/data/demo-overview.json`), cannot ingest or display live
+  telemetry, and holds no secrets.
 
 ## Scope notes
 

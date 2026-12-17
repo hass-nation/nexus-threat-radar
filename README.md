@@ -96,10 +96,13 @@ The frozen wire/API contract is in
 <https://hass-nation.github.io/nexus-threat-radar/> is a static build of
 the web terminal deployed by `.github/workflows/pages.yml`. GitHub Pages
 cannot run the gateway/NATS/ClickHouse pipeline (and no Cloudflare token
-may ever be baked into the build), so the demo intentionally shows the
-honest **GATEWAY OFFLINE / NO FEED** state: the WebGPU globe, the labelled
-synthetic benchmark, WASM analytics and the empty-table DuckDB SQL
-console work offline, and no telemetry is invented. For live data, host
+may ever be baked into the build), so the demo runs in static snapshot
+mode: it serves a frozen overview captured from the labelled
+synthetic-fixture pipeline in CI (`web/data/demo-overview.json`),
+bannered **SYNTHETIC DEMO — NOT LIVE TELEMETRY** throughout, with the
+globe, charts, alerts and SQL console populated from that snapshot and
+timestamps shifted to page load. No telemetry is invented: every row
+carries `synthetic_test_fixture` provenance. For live data, host
 `nexus-gateway` yourself (behind TLS + access control — it is a
 loopback-only service by default) and rebuild the web app pointing
 `VITE_GATEWAY_BASE` / `VITE_GATEWAY_WS` at it; see
