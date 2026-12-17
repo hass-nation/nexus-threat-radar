@@ -224,6 +224,8 @@ Raw summary: [`integration-summary.json`](../benchmarks/results/2026-12-17/integ
   processor-to-ClickHouse writes, gateway cold misses under load, and
   long-running memory under real traffic were not benchmarked.
 - **WebTransport**, **OTLP collector end-to-end**, **Nix flake evaluation**,
-  **Docker Compose startup**, and **GitHub Actions execution** were not
-  exercised in this environment. Details are in the root README and
-  [`compatibility.md`](compatibility.md).
+  and **Docker Compose startup** were not exercised in this environment.
+  The GitHub Actions `ci` workflow did pass on GitHub-hosted runners
+  ([run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)),
+  but it does not exercise these four items or live Radar ingestion. Details
+  are in the root README and [`compatibility.md`](compatibility.md).

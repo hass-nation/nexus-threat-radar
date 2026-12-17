@@ -205,8 +205,9 @@ Operational notes:
 
 ## Verification status
 
-Everything below was run on the build machine on 2026-12-17. Raw benchmark
-files are under [`benchmarks/results/2026-12-17/`](benchmarks/results/2026-12-17/).
+Everything below was run on the build machine on 2026-12-17, unless marked as
+the GitHub-hosted Actions run. Raw benchmark files are under
+[`benchmarks/results/2026-12-17/`](benchmarks/results/2026-12-17/).
 
 | Check | Result |
 | --- | --- |
@@ -224,7 +225,8 @@ files are under [`benchmarks/results/2026-12-17/`](benchmarks/results/2026-12-17
 | WebSocket fallback + NATS binary forwarding | passed (101, accept key, hello, upstream connected, 30-byte binary forwarded, pong) |
 | Cached overview latency | 500 requests: p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**; 0/500 ≥ 100 ms (loopback, fixture DB, new TCP connection per request) |
 | Synthetic WebGPU benchmark, 100,000 primitives | **114.2 FPS** (Intel gen-12lp, default headless Edge), **157.4 FPS** (NVIDIA Blackwell RTX 5070 Laptop, `--force_high_performance_gpu`); Edge 159 headless, 1600×1000 |
-| UI review | empty-feed state and labelled synthetic benchmark screenshots captured and inspected; no console exception observed (only Chromium's Windows `powerPreference` warning and, before the inline favicon fix, a favicon 404) |
+| UI review | empty-feed state and labelled synthetic benchmark screenshots captured and inspected; no console exception observed (only Chromium's Windows `powerPreference` warning; the earlier favicon 404 was fixed and the post-fix check showed no error) |
+| GitHub Actions `ci` (hosted) | **passed** — [run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777) on commit `54d490e`: Rust backend + benchmarks, FlatBuffers schema drift, SolidJS + WebGPU web client and Zig gateway all succeeded |
 
 ### Not verified, blocked, or out of scope
 
@@ -240,9 +242,6 @@ files are under [`benchmarks/results/2026-12-17/`](benchmarks/results/2026-12-17
   and the OTel collector config were not started. The image tags (NATS
   2.15.4-alpine, ClickHouse 27.1, OTel collector contrib 0.140.0) were not
   pulled. Local native/WSL binaries were used instead.
-- **GitHub Actions CI**: workflow is committed; it has not yet executed on
-  GitHub-hosted runners. Its individual commands were run locally where
-  possible (schema regeneration, tests, builds, bench smoke).
 - **OTLP collector integration**: Rust services initialise OTLP when
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set, but no collector was running during
   verification. Gateway span export is not implemented.

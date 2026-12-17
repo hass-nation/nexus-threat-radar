@@ -20,7 +20,7 @@ software could not be exercised here and is documented as unverified.
 | OTel Collector contrib | `0.140.0` in Compose profile (**not pulled**) | `ops/otel/collector.yaml` is a minimal OTLP HTTP/gRPC → debug config; schema may need adjustment for the selected collector release. | <https://github.com/open-telemetry/opentelemetry-collector-contrib/releases> |
 | Nix | Not installed on build machine | `flake.nix` is written using `nixpkgs/nixos-unstable`, `rust-overlay` and `flake-utils`; **not evaluated**, `flake.lock` not generated. It prefers `zig_0_14` and falls back to `zig`; attribute availability depends on the locked nixpkgs revision. | <https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-flake>, <https://github.com/oxalica/rust-overlay> |
 | Docker / Compose | Not running (daemon unavailable) | `compose.yaml` defines NATS, ClickHouse and optional `observability` profile OTel collector; **not started**, image tags not tested. Init SQL is mounted for fresh data directories and can be applied manually. | <https://docs.docker.com/compose/> |
-| GitHub Actions | Workflow committed, **not run on GitHub yet** | `.github/workflows/ci.yml` has jobs for Rust+WASM, Zig 0.14.1 (direct download), web (Node 24) and FlatBuffers schema drift. Local equivalents passed; Ubuntu runner specifics (e.g. Zig download URL, flatc clang++18 binary on `ubuntu-latest`) were not executed here. | <https://docs.github.com/actions> |
+| GitHub Actions | Hosted **Ubuntu runner** (run 50083837777) | `.github/workflows/ci.yml` jobs for Rust+WASM (tests, release build, bench smoke), Zig 0.14.1 (direct download, tests + ReleaseSafe build), web (Node 24, `npm ci`, tests, production build) and FlatBuffers schema drift all passed. Non-failing Node 20 deprecation annotations appear for pinned action versions. CI does not run Nix, Compose, OTLP, WebTransport or live Cloudflare ingestion. | <https://docs.github.com/actions> |
 
 ## Browser / web stack
 
@@ -67,10 +67,12 @@ software could not be exercised here and is documented as unverified.
   Safari WebGPU/WebTransport support differs; the Canvas2D fallback and
   WebSocket fallback are intended for those environments but were not
   exhaustively tested here.
-- **Nix/Compose/CI**: treated as reproducibility/delivery artifacts, not as
-  verified runtime paths. Check them on the target host before relying on
-  them; the Nix flake needs `nix flake lock` and evaluation, and Compose image
-  tags/OTel image version may need adjustment.
+- **Nix/Compose**: treated as reproducibility artifacts, not as verified
+  runtime paths. Check them on the target host before relying on them; the
+  Nix flake needs `nix flake lock` and evaluation, and Compose image tags/OTel
+  image version may need adjustment. CI has been verified on GitHub-hosted
+  Ubuntu (run 50083837777), but that workflow does not exercise Nix, Compose,
+  OTLP, WebTransport or live Radar ingestion.
 
 ## Reference documentation checked during design
 

@@ -19,7 +19,10 @@ daemon, no WebTransport server, CI not executed on GitHub).
   `flake.lock` not generated); **Docker daemon was unavailable** (Compose not
   started; image tags not pulled).
 - `.github/workflows/ci.yml` defines Rust/WASM, Zig, web and schema-drift
-  jobs. **Not run on GitHub yet**; equivalent local commands passed.
+  jobs. Hosted run [50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)
+  on commit `54d490e` passed all four jobs. GitHub reports non-failing Node 20
+  deprecation annotations for the pinned `actions/checkout@v4` and
+  `actions/setup-node@v4` actions.
 
 **Evidence:** architecture doc, schema + generated bindings, `flake.nix`,
 `compose.yaml`, `ops/`, CI workflow, `.gitignore`, `Cargo.lock`,
@@ -221,7 +224,7 @@ hosted CI tracked separately.
   screenshots, `.env.example`, Apache-2.0 LICENSE.
 - **Blocked/not verified:** live Cloudflare feed (missing token), WebTransport
   server, OTLP collector integration, Nix evaluation, Docker Compose startup,
-  GitHub Actions hosted run, real-data UI and production load characteristics.
-- GitHub publication: work is pushed to
+  real-data UI and production load characteristics.
+- GitHub publication: pushed to
   <https://github.com/hass-nation/nexus-threat-radar> (`main`) in milestone
-  commits; CI status on GitHub is not claimed until a hosted run exists.
+  commits; hosted CI run 50083837777 passed all jobs.
