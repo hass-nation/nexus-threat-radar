@@ -14,7 +14,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (40 tests, 5 files)
+npm test               # Vitest unit tests (42 tests, 6 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -156,12 +156,12 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 5 files, 40 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 6 files, 42 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
-  `vitest.config.ts` since the follow-up pass), SQL read-only guard, fuzzy
-  palette matching.
+  `vitest.config.ts` since the follow-up pass), gateway-client error
+  summarisation, SQL read-only guard, fuzzy palette matching.
 - `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.
 - Headless Edge checks at 1440×900 (software 2D fallback; no GPU):
   - Offline gateway: gateway-offline callout, empty charts, alert/replay panels

@@ -13,7 +13,7 @@ left as recorded evidence; this file records the new state.
 | # | Follow-up | Change |
 | --- | --- | --- |
 | 1 | Processor supervisor silently exited 0 on JetStream producer errors (reconnect never fired) | `nexus-processor`: producer completion/error now ends the session with `Err` for the supervisor (`&mut producer` select branch + channel-close error); unacked messages redeliver to the durable consumer. Dedupe hoisted from per-session to supervisor scope so it survives reconnects instead of resetting (and re-detecting/republishing anomalies) each session — `backend/crates/nexus-processor/src/main.rs` |
-| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **40 tests/5 files** (38 after this fix + 2 new URL tests) |
+| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **42 tests/6 files** (38 after this fix, +2 URL allowlist tests, +2 gateway-client error tests) |
 | 3 | GitHub Pages not set up; app 404s under a project subpath | See “GitHub Pages” below: env-driven Vite `base`, `BASE_URL`-relative WASM URL, new `pages.yml` workflow |
 | 4 | DuckDB-Wasm EH bundle needs `SharedArrayBuffer` (COOP/COEP), which GitHub Pages cannot set — `instantiate` failure was uncaught | `web/src/lib/duckdb.ts`: instantiate is wrapped; on failure it retries once with the single-threaded MVP bundle on a fresh worker/DB and reports `bundle: mvp` |
 
@@ -32,6 +32,8 @@ left as recorded evidence; this file records the new state.
 | 13 | CI supply-chain hygiene: Node-20-deprecated action majors, unchecksummed Zig/flatc downloads, no job timeouts | `actions/checkout`/`setup-node` → v5, SHA-256 verification of Zig 0.14.1 tarball (hash from ziglang.org index) and flatc zip (hash from the GitHub release asset digest), `timeout-minutes: 20` on all jobs |
 | 14 | Dead weight: unused direct `apache-arrow` dependency; `country_centroids.json` synced into `web/public` but never fetched | Direct dep removed (DuckDB’s own Arrow stays transitive), lockfile regenerated; centroids sync removed with an explanatory comment (Rust embeds the dataset; web gets coordinates in gateway rows) |
 | 15 | Repo hygiene/legal | `LICENSE` appendix copyright filled in, `NOTICE` added (Cloudflare/Natural Earth/H3/world-atlas/DuckDB/FlatBuffers credits), `web/package.json` gains `"license": "Apache-2.0"`, `SECURITY.md` (deployment posture: gateway/NATS auth+TLS warnings), `CONTRIBUTING.md`, Dependabot config for npm/cargo/Actions |
+
+| 16 | Gateway-offline banner dumped raw HTML 404 bodies (visible on the Pages demo) | `api.ts` summarises non-JSON error bodies (“gateway returned a non-JSON response — point `VITE_GATEWAY_BASE` at the Zig gateway…”) instead of truncating markup into the banner; covered by `web/tests/api.test.ts` |
 
 ## Investigated — deliberately not changed
 
@@ -170,9 +172,10 @@ left as recorded evidence; this file records the new state.
 
 ## Verification performed for this pass
 
-- Web (local, Node 24): `npm ci`, `npm test` (**40 passed, 5 files** —
-  includes the previously-excluded GPU math tests and the new URL
-  allowlist tests), `npm run build` at root base and with
+- Web (local, Node 24): `npm ci`, `npm test` (**42 passed, 6 files** —
+  includes the previously-excluded GPU math tests, the new URL
+  allowlist tests and the HTML-error summarisation tests),
+  `npm run build` at root base and with
   `VITE_BASE_PATH=/nexus-threat-radar/` (asset URLs and the embedded
   WASM URL verified in the output).
 - Rust/Zig: no `cargo`/`zig` on the analysis machine, so the backend

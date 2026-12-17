@@ -427,7 +427,7 @@ async fn consume_connection(cfg: &ProcessorConfig, dedupe: &mut BoundedDedupe) -
 
     let (tx, mut rx) = mpsc::channel::<JetStreamMessage>(cfg.channel_capacity);
     let producer_cfg = cfg.clone();
-    let producer = tokio::spawn(async move {
+    let mut producer = tokio::spawn(async move {
         let result = produce_messages(consumer, tx, producer_cfg).await;
         if let Err(error) = &result {
             warn!(error = %format!("{error:#}"), "JetStream producer stopped");

@@ -45,7 +45,12 @@ async function requestJson<T>(path: string, timeoutMs = 12_000): Promise<T> {
       if (parsed.error) message = parsed.error;
       else if (parsed.message) message = parsed.message;
     } catch {
-      // Non-JSON error body; keep the truncated text.
+      // Non-JSON error body (e.g. a static host's HTML 404 page on GitHub
+      // Pages): summarise instead of dumping raw markup into the banner.
+      if (/^\s*</.test(text)) {
+        message =
+          'gateway returned a non-JSON response — point VITE_GATEWAY_BASE at the Zig gateway (127.0.0.1:8080) for live data';
+      }
     }
     throw new ApiError(`HTTP ${response.status}: ${message}`, response.status);
   }
