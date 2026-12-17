@@ -214,6 +214,21 @@ production uses (no coordinates invented), so the gateway reports 5 geo rows.
 
 Raw summary: [`integration-summary.json`](../benchmarks/results/2026-12-17/integration-summary.json).
 
+### Hosted CI repeat
+
+GitHub Actions run
+[50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047)
+on commit `11e7f86` repeated the labelled fixture path on an Ubuntu runner with
+containerised NATS 2.15.4 and ClickHouse `26.11.23.9` (not the local
+27.1.1.437 install). The integration job prepared the isolated `nexus_it`
+schema (4 statements, 3 tables), built the processor, fixture publisher and
+gateway, published the seven labelled fixtures plus duplicate, and observed
+8 snapshots, 72 series points and 1 critical anomaly with production `nexus`
+untouched. The strict verifier reported **28 passed, 0 failed** both before and
+after the WebSocket smoke, and the gateway export/WS checks passed. This is
+still **synthetic fixture data**, not Cloudflare Radar telemetry. The workflow
+run passed all five jobs; logs are attached to that Actions run.
+
 ## 6. Not measured / blocked
 
 - **Live Cloudflare Radar ingestion**: `CLOUDFLARE_API_TOKEN` was not set, so
@@ -224,8 +239,11 @@ Raw summary: [`integration-summary.json`](../benchmarks/results/2026-12-17/integ
   processor-to-ClickHouse writes, gateway cold misses under load, and
   long-running memory under real traffic were not benchmarked.
 - **WebTransport**, **OTLP collector end-to-end**, **Nix flake evaluation**,
-  and **Docker Compose startup** were not exercised in this environment.
-  The GitHub Actions `ci` workflow did pass on GitHub-hosted runners
-  ([run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)),
-  but it does not exercise these four items or live Radar ingestion. Details
-  are in the root README and [`compatibility.md`](compatibility.md).
+  and **Docker Compose startup** were not exercised. Hosted CI runs
+  [50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)
+  and
+  [50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047)
+  passed; the newer workflow adds the fixture integration job using `docker run`
+  for NATS and ClickHouse, but it does not run Compose itself, Nix, OTLP,
+  WebTransport or live Radar ingestion. Details are in the root README and
+  [`compatibility.md`](compatibility.md).

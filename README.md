@@ -54,12 +54,12 @@ and limitations.
 | Ingestion | Rust 1.100.1 `nexus-ingest` + `nexus-core`: documented Radar fetch adapters, normalization, FlatBuffers `NXS1` encoding, token guard, bounded concurrency. |
 | Processing | Rust `nexus-processor`: durable JetStream pull consumer, bounded channel backpressure, bounded LRU dedupe, H3 via `h3o`, modified z-score/MAD anomaly detection, ClickHouse `JSONEachRow` inserts with retries. |
 | Streaming | NATS JetStream 2.15.4, stream `NEXUS_TELEMETRY`, durable consumer `nexus-processor`; no synthetic fallback. |
-| Storage | ClickHouse 27.1: `nexus.snapshots`, `nexus.series_points`, `nexus.anomalies` (`ReplacingMergeTree`, UTC `DateTime64(3)`). |
+| Storage | ClickHouse 27.1.1.437 (local) / `26.11.23.9` (CI image): `nexus.snapshots`, `nexus.series_points`, `nexus.anomalies` (`ReplacingMergeTree`, UTC `DateTime64(3)`). |
 | Gateway | Zig 0.14.1 `nexus-gateway`: JSON API, TTL cache with epoch invalidation, allowlisted series/replay queries, raw Apache Arrow IPC stream proxy, W3C trace context, WebSocket fallback with NATS binary forwarding. |
 | Web console | SolidJS 1.9 + Vite 8 + TypeScript 7: WebGPU globe (Canvas2D fallback), custom WGSL shaders, H3 overlays via `h3-js`, DuckDB-Wasm SQL console, FlatBuffers stream decode, WebTransport attempt with WebSocket fallback. |
 | Browser analytics | `analytics-wasm`: dependency-free Rust `cdylib` → `wasm32-unknown-unknown`, raw ABI v1 (modified z-score, baseline delta, anomaly count, Shannon entropy). |
 | Protocol | FlatBuffers schema `NXS1`, `schema_version = 1`, generated and drift-tested Rust + TypeScript bindings (flatc 26.12.11). |
-| Operations | `ops/clickhouse/init.sql`, `ops/nats/nats.conf`, `ops/otel/collector.yaml`, `compose.yaml`, `flake.nix`, GitHub Actions CI. |
+| Operations | `ops/clickhouse/init.sql`, `ops/nats/nats.conf`, `ops/otel/collector.yaml`, `compose.yaml`, `flake.nix`, GitHub Actions CI (unit/lint/build plus labelled fixture integration). |
 | Docs/evidence | Architecture contract, provenance, compatibility matrix, benchmark report with raw JSON, screenshots. |
 
 ```text
@@ -72,7 +72,7 @@ nexus-ingest (Rust) -- FlatBuffers NXS1 --> NATS JetStream NEXUS_TELEMETRY
 nexus-processor (Rust) -- dedupe, H3, MAD anomaly, ClickHouse HTTP inserts
         |
         v
-ClickHouse 27.x (nexus) <-- HTTP/ArrowStream -- nexus-gateway (Zig)
+ClickHouse (nexus) <-- HTTP/ArrowStream -- nexus-gateway (Zig)
         |                                            |
         | WebSocket fallback (/api/v1/stream)        | JSON API /api/v1/*
         v                                            v
@@ -97,13 +97,18 @@ not been evaluated here because Nix is not installed on the build machine.
 # 0. Optional on this machine: local toolchains installed under .tools/ (gitignored)
 source .tools/nexus-env.sh
 
-# 1. Infrastructure — Docker Compose (written but not run in the build environment)
+# 1. Infrastructure — Docker Compose (written but not started on the build machine)
+# Compose ClickHouse uses local dev credentials: user nexus, password nexus_local_dev.
+# Set the same values in .env when using Compose:
+#   NEXUS_CLICKHOUSE_USER=nexus NEXUS_CLICKHOUSE_PASSWORD=nexus_local_dev
+#   NEXUS_GATEWAY_CLICKHOUSE_USER=nexus NEXUS_GATEWAY_CLICKHOUSE_PASSWORD=nexus_local_dev
 docker compose up -d nats clickhouse
-docker compose exec -T clickhouse clickhouse-client --multiquery < ops/clickhouse/init.sql
+docker compose exec -T clickhouse clickhouse-client --user nexus --password nexus_local_dev --multiquery < ops/clickhouse/init.sql
 
 # Alternative: use any local NATS JetStream on 127.0.0.1:4222 and ClickHouse on
 # 127.0.0.1:8123, then apply ops/clickhouse/init.sql with clickhouse-client.
 # The build machine used Windows NATS 2.15.4 and ClickHouse 27.1.1.437 in WSL2.
+# Hosted CI verified NATS 2.15.4-alpine and ClickHouse 26.11.23.9 containers.
 
 # 2. Build
 bash analytics-wasm/build.sh
@@ -144,14 +149,16 @@ without inventing "live" data. **Use a separate database and never point a
 production deployment at it:**
 
 ```bash
-# Create an isolated shadow schema (replace nexus with nexus_it only in test DB)
-sed -e 's/CREATE DATABASE IF NOT EXISTS nexus;/CREATE DATABASE IF NOT EXISTS nexus_it;/' \
-    -e 's/nexus\./nexus_it./g' ops/clickhouse/init.sql \
-  | clickhouse-client --multiquery
+# Create the isolated nexus_it schema (drops/recreates only nexus_it; never touches nexus)
+node scripts/prepare-fixture-db.mjs
 
+# Pass ClickHouse credentials here if your server requires them
+# (for Compose local dev: NEXUS_CLICKHOUSE_USER=nexus NEXUS_CLICKHOUSE_PASSWORD=nexus_local_dev).
 NEXUS_CLICKHOUSE_DATABASE=nexus_it backend/target/release/nexus-processor &
 NEXUS_GATEWAY_DATABASE=nexus_it backend/gateway/zig-out/bin/nexus-gateway &
 backend/target/release/nexus-fixture     # publishes 7 labelled SYNTHETIC fixtures + 1 duplicate
+# Wait for 8 snapshots, then run the strict DB + gateway contract verifier:
+node scripts/verify-integration.mjs
 ```
 
 Every fixture envelope carries `source = synthetic_test_fixture`, a
@@ -221,12 +228,13 @@ the GitHub-hosted Actions run. Raw benchmark files are under
 | `npm run build` (web) | production build passed (`tsc --noEmit` + Vite); DuckDB-Wasm chunks are large (~35–41 MB) and trigger Vite's chunk-size warning |
 | `flatc 26.12.11` regeneration (Rust + TS) | byte-identical to committed bindings |
 | Live NATS + ClickHouse integration using labelled fixture DB | **passed** (8 snapshots, 72 points, 1 anomaly; duplicate suppressed; real `nexus` DB 0 rows) |
-| Gateway against real ClickHouse/NATS | **16/16** contract checks passed |
+| Gateway against real ClickHouse/NATS | **16/16** local contract checks passed; **28/28** strict verifier checks passed in hosted CI |
 | WebSocket fallback + NATS binary forwarding | passed (101, accept key, hello, upstream connected, 30-byte binary forwarded, pong) |
+| Labelled fixture integration (hosted CI) | **passed** in [run 50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047): NATS 2.15.4 + ClickHouse 26.11.23.9 containers → isolated `nexus_it` → processor → gateway; 8 snapshots, 72 points, 1 critical anomaly, 28/28 checks before and after WebSocket smoke; production `nexus` untouched |
 | Cached overview latency | 500 requests: p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**; 0/500 ≥ 100 ms (loopback, fixture DB, new TCP connection per request) |
 | Synthetic WebGPU benchmark, 100,000 primitives | **114.2 FPS** (Intel gen-12lp, default headless Edge), **157.4 FPS** (NVIDIA Blackwell RTX 5070 Laptop, `--force_high_performance_gpu`); Edge 159 headless, 1600×1000 |
 | UI review | empty-feed state and labelled synthetic benchmark screenshots captured and inspected; no console exception observed (only Chromium's Windows `powerPreference` warning; the earlier favicon 404 was fixed and the post-fix check showed no error) |
-| GitHub Actions `ci` (hosted) | **passed** — [run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777) on commit `54d490e`: Rust backend + benchmarks, FlatBuffers schema drift, SolidJS + WebGPU web client and Zig gateway all succeeded |
+| GitHub Actions `ci` (hosted) | **passed** — [run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777) on commit `54d490e` (four original jobs); latest [run 50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047) on commit `11e7f86` passed all five jobs, including the new labelled synthetic fixture integration job |
 
 ### Not verified, blocked, or out of scope
 
@@ -239,9 +247,11 @@ the GitHub-hosted Actions run. Raw benchmark files are under
   not evaluated, and `flake.lock` was not generated. Package attribute names
   may need adjustment on the target nixpkgs revision.
 - **Docker Compose**: the Docker daemon was not running here; `compose.yaml`
-  and the OTel collector config were not started. The image tags (NATS
-  2.15.4-alpine, ClickHouse 27.1, OTel collector contrib 0.140.0) were not
-  pulled. Local native/WSL binaries were used instead.
+  and the OTel collector config were not started. In hosted CI the NATS
+  2.15.4-alpine and ClickHouse `26.11.23.9` images did run via `docker run`
+  (not Compose); OTel collector contrib 0.140.0 was not pulled. Local
+  native/WSL binaries were used for the local checks. The Compose ClickHouse
+  user/password (`nexus` / `nexus_local_dev`) are local dev values only.
 - **OTLP collector integration**: Rust services initialise OTLP when
   `OTEL_EXPORTER_OTLP_ENDPOINT` is set, but no collector was running during
   verification. Gateway span export is not implemented.
@@ -255,8 +265,9 @@ the GitHub-hosted Actions run. Raw benchmark files are under
   available. The dashboard, charts, alert rules, replay, SQL console and
   country profile were exercised earlier with browser checks or unit tests, and
   the final screenshots show the no-feed and synthetic benchmark states.
-- **Production hardening**: no TLS, gateway auth, NATS/ClickHouse auth secrets,
-  graceful gateway shutdown/drain, or multi-node ClickHouse/NATS was tested.
+- **Production hardening**: no TLS, gateway auth, NATS auth, real secret
+  management (CI/Compose ClickHouse credentials are plain dev values), graceful
+  gateway shutdown/drain, or multi-node ClickHouse/NATS was tested.
 
 ## Measured results at a glance
 
@@ -271,7 +282,7 @@ Full hardware, commands, methodology and caveats:
 | Bounded pipeline, 200,000 messages / 64 queue | **5,715 msg/s**, 65.56 MB/s, 2.41 GB serialized, 33.14 MB peak working set | LRU grows to 100k entries; not a hard RSS cap proof |
 | Gateway cached `/api/v1/overview` | p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**, 1,004.6 req/s | loopback, real gateway + real ClickHouse, small fixture DB, new TCP connection per request, TTL cache |
 | WebGPU globe, 100,000 synthetic primitives | **114.2 FPS** Intel gen-12lp; **157.4 FPS** NVIDIA Blackwell (RTX 5070 Laptop) | headless Edge 159, 1600×1000, 5 s measurement after 36 warmup frames; synthetic overlay, not telemetry |
-| End-to-end fixture pipeline | 7 envelopes → 8 snapshots, 72 points, 1 critical anomaly; 16/16 gateway checks; WS smoke passed | synthetic test fixtures in isolated `nexus_it`; not Cloudflare data |
+| End-to-end fixture pipeline | 7 envelopes → 8 snapshots, 72 points, 1 critical anomaly; 16/16 local contract checks and 28/28 hosted strict verifier checks; WS smoke passed | synthetic test fixtures in isolated `nexus_it`; not Cloudflare data |
 
 ## Repository layout
 
@@ -283,14 +294,15 @@ analytics-wasm/           Rust cdylib -> WASM ABI v1 + verify.mjs + pkg/
 web/                      SolidJS + Vite app, WebGPU/WGSL, DuckDB-Wasm, tests
 schemas/                  nexus_telemetry.fbs + generated/rust + generated/ts
 data/                     country_centroids.json (Natural Earth label points, 174 countries)
-scripts/                  generate-country-centroids.mjs
+scripts/                  generate-country-centroids.mjs, prepare-fixture-db.mjs,
+                          verify-integration.mjs
 ops/                      clickhouse/init.sql, nats/nats.conf, otel/collector.yaml
 benchmarks/               gateway_latency.mjs, README.md, results/2026-12-17/*.json
 docs/                     architecture.md, data-provenance.md, compatibility.md,
                           benchmarks.md, milestones.md, screenshots/
 compose.yaml              NATS + ClickHouse (+ optional OTel collector profile)
 flake.nix                 reproducible dev shell (unevaluated here; see blockers)
-.github/workflows/ci.yml  Rust/WASM, Zig, web, schema drift jobs
+.github/workflows/ci.yml  Rust/WASM, Zig, web, schema drift and fixture integration jobs
 LICENSE                   Apache License 2.0
 ```
 

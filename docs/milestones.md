@@ -2,12 +2,12 @@
 
 Ten milestones defined in [`architecture.md`](architecture.md) §9. Status is
 reported honestly: code/tests/benchmarks that ran here are separated from
-items blocked by the environment (missing Cloudflare token, no Nix, no Docker
-daemon, no WebTransport server, CI not executed on GitHub).
+items blocked by the environment (missing Cloudflare token, no Nix, no local
+Docker daemon, no WebTransport server). Hosted CI results are recorded below.
 
 ## 1. Architecture, wire contract, and reproducible build infrastructure
 
-**Status:** complete in repository; Nix/Compose/CI run paths unverified.
+**Status:** complete in repository; hosted CI verified; Nix/Compose unverified.
 
 - Frozen contract in `docs/architecture.md`; environment template in
   `.env.example`; FlatBuffers schema `schemas/nexus_telemetry.fbs` (`NXS1`,
@@ -16,13 +16,19 @@ daemon, no WebTransport server, CI not executed on GitHub).
 - `flake.nix` dev shell (Nix 0.14 Zig/Rust stable + wasm target/Node/NATS/
   ClickHouse/flatc) and `compose.yaml` for NATS + ClickHouse + optional OTel
   collector are committed. **Nix was not installed** (flake unevaluated,
-  `flake.lock` not generated); **Docker daemon was unavailable** (Compose not
-  started; image tags not pulled).
-- `.github/workflows/ci.yml` defines Rust/WASM, Zig, web and schema-drift
-  jobs. Hosted run [50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)
-  on commit `54d490e` passed all four jobs. GitHub reports non-failing Node 20
-  deprecation annotations for the pinned `actions/checkout@v4` and
-  `actions/setup-node@v4` actions.
+  `flake.lock` not generated); **local Docker daemon was unavailable** (Compose
+  not started locally). Compose and CI pin NATS `2.15.4-alpine` and ClickHouse
+  `26.11.23.9`; the latter exists on Docker Hub and ran in hosted CI.
+- `.github/workflows/ci.yml` defines Rust/WASM, Zig, web, schema-drift and
+  synthetic-fixture integration jobs. Hosted run
+  [50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)
+  on commit `54d490e` passed all four original jobs. Hosted run
+  [50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047)
+  on commit `11e7f86` passed all five jobs, including the new integration job
+  that runs NATS, ClickHouse, processor, fixture publisher, gateway, strict
+  verifier (28/28 checks twice) and WebSocket smoke. GitHub reports
+  non-failing Node 20 deprecation annotations for the pinned
+  `actions/checkout@v4` and `actions/setup-node@v4` actions.
 
 **Evidence:** architecture doc, schema + generated bindings, `flake.nix`,
 `compose.yaml`, `ops/`, CI workflow, `.gitignore`, `Cargo.lock`,
@@ -98,12 +104,13 @@ not tested.
 - Authoritative DDL in `ops/clickhouse/init.sql` matching `nexus-core`
   row serializers exactly: `nexus.snapshots`, `nexus.series_points`,
   `nexus.anomalies` (`ReplacingMergeTree(ingested_at)`, UTC `DateTime64(3)`).
-- Applied to ClickHouse 27.1.1.437. End-to-end fixture run produced 8
-  snapshots, 72 series_points and 1 anomaly; gateway read them via HTTP
-  (`FINAL`, JSONEachRow), replayed snapshots, and exported ArrowStream bytes.
-  Production `nexus` database remained empty (0 rows in all tables).
-- No schema migration framework; DDL uses `IF NOT EXISTS`. Version 27.x tested
-  only.
+- Applied to ClickHouse 27.1.1.437 locally and `26.11.23.9` in hosted CI.
+  End-to-end fixture runs produced 8 snapshots, 72 series_points and 1 anomaly;
+  gateway read them via HTTP (`FINAL`, JSONEachRow), replayed snapshots, and
+  exported ArrowStream bytes. Production `nexus` database remained empty
+  (0 rows in all tables).
+- No schema migration framework; DDL uses `IF NOT EXISTS`. Versions 27.1.1.437
+  and 26.11.23.9 were tested; other versions were not.
 
 **Evidence:** `ops/clickhouse/init.sql`, `backend/crates/nexus-core/src/clickhouse.rs`,
 `docs/benchmarks.md` §5, `integration-summary.json`.
@@ -227,4 +234,6 @@ hosted CI tracked separately.
   real-data UI and production load characteristics.
 - GitHub publication: pushed to
   <https://github.com/hass-nation/nexus-threat-radar> (`main`) in milestone
-  commits; hosted CI run 50083837777 passed all jobs.
+  commits; hosted CI run 50083837777 passed the four original jobs on
+  `54d490e`, and run 50088259047 passed all five jobs (including the labelled
+  fixture integration job) on `11e7f86`.

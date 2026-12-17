@@ -49,7 +49,7 @@ nexus-processor (Rust, tokio)
   - optional anomaly envelopes back to nexus.telemetry.v1.anomalies
         |
         v
-ClickHouse 27.x (database nexus; ReplacingMergeTree tables)
+ClickHouse (database nexus; ReplacingMergeTree tables; 26.11.23.9 CI image, 27.1.1.437 local)
         ^
         | HTTP interface (read-only SELECTs) + ArrowStream export
 nexus-gateway (Zig 0.14.1)
@@ -457,8 +457,10 @@ exist) gives Zig 0.14.1, Rust stable + wasm target, flatc and nats-server on
 PATH and configures the MinGW linker. `.tools/` is ignored by git.
 
 WSL Ubuntu services (not committed): `~/nexus-services/nats-server` (2.15.4)
-and `~/nexus-services/clickhouse` (27.1.1). Docker compose and Nix flake are
-the reproducible alternatives for other machines.
+and `~/nexus-services/clickhouse` (27.1.1). Docker Compose and the Nix flake
+are the reproducible alternatives for other machines; hosted CI verified the
+NATS 2.15.4-alpine and ClickHouse 26.11.23.9 images with `docker run`, while
+Compose itself and Nix remain unrun here.
 
 Default local endpoints: NATS `nats://127.0.0.1:4222`, ClickHouse
 `http://127.0.0.1:8123`, gateway `http://127.0.0.1:8080`, web dev server

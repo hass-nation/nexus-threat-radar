@@ -5,8 +5,12 @@
 #   docker compose up -d nats clickhouse
 #   docker compose --profile observability up -d otel-collector
 #
+# ClickHouse uses local dev credentials only: nexus / nexus_local_dev.
+# Set the same values in .env before starting the Rust/Zig services:
+#   NEXUS_CLICKHOUSE_USER=nexus NEXUS_CLICKHOUSE_PASSWORD=nexus_local_dev
+#   NEXUS_GATEWAY_CLICKHOUSE_USER=nexus NEXUS_GATEWAY_CLICKHOUSE_PASSWORD=nexus_local_dev
 # Then initialise the schema once:
-#   docker compose exec -T clickhouse clickhouse-client --multiquery < ops/clickhouse/init.sql
+#   docker compose exec -T clickhouse clickhouse-client --user nexus --password nexus_local_dev --multiquery < ops/clickhouse/init.sql
 # (The init SQL is also mounted into /docker-entrypoint-initdb.d for fresh
 #  ClickHouse data directories; running it manually is idempotent.)
 name: nexus
@@ -54,7 +58,7 @@ services:
       - clickhouse-data:/var/lib/clickhouse
       - ./ops/clickhouse/init.sql:/docker-entrypoint-initdb.d/nexus-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "clickhouse-client --user nexus --password nexus_local_dev --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
