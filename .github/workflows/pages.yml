@@ -44,11 +44,12 @@ jobs:
         working-directory: web
         env:
           VITE_BASE_PATH: /nexus-threat-radar/
-          VITE_STATIC_DEMO: '1'
+          # VITE_STATIC_DEMO is set only on the build command below so the
+          # test step runs against the default (gateway) client paths.
         run: |
           npm ci
           npm test
-          npm run build
+          VITE_STATIC_DEMO=1 npm run build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
       - uses: actions/upload-pages-artifact@v3
