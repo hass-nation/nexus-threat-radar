@@ -23,7 +23,7 @@ import {
   saveAlertRules,
   type AlertRuleConfig,
 } from './lib/alerts';
-import { getHealth, getMeta, getOverview, getReplay, STATIC_DEMO } from './lib/api';
+import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact } from './lib/format';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
@@ -31,6 +31,8 @@ import { modifiedZScore } from './lib/stats';
 import { StreamClient, transportLabel, type StreamStatus } from './lib/stream';
 import {
   emptyOverview,
+  LIVE_SERIES_KEY_ORDER,
+  LIVE_SERIES_META,
   SERIES_KEY_ORDER,
   SERIES_META,
   type DataState,
@@ -195,6 +197,7 @@ export function App() {
     if (usingReplay()) return { label: 'REPLAY BUFFER', tone: 'amber' };
     if (STATIC_DEMO) return { label: 'SYNTHETIC DEMO', tone: 'amber' };
     if (gatewayError()) return { label: 'GATEWAY OFFLINE', tone: 'red' };
+    if (LIVE_PUBLIC) return { label: 'LIVE PUBLIC FEED', tone: 'green' };
     const ov = liveOverview();
     if (!ov) return { label: 'CONNECTING', tone: 'dim' };
     switch (ov.data_state) {
@@ -889,7 +892,7 @@ export function App() {
     document.addEventListener('fullscreenchange', onFullscreenChange);
 
     streamClient = new StreamClient({
-      enabled: !STATIC_DEMO,
+      enabled: !STATIC_DEMO && !LIVE_PUBLIC,
       onEnvelope: (envelope, byteLength) => {
         setFramesReceived((count) => count + 1);
         const receivedAt = Date.now();
@@ -1112,15 +1115,15 @@ export function App() {
                 <div class="panel-kicker">SIGNAL ANALYSIS</div>
                 <h2 class="panel-title">LAYER TRENDS</h2>
               </div>
-              <span class="mini-chip tone-green">CF RADAR · AGG</span>
+              <span class="mini-chip tone-green">{LIVE_PUBLIC ? 'PUBLIC APIS · LIVE' : 'CF RADAR · AGG'}</span>
             </header>
             <div class="charts-stack">
-              <For each={SERIES_KEY_ORDER}>
+              <For each={LIVE_PUBLIC ? LIVE_SERIES_KEY_ORDER : SERIES_KEY_ORDER}>
                 {(key, index) => (
                   <ChartCard
                     index={index()}
                     seriesKey={key}
-                    accent={SERIES_META[key]?.accent ?? 'green'}
+                    accent={SERIES_META[key]?.accent ?? LIVE_SERIES_META[key]?.accent ?? 'green'}
                     series={seriesFor(key)}
                     anomalies={overview()?.anomalies ?? []}
                     nowMs={nowMs()}
@@ -1130,7 +1133,9 @@ export function App() {
               </For>
             </div>
             <div class="truth-note">
-              AGGREGATE CLOUDFLARE RADAR TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA
+              {LIVE_PUBLIC
+                ? 'LIVE PUBLIC-API DATA (IODA + RIPE RIS) · SOURCES SHOWN PER PANEL · EMPTY PANELS MEAN NO VALIDATED DATA'
+                : 'AGGREGATE CLOUDFLARE RADAR TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA'}
             </div>
           </section>
         </section>

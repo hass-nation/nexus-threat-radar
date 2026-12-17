@@ -14,7 +14,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (45 tests, 6 files)
+npm test               # Vitest unit tests (48 tests, 6 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -156,7 +156,7 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 6 files, 45 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 6 files, 48 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -199,15 +199,19 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 `VITE_BASE_PATH=/nexus-threat-radar/` and deploys `web/dist` to
 <https://hass-nation.github.io/nexus-threat-radar/>. Pages is static-only:
 there is no gateway, NATS or ClickHouse there (and no Cloudflare token
-may ever be baked into a `VITE_*` variable), so the demo runs in static snapshot mode
-(`VITE_STATIC_DEMO=1`): it serves `data/demo-overview.json` — a frozen
-`/api/v1/overview` captured from the labelled synthetic-fixture pipeline
-by the CI integration job (artifact `demo-overview`) — bannered
-SYNTHETIC DEMO with timestamps shifted to page load, the stream client
-disabled, and replay reporting no stored history. Globe, charts,
-alerts and SQL console render from the snapshot; nothing is presented
-as live telemetry. DuckDB-Wasm falls back to its single-threaded MVP bundle where
-`SharedArrayBuffer` (COOP/COEP) is unavailable, as on Pages. Live data
-requires hosting the Zig gateway separately behind TLS + access
-control and rebuilding with absolute `VITE_GATEWAY_BASE` /
-`VITE_GATEWAY_WS` values.
+may ever be baked into a `VITE_*` variable), so the Pages build sets
+`VITE_LIVE_PUBLIC=1`: the browser fetches live public APIs directly —
+IODA `/v2/outages/events` (24h country outage events → geo shares +
+outage list), IODA `/v2/signals/raw` BGP visibility for US/DE/JP
+(charts), and RIPE RIS Live `wss://ris-live.ripe.net/v1/ws/` UPDATE
+announcements from RRC21 (BGP events, accumulated in-page) — labelled
+LIVE PUBLIC FEED with per-source provenance; the gateway stream client
+is disabled and replay reports no stored history. DuckDB-Wasm falls
+back to its single-threaded MVP bundle where `SharedArrayBuffer`
+(COOP/COEP) is unavailable, as on Pages. Cloudflare Radar data still
+requires hosting the Zig gateway separately (with a Radar token)
+behind TLS + access control and rebuilding with absolute
+`VITE_GATEWAY_BASE` / `VITE_GATEWAY_WS` values. Locally,
+`VITE_STATIC_DEMO=1` instead serves the frozen fixture snapshot at
+`data/demo-overview.json` (captured by the CI integration job,
+artifact `demo-overview`), bannered SYNTHETIC DEMO.

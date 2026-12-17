@@ -1,11 +1,12 @@
 name: pages
 
-# Static GitHub Pages demo of the web terminal. There is no gateway,
+# GitHub Pages deployment of the web terminal. There is no gateway,
 # NATS or ClickHouse on Pages (and no Cloudflare token may ever be baked
-# into a VITE_* variable): VITE_STATIC_DEMO=1 serves a frozen snapshot
-# captured from the labelled synthetic-fixture pipeline in CI
-# (web/data/demo-overview.json), bannered SYNTHETIC DEMO everywhere —
-# never presented as live telemetry.
+# into a VITE_* variable): VITE_LIVE_PUBLIC=1 makes the browser fetch
+# live, keyless public APIs directly — IODA outage events/signals and
+# the RIPE RIS Live BGP websocket — labelled LIVE PUBLIC FEED with real
+# per-source provenance. (VITE_STATIC_DEMO=1 remains available locally
+# for the captured fixture snapshot; Pages does not use it.)
 on:
   push:
     branches: [main]
@@ -44,12 +45,12 @@ jobs:
         working-directory: web
         env:
           VITE_BASE_PATH: /nexus-threat-radar/
-          # VITE_STATIC_DEMO is set only on the build command below so the
+          # VITE_LIVE_PUBLIC is set only on the build command below so the
           # test step runs against the default (gateway) client paths.
         run: |
           npm ci
           npm test
-          VITE_STATIC_DEMO=1 npm run build
+          VITE_LIVE_PUBLIC=1 npm run build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
       - uses: actions/upload-pages-artifact@v3

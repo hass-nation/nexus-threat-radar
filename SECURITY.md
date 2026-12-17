@@ -30,10 +30,11 @@ involved).
   from the process environment. It must never be committed, never be
   set as a `VITE_*` variable, and never be baked into the static
   GitHub Pages build.
-- The GitHub Pages deployment is a static demo with no backend: it
-  serves a labelled synthetic fixture snapshot captured in CI
-  (`web/data/demo-overview.json`), cannot ingest or display live
-  telemetry, and holds no secrets.
+- The GitHub Pages deployment has no backend and holds no secrets: the
+  visitor's browser fetches live public APIs directly (IODA and RIPE
+  RIS Live, both keyless/CORS-enabled as documented in
+  `docs/followups.md`). It never contains a Cloudflare token; Radar
+  data requires the self-hosted gateway path above.
 
 ## Scope notes
 

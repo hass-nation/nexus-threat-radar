@@ -1,4 +1,5 @@
 import { Show } from 'solid-js';
+import { LIVE_PUBLIC, STATIC_DEMO } from '../lib/api';
 
 export interface TopBarProps {
   nowMs: number;
@@ -42,7 +43,8 @@ export function TopBar(props: TopBarProps) {
           {props.stateLabel}
         </span>
         <span class="readout">
-          <span class="readout-key">SRC</span>CF RADAR
+          <span class="readout-key">SRC</span>
+          {LIVE_PUBLIC ? 'IODA·RIS LIVE' : STATIC_DEMO ? 'DEMO SNAPSHOT' : 'CF RADAR'}
         </span>
         <span class="readout">
           <span class="readout-key">FRESH</span>

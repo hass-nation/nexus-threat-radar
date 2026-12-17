@@ -13,7 +13,7 @@ left as recorded evidence; this file records the new state.
 | # | Follow-up | Change |
 | --- | --- | --- |
 | 1 | Processor supervisor silently exited 0 on JetStream producer errors (reconnect never fired) | `nexus-processor`: producer completion/error now ends the session with `Err` for the supervisor (`&mut producer` select branch + channel-close error); unacked messages redeliver to the durable consumer. Dedupe hoisted from per-session to supervisor scope so it survives reconnects instead of resetting (and re-detecting/republishing anomalies) each session — `backend/crates/nexus-processor/src/main.rs` |
-| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **45 tests/6 files** (38 after this fix, +2 URL allowlist tests, +2 gateway-client error tests, +3 static-demo tests) |
+| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **48 tests/6 files** (38 after this fix, +2 URL allowlist tests, +2 gateway-client error tests, +3 static-demo tests, +3 live-API mapper tests) |
 | 3 | GitHub Pages not set up; app 404s under a project subpath | See “GitHub Pages” below: env-driven Vite `base`, `BASE_URL`-relative WASM URL, new `pages.yml` workflow |
 | 4 | DuckDB-Wasm EH bundle needs `SharedArrayBuffer` (COOP/COEP), which GitHub Pages cannot set — `instantiate` failure was uncaught | `web/src/lib/duckdb.ts`: instantiate is wrapped; on failure it retries once with the single-threaded MVP bundle on a fresh worker/DB and reports `bundle: mvp` |
 
@@ -34,7 +34,8 @@ left as recorded evidence; this file records the new state.
 | 15 | Repo hygiene/legal | `LICENSE` appendix copyright filled in, `NOTICE` added (Cloudflare/Natural Earth/H3/world-atlas/DuckDB/FlatBuffers credits), `web/package.json` gains `"license": "Apache-2.0"`, `SECURITY.md` (deployment posture: gateway/NATS auth+TLS warnings), `CONTRIBUTING.md`, Dependabot config for npm/cargo/Actions |
 
 | 16 | Gateway-offline banner dumped raw HTML 404 bodies (visible on the Pages demo) | `api.ts` summarises non-JSON error bodies (“gateway returned a non-JSON response — point `VITE_GATEWAY_BASE` at the Zig gateway…”) instead of truncating markup into the banner; covered by `web/tests/api.test.ts` |
-| 17 | Pages demo showed GATEWAY OFFLINE — no gateway can run on static hosting | Static demo mode (`VITE_STATIC_DEMO=1`, Pages workflow only): the client serves a frozen snapshot captured from the real fixture pipeline (CI integration job captures `/api/v1/overview` as the `demo-overview` artifact; committed at `web/data/demo-overview.json`), labels everything SYNTHETIC DEMO with a banner rail, disables the stream client, and shifts snapshot timestamps to page load (`shiftDemoTimestamps`). No token or gateway is involved on Pages; live data still requires hosting the gateway yourself |
+| 17 | Pages demo showed GATEWAY OFFLINE — no gateway can run on static hosting | Static demo mode (`VITE_STATIC_DEMO=1`): the client serves a frozen snapshot captured from the real fixture pipeline (CI integration job captures `/api/v1/overview` as the `demo-overview` artifact; committed at `web/data/demo-overview.json`), labels everything SYNTHETIC DEMO with a banner rail, disables the stream client, and shifts snapshot timestamps to page load (`shiftDemoTimestamps`). Initially used by Pages; superseded there by item 18, still available for local demo builds |
+| 18 | Pages must show **live** data via APIs, not a snapshot | Live public-API mode (`VITE_LIVE_PUBLIC=1`, Pages workflow): the browser fetches IODA `/v2/outages/events` + `/v2/signals/raw` (bgp, US/DE/JP reference series) and streams RIPE RIS Live UPDATE announcements over WebSocket (RRC21), mapped into the Overview shape with real per-source provenance and LIVE PUBLIC labelling throughout (top bar, charts, globe, intelligence panels, truth note, producer-copy conditionals). 60s client cache; no keys, no token in the bundle. Verified live in a browser: geo shares, charts and RIS announcements all populate from the network |
 
 ## Investigated — deliberately not changed
 
@@ -99,11 +100,9 @@ left as recorded evidence; this file records the new state.
 6. **SG/sub-110m centroids decision** (see above): supplement from
    50m with explicit per-country provenance, or accept the gap
    permanently and say so in `data-provenance.md`.
-7. **Static demo snapshot mode — done** (item 17 above): the Pages
-   build now serves a bannered synthetic snapshot captured from the
-   fixture pipeline in CI, so charts/SQL/globe overlays render with
-   rows instead of the GATEWAY OFFLINE state. It remains unmistakably
-   labelled synthetic and never passes as telemetry.
+7. **Static demo snapshot mode — done, then superseded on Pages by
+   live mode** (items 17–18): the snapshot mode remains for local/demo
+   builds; the Pages build now fetches live IODA/RIS data instead.
 8. **Lint gate:** no ESLint anywhere (generated files carry
    `eslint-disable` comments for a nonexistent config). Add
    eslint+typescript config, a `lint` script and a CI step; expect a
@@ -163,21 +162,29 @@ left as recorded evidence; this file records the new state.
   `ANALYTICS_WASM_URL` is built from `import.meta.env.BASE_URL` so the
   WASM fetch works under the subpath. DuckDB `?url` assets respect
   `base` automatically. Local dev/default builds are unaffected.
-- Runtime expectation: static only. `/api/v1/*` 404s resolve to the
-  designed GATEWAY OFFLINE / NO FEED states; the synthetic GPU
-  benchmark remains explicitly bannered. A public gateway must never
-  be the unauthenticated Zig service exposed as-is (see `SECURITY.md`).
+- Runtime: static hosting with live client-side data. The Pages build
+  sets `VITE_LIVE_PUBLIC=1` (build command only, so its `npm test` step
+  exercises the gateway client): the visitor's browser calls IODA and
+  opens a RIPE RIS Live websocket directly — no gateway, NATS,
+  ClickHouse or token is involved, and nothing is baked into the
+  bundle. Without that flag the app keeps the designed GATEWAY
+  OFFLINE / NO FEED behaviour against `/api/v1`. A public gateway must
+  never be the unauthenticated Zig service exposed as-is
+  (see `SECURITY.md`).
 - Artifact caveat: `dist` is ~80MB, almost all of it the two
   DuckDB-Wasm engines (lazy-fetched on first SQL-console open).
 
 ## Verification performed for this pass
 
-- Web (local, Node 24): `npm ci`, `npm test` (**45 passed, 6 files** —
-  includes the previously-excluded GPU math tests, the new URL
-  allowlist tests and the HTML-error summarisation tests),
+- Web (local, Node 24): `npm ci`, `npm test` (**48 passed, 6 files** —
+  includes the previously-excluded GPU math tests, the URL allowlist,
+  HTML-error summarisation, static-demo and live-API mapper tests),
   `npm run build` at root base and with
   `VITE_BASE_PATH=/nexus-threat-radar/` (asset URLs and the embedded
-  WASM URL verified in the output).
+  WASM URL verified in the output), plus a headless-browser run of the
+  `VITE_LIVE_PUBLIC=1` build against the real IODA/RIS endpoints
+  (live geo shares, visibility charts and RIS announcements rendered;
+  local default build unchanged).
 - Rust/Zig: no `cargo`/`zig` on the analysis machine, so the backend
   changes above (processor supervisor/dedupe, ingest streaming cap and
   date ranges, severity gate, centroid script, series SQL) are

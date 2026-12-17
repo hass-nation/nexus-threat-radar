@@ -220,6 +220,20 @@ export const SERIES_META: Record<string, { label: string; short: string; accent:
 
 export const SERIES_KEY_ORDER: string[] = [SERIES_KEYS.l3, SERIES_KEYS.l7, SERIES_KEYS.bgp];
 
+/** Live public-API mode (see lib/api.ts LIVE_PUBLIC): IODA BGP visibility
+ * signals for three reference countries, fetched directly in the browser. */
+export const LIVE_SERIES_KEY_ORDER: string[] = [
+  'ioda.bgp.visibility.us',
+  'ioda.bgp.visibility.de',
+  'ioda.bgp.visibility.jp',
+];
+
+export const LIVE_SERIES_META: Record<string, { label: string; short: string; accent: 'green' | 'amber' | 'cyan' }> = {
+  'ioda.bgp.visibility.us': { label: 'IODA BGP visibility — United States', short: 'IODA BGP · US', accent: 'green' },
+  'ioda.bgp.visibility.de': { label: 'IODA BGP visibility — Germany', short: 'IODA BGP · DE', accent: 'amber' },
+  'ioda.bgp.visibility.jp': { label: 'IODA BGP visibility — Japan', short: 'IODA BGP · JP', accent: 'cyan' },
+};
+
 export type DiagDir = 'RX' | 'SYS' | 'CTL' | 'ERR';
 
 /** One line in the binary-stream diagnostic panel. */

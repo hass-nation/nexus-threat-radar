@@ -124,7 +124,7 @@ describe('stream transport helpers', () => {
     const client = new StreamClient({ enabled: false, onLog: (line) => logs.push(line) });
     await client.connect();
     expect(client.getStatus()).toMatchObject({ mode: 'NONE', state: 'disconnected' });
-    expect(logs.some((l) => l.includes('static demo'))).toBe(true);
+    expect(logs.some((l) => l.includes('stream disabled'))).toBe(true);
   });
 
   it('reports the actual active transport label', () => {

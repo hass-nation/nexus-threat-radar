@@ -238,7 +238,7 @@ export class StreamClient {
   /** Start connecting. Tries WebTransport only when configured, then falls back. */
   async connect(): Promise<void> {
     if (this.opts.enabled === false) {
-      this.log('stream disabled (static demo mode)');
+      this.log('gateway stream disabled (static/live public mode)');
       return;
     }
     if (this.destroyed || this.connecting || this.status.state === 'connected') return;

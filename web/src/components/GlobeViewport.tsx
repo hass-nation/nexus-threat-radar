@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { createGlobeRenderer } from '../gpu';
 import type { BenchmarkResult, GlobeRenderer, GlobeStats } from '../gpu/public-types';
+import { LIVE_PUBLIC } from '../lib/api';
 import type { DataState, Overview } from '../lib/types';
 
 export interface GlobeViewportProps {
@@ -124,7 +125,9 @@ export function GlobeViewport(props: GlobeViewportProps) {
     if (props.gatewayError) return 'Awaiting gateway /api/v1 · retrying automatically';
     switch (props.dataState) {
       case 'live':
-        return 'Aggregate Cloudflare Radar telemetry · not individually observed attacks';
+        return LIVE_PUBLIC
+          ? 'Live IODA outage signals + RIPE RIS BGP · not attack observations'
+          : 'Aggregate Cloudflare Radar telemetry · not individually observed attacks';
       case 'stale':
         return 'Last received snapshot is older than the configured freshness limit';
       case 'empty':

@@ -27,9 +27,15 @@ const assets = [
     to: resolve(publicDir, 'data', 'demo-overview.json'),
     required: false,
   },
-  // Note: data/country_centroids.json is intentionally not synced — the
-  // Rust backend embeds it (nexus-core centroid.rs) and the web terminal
-  // receives coordinates inside gateway geo rows; nothing fetched it.
+  {
+    // Country label points for the live public-API mode, which maps IODA
+    // country codes to globe coordinates in the browser. (Gateway mode
+    // receives coordinates inside geo rows and does not fetch this.)
+    label: 'Natural Earth label points (live mode)',
+    from: resolve(repoRoot, 'data', 'country_centroids.json'),
+    to: resolve(publicDir, 'data', 'country_centroids.json'),
+    required: false,
+  },
 ];
 
 for (const asset of assets) {

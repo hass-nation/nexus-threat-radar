@@ -11,6 +11,7 @@ import {
   shortHash,
   summarizeBgpEvent,
 } from '../lib/format';
+import { LIVE_PUBLIC } from '../lib/api';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
 
 export type RightTab = 'ddos' | 'outages' | 'bgp' | 'country' | 'provenance';
@@ -183,7 +184,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">GEOGRAPHIC CONCENTRATION</span>
-              <span class="pane-source">CF RADAR · TOP LOCATIONS</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · OUTAGE EVENTS (24H)' : 'CF RADAR · TOP LOCATIONS'}</span>
             </div>
             <div class="segmented-row">
               <div class="segmented" role="group" aria-label="Attack layer">
@@ -218,8 +219,9 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
               </div>
             </div>
             <p class="pane-note">
-              Percentage share of aggregate {props.ddosLayer} attacks by {props.ddosDirection} country. Selecting a country opens its
-              aggregate profile.
+              {LIVE_PUBLIC
+                ? 'Share of summed IODA outage-event scores by country (last 24h, top 15). Selecting a country opens its aggregate profile.'
+                : `Percentage share of aggregate ${props.ddosLayer} attacks by ${props.ddosDirection} country. Selecting a country opens its aggregate profile.`}
             </p>
 
             <Show
@@ -269,15 +271,18 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
               <span class="pane-source">ORIGIN → TARGET</span>
             </div>
             <p class="pane-note">
-              Documented Cloudflare top layer 7 origin/target country pairs — percentages of total L7 attacks with billing country,
-              not packet traces.
+              {LIVE_PUBLIC
+                ? 'Live public mode has no origin→target flow product; IODA and RIS Live do not publish Cloudflare-style L7 flow pairs.'
+                : 'Documented Cloudflare top layer 7 origin/target country pairs — percentages of total L7 attacks with billing country, not packet traces.'}
             </p>
             <Show
               when={flowRows().length > 0}
               fallback={
                 <div class="empty-block compact">
                   <div class="empty-title">NO AGGREGATE FLOW PAIRS</div>
-                  <div class="empty-note">No Cloudflare L7 origin→target pairs have been received.</div>
+                  <div class="empty-note">
+                    {LIVE_PUBLIC ? 'No flow pairs exist in live public mode.' : 'No Cloudflare L7 origin→target pairs have been received.'}
+                  </div>
                 </div>
               }
             >
@@ -335,18 +340,21 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">INTERNET OUTAGE ANNOTATIONS</span>
-              <span class="pane-source">CF RADAR · 7D WINDOW</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · 24H WINDOW' : 'CF RADAR · 7D WINDOW'}</span>
             </div>
             <p class="pane-note">
-              Source-reported outages and traffic annotations. Cause and type are shown as published by Cloudflare; they are not
-              independently verified here.
+              {LIVE_PUBLIC
+                ? 'Live IODA outage events (BGP / ping-slash24 / telescope signals, Georgia Tech). Scores and causes are as published by IODA; they are not independently verified here.'
+                : 'Source-reported outages and traffic annotations. Cause and type are shown as published by Cloudflare; they are not independently verified here.'}
             </p>
             <Show
               when={outages().length > 0}
               fallback={
                 <div class="empty-block">
                   <div class="empty-title">NO OUTAGE ANNOTATIONS</div>
-                  <div class="empty-note">No Cloudflare Radar annotations are present in the received signal window.</div>
+                  <div class="empty-note">
+                    {LIVE_PUBLIC ? 'No IODA outage events in the last 24h window.' : 'No Cloudflare Radar annotations are present in the received signal window.'}
+                  </div>
                 </div>
               }
             >
@@ -384,7 +392,9 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                         </span>
                       </div>
                       <div class="card-foot">
-                        <span class="dim">RADAR ANNOTATION · SRC {outage.data_source || '—'} · ID {shortHash(outage.id, 12)}</span>
+                        <span class="dim">
+                          {LIVE_PUBLIC ? 'IODA OUTAGE SIGNAL' : 'RADAR ANNOTATION'} · SRC {outage.data_source || '—'} · ID {shortHash(outage.id, 12)}
+                        </span>
                         <Show when={isHttpUrl(outage.linked_url)}>
                           <a class="source-link" href={outage.linked_url!} target="_blank" rel="noopener noreferrer">
                             REFERENCE ↗
@@ -406,17 +416,23 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">BGP ROUTING EVENTS</span>
-              <span class="pane-source">HIJACKS + LEAKS</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'RIS LIVE · RRC21' : 'HIJACKS + LEAKS'}</span>
             </div>
             <p class="pane-note">
-              Cloudflare-published BGP hijack and route-leak events. Fields are preserved verbatim; NEXUS adds no local verdict.
+              {LIVE_PUBLIC
+                ? 'Live BGP UPDATE announcements from the RIPE RIS route collector RRC21, streamed in your browser. Fields are preserved from the RIS message; NEXUS adds no local verdict (an announcement is not proof of a hijack).'
+                : 'Cloudflare-published BGP hijack and route-leak events. Fields are preserved verbatim; NEXUS adds no local verdict.'}
             </p>
             <Show
               when={bgpEvents().length > 0}
               fallback={
                 <div class="empty-block">
                   <div class="empty-title">NO BGP EVENTS</div>
-                  <div class="empty-note">No BGP hijack or route-leak events are present in the received signal window.</div>
+                  <div class="empty-note">
+                    {LIVE_PUBLIC
+                      ? 'No RIS Live announcements received yet — the stream connects in your browser and events appear here as they arrive.'
+                      : 'No BGP hijack or route-leak events are present in the received signal window.'}
+                  </div>
                 </div>
               }
             >
@@ -637,7 +653,10 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             </div>
             <p class="pane-note">
               Each entry names the upstream source, fetch/observation time, confidence level where the API supplies it, and current
-              age. Aggregate Cloudflare Radar telemetry is not a record of individually observed attacks.
+              age.{' '}
+              {LIVE_PUBLIC
+                ? 'Live public-API data (IODA / RIPE RIS) is not Cloudflare Radar telemetry and not a record of individually observed attacks.'
+                : 'Aggregate Cloudflare Radar telemetry is not a record of individually observed attacks.'}
             </p>
             <Show
               when={provenance().length > 0}
@@ -698,9 +717,9 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             <div class="truth-box">
               <div class="truth-title">TELEMETRY TRUTH CONSTRAINT</div>
               <p>
-                Source data is the documented Cloudflare Radar API. Network-layer values are aggregate attack traffic; application-layer
-                values are aggregate mitigated requests; geography is percentage share by country; flows are aggregate L7 origin→target
-                pairs; outages and BGP events are source-published annotations/events. No individual attack or packet is implied.
+                {LIVE_PUBLIC
+                  ? 'Source data is live public APIs fetched by your browser: IODA outage events/signals (Georgia Tech, 24h window; geography is share of summed event scores by country) and RIPE RIS Live BGP announcements (RRC21). Series are measured connectivity/visibility signals, outages are detector events, and BGP rows are route announcements — none of these are observed attacks. No individual attack or packet is implied.'
+                  : 'Source data is the documented Cloudflare Radar API. Network-layer values are aggregate attack traffic; application-layer values are aggregate mitigated requests; geography is percentage share by country; flows are aggregate L7 origin→target pairs; outages and BGP events are source-published annotations/events. No individual attack or packet is implied.'}
               </p>
             </div>
           </div>

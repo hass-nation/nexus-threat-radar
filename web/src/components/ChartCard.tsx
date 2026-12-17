@@ -8,7 +8,7 @@ import {
   formatDeltaPct,
   formatValue,
 } from '../lib/format';
-import { SERIES_META, type Anomaly, type SeriesSnapshot, type TimePoint } from '../lib/types';
+import { LIVE_SERIES_META, SERIES_META, type Anomaly, type SeriesSnapshot, type TimePoint } from '../lib/types';
 
 export interface ChartCardProps {
   index: number;
@@ -112,7 +112,9 @@ export function ChartCard(props: ChartCardProps) {
   const gradientId = `nexus-chart-grad-${createUniqueId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [hoverIndex, setHoverIndex] = createSignal<number | null>(null);
 
-  const meta = () => SERIES_META[props.seriesKey] ?? { label: props.seriesKey, short: props.seriesKey, accent: props.accent };
+  const meta = () =>
+    SERIES_META[props.seriesKey] ??
+    LIVE_SERIES_META[props.seriesKey] ?? { label: props.seriesKey, short: props.seriesKey, accent: props.accent };
   const color = () => ACCENT_COLOR[props.accent] ?? ACCENT_COLOR.green;
   const points = () => props.series?.points ?? [];
   const geometry = createMemo(() => buildGeometry(points()));
