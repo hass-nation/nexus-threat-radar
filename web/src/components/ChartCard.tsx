@@ -353,7 +353,7 @@ export function ChartCard(props: ChartCardProps) {
           {props.series ? props.series.confidence : '—'}
         </span>
         <span class="chart-source" title={props.series?.source_url || undefined}>
-          {props.series ? `${props.series.source.replace('_', ' ').toUpperCase()} · ${fmtAge(props.series.fetched_at, props.nowMs)}` : 'CF RADAR · —'}
+          {props.series ? `${props.series.source.replace(/_/g, ' ').toUpperCase()} · ${fmtAge(props.series.fetched_at, props.nowMs)}` : 'LIVE FEEDS · —'}
         </span>
       </footer>
       <Show when={props.replay && props.series}>

@@ -33,6 +33,7 @@ import {
   emptyOverview,
   LIVE_SERIES_KEY_ORDER,
   LIVE_SERIES_META,
+  LEGACY_SERIES_KEY_ORDER,
   SERIES_KEY_ORDER,
   SERIES_META,
   type DataState,
@@ -122,7 +123,7 @@ export function App() {
   /* Intelligence navigation */
   const [rightTab, setRightTab] = createSignal<RightTab>('ddos');
   const [selectedCountry, setSelectedCountry] = createSignal<string | null>(null);
-  const [ddosLayer, setDdosLayer] = createSignal<DdosLayer>('L7');
+  const [ddosLayer, setDdosLayer] = createSignal<DdosLayer>('L3');
   const [ddosDirection, setDdosDirection] = createSignal<DdosDirection>('origin');
 
   /* Replay */
@@ -245,6 +246,12 @@ export function App() {
 
   const seriesFor = (key: string): SeriesSnapshot | undefined =>
     displayOverview()?.series.find((series) => series.series_key === key);
+
+  const chartKeys = createMemo(() => {
+    const present = new Set((displayOverview()?.series ?? []).map((series) => series.series_key));
+    const ordered = [...SERIES_KEY_ORDER, ...LEGACY_SERIES_KEY_ORDER].filter((key) => present.has(key));
+    return ordered.length > 0 ? ordered : SERIES_KEY_ORDER;
+  });
 
   const ageOrDash = (ts: number | null | undefined): string => (ts ? fmtAge(ts, nowMs()) : '—');
 
@@ -1115,10 +1122,10 @@ export function App() {
                 <div class="panel-kicker">SIGNAL ANALYSIS</div>
                 <h2 class="panel-title">LAYER TRENDS</h2>
               </div>
-              <span class="mini-chip tone-green">{LIVE_PUBLIC ? 'PUBLIC APIS · LIVE' : 'CF RADAR · AGG'}</span>
+              <span class="mini-chip tone-green">{LIVE_PUBLIC ? 'PUBLIC APIS · LIVE' : 'LIVE FEEDS · AGG'}</span>
             </header>
             <div class="charts-stack">
-              <For each={LIVE_PUBLIC ? LIVE_SERIES_KEY_ORDER : SERIES_KEY_ORDER}>
+              <For each={LIVE_PUBLIC ? LIVE_SERIES_KEY_ORDER : chartKeys()}>
                 {(key, index) => (
                   <ChartCard
                     index={index()}
@@ -1135,7 +1142,7 @@ export function App() {
             <div class="truth-note">
               {LIVE_PUBLIC
                 ? 'LIVE PUBLIC-API DATA (IODA + RIPE RIS) · SOURCES SHOWN PER PANEL · EMPTY PANELS MEAN NO VALIDATED DATA'
-                : 'AGGREGATE CLOUDFLARE RADAR TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA'}
+                : 'LIVE AGGREGATE PUBLIC THREAT TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA'}
             </div>
           </section>
         </section>

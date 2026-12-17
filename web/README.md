@@ -2,8 +2,9 @@
 
 SolidJS + Vite + TypeScript operations terminal for NEXUS. It renders an
 experimental black CRT interface over a custom WebGPU Earth (with a Canvas2D
-fallback) and aggregate Cloudflare Radar telemetry delivered by the Zig
-gateway. It does not fabricate telemetry.
+fallback) and live aggregate public threat telemetry (free feeds by default,
+optional Cloudflare Radar) delivered by the Zig gateway. It does not fabricate
+telemetry.
 
 ## Run
 
@@ -51,7 +52,8 @@ offline.
 - **Left column**: configurable defensive alert rules (persisted to
   `localStorage`) and the temporal replay engine.
 - **Center**: WebGPU Earth / Canvas2D fallback, buffer metric strip, and three
-  dense SVG trend charts (L3 bytes, L7 mitigated requests, BGP updates).
+  dense SVG trend charts (DShield daily attack records, DShield unique sources,
+  RIPEstat BGP activity for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
   country profiles, provenance/freshness.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
@@ -106,12 +108,16 @@ contenteditable fields:
 No attack events, flows, coordinates or baselines are fabricated. Source-
 reported outages and BGP events are shown as annotations/events, not local
 verdicts. H3 cells index Natural Earth country label points; they are
-country-scale indicators, not attack coordinates. Layer 7 flows are Cloudflare's
-documented aggregate origin→target country pairs, not packet traces.
+country-scale indicators, not attack coordinates. In free live mode, L3 origin
+shows country shares of resolved top DShield attack-source IPs; no free
+origin→target flow-pair or BGP hijack/leak event feed is configured, so those
+panels stay empty with an explicit note. With a Cloudflare token, L7 flows are
+Cloudflare's documented aggregate origin→target country pairs, not packet
+traces.
 
 If the gateway is reachable but ClickHouse has no rows, the overview has
-`data_state: "empty"` and the terminal shows **NO FEED — CLOUDFLARE RADAR TOKEN
-REQUIRED** guidance. If ClickHouse is unavailable it shows **ANALYTICS STORE
+`data_state: "empty"` and the terminal shows **NO FEED — LIVE INGEST NOT
+RUNNING** guidance. If ClickHouse is unavailable it shows **ANALYTICS STORE
 UNAVAILABLE**. Nothing is estimated to fill gaps.
 
 ### Synthetic benchmark mode

@@ -184,7 +184,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">GEOGRAPHIC CONCENTRATION</span>
-              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · OUTAGE EVENTS (24H)' : 'CF RADAR · TOP LOCATIONS'}</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · OUTAGE EVENTS (24H)' : 'LIVE FEEDS · TOP COUNTRIES'}</span>
             </div>
             <div class="segmented-row">
               <div class="segmented" role="group" aria-label="Attack layer">
@@ -221,7 +221,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             <p class="pane-note">
               {LIVE_PUBLIC
                 ? 'Share of summed IODA outage-event scores by country (last 24h, top 15). Selecting a country opens its aggregate profile.'
-                : `Percentage share of aggregate ${props.ddosLayer} attacks by ${props.ddosDirection} country. Selecting a country opens its aggregate profile.`}
+                : 'L3 ORIGIN shows the country share of resolved top SANS ISC DShield attack-source IPs (geolocated by api.country.is). H3 cells index Natural Earth country label points. L7 and target views stay empty unless a live source supplies them.'}
             </p>
 
             <Show
@@ -267,13 +267,13 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             <div class="pane-divider" />
 
             <div class="pane-label-row">
-              <span class="section-label">AGGREGATE L7 FLOWS</span>
+              <span class="section-label">AGGREGATE FLOWS</span>
               <span class="pane-source">ORIGIN → TARGET</span>
             </div>
             <p class="pane-note">
               {LIVE_PUBLIC
                 ? 'Live public mode has no origin→target flow product; IODA and RIS Live do not publish Cloudflare-style L7 flow pairs.'
-                : 'Documented Cloudflare top layer 7 origin/target country pairs — percentages of total L7 attacks with billing country, not packet traces.'}
+                : 'No origin→target flow-pair feed is configured in live public-feed mode. Rows appear only when a live source supplies them; nothing is estimated or invented.'}
             </p>
             <Show
               when={flowRows().length > 0}
@@ -281,7 +281,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                 <div class="empty-block compact">
                   <div class="empty-title">NO AGGREGATE FLOW PAIRS</div>
                   <div class="empty-note">
-                    {LIVE_PUBLIC ? 'No flow pairs exist in live public mode.' : 'No Cloudflare L7 origin→target pairs have been received.'}
+                    {LIVE_PUBLIC ? 'No flow pairs exist in live public mode.' : 'No live origin→target pairs have been received.'}
                   </div>
                 </div>
               }
@@ -340,12 +340,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">INTERNET OUTAGE ANNOTATIONS</span>
-              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · 24H WINDOW' : 'CF RADAR · 7D WINDOW'}</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'IODA · 24H WINDOW' : 'IODA · 7D WINDOW'}</span>
             </div>
             <p class="pane-note">
               {LIVE_PUBLIC
                 ? 'Live IODA outage events (BGP / ping-slash24 / telescope signals, Georgia Tech). Scores and causes are as published by IODA; they are not independently verified here.'
-                : 'Source-reported outages and traffic annotations. Cause and type are shown as published by Cloudflare; they are not independently verified here.'}
+                : 'Source-reported IODA outage alerts (last 7 days). The card shows the reported alert level and datasource; they are not independently verified here.'}
             </p>
             <Show
               when={outages().length > 0}
@@ -353,7 +353,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                 <div class="empty-block">
                   <div class="empty-title">NO OUTAGE ANNOTATIONS</div>
                   <div class="empty-note">
-                    {LIVE_PUBLIC ? 'No IODA outage events in the last 24h window.' : 'No Cloudflare Radar annotations are present in the received signal window.'}
+                    {LIVE_PUBLIC ? 'No IODA outage events in the last 24h window.' : 'No IODA outage alerts are present in the received signal window.'}
                   </div>
                 </div>
               }
@@ -393,7 +393,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                       </div>
                       <div class="card-foot">
                         <span class="dim">
-                          {LIVE_PUBLIC ? 'IODA OUTAGE SIGNAL' : 'RADAR ANNOTATION'} · SRC {outage.data_source || '—'} · ID {shortHash(outage.id, 12)}
+                          {LIVE_PUBLIC ? 'IODA OUTAGE SIGNAL' : 'SOURCE ALERT'} · SRC {outage.data_source || '—'} · ID {shortHash(outage.id, 12)}
                         </span>
                         <Show when={isHttpUrl(outage.linked_url)}>
                           <a class="source-link" href={outage.linked_url!} target="_blank" rel="noopener noreferrer">
@@ -416,12 +416,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="tab-pane">
             <div class="pane-label-row">
               <span class="section-label">BGP ROUTING EVENTS</span>
-              <span class="pane-source">{LIVE_PUBLIC ? 'RIS LIVE · RRC21' : 'HIJACKS + LEAKS'}</span>
+              <span class="pane-source">{LIVE_PUBLIC ? 'RIS LIVE · RRC21' : 'RIPE RIS · LIVE ACTIVITY'}</span>
             </div>
             <p class="pane-note">
               {LIVE_PUBLIC
                 ? 'Live BGP UPDATE announcements from the RIPE RIS route collector RRC21, streamed in your browser. Fields are preserved from the RIS message; NEXUS adds no local verdict (an announcement is not proof of a hijack).'
-                : 'Cloudflare-published BGP hijack and route-leak events. Fields are preserved verbatim; NEXUS adds no local verdict.'}
+                : 'No BGP hijack/leak event feed is configured in live public-feed mode. The BGP chart shows RIPEstat update activity for AS13335; NEXUS adds no local verdict.'}
             </p>
             <Show
               when={bgpEvents().length > 0}
@@ -431,7 +431,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                   <div class="empty-note">
                     {LIVE_PUBLIC
                       ? 'No RIS Live announcements received yet — the stream connects in your browser and events appear here as they arrive.'
-                      : 'No BGP hijack or route-leak events are present in the received signal window.'}
+                      : 'No BGP routing events are present in the received signal window.'}
                   </div>
                 </div>
               }
@@ -656,7 +656,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
               age.{' '}
               {LIVE_PUBLIC
                 ? 'Live public-API data (IODA / RIPE RIS) is not Cloudflare Radar telemetry and not a record of individually observed attacks.'
-                : 'Aggregate Cloudflare Radar telemetry is not a record of individually observed attacks.'}
+                : 'Live aggregate public telemetry is not a record of individually observed attacks.'}
             </p>
             <Show
               when={provenance().length > 0}
@@ -664,8 +664,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                 <div class="empty-block tall">
                   <div class="empty-title">NO PROVENANCE YET</div>
                   <div class="empty-note">
-                    Provenance appears only after validated telemetry is ingested. Source: Cloudflare Radar API documentation at
-                    developers.cloudflare.com/radar.
+                    Provenance appears only after validated telemetry is ingested. Live feeds: SANS ISC DShield, RIPEstat, IODA and
+                    api.country.is.
                   </div>
                 </div>
               }
@@ -719,7 +719,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
               <p>
                 {LIVE_PUBLIC
                   ? 'Source data is live public APIs fetched by your browser: IODA outage events/signals (Georgia Tech, 24h window; geography is share of summed event scores by country) and RIPE RIS Live BGP announcements (RRC21). Series are measured connectivity/visibility signals, outages are detector events, and BGP rows are route announcements — none of these are observed attacks. No individual attack or packet is implied.'
-                  : 'Source data is the documented Cloudflare Radar API. Network-layer values are aggregate attack traffic; application-layer values are aggregate mitigated requests; geography is percentage share by country; flows are aggregate L7 origin→target pairs; outages and BGP events are source-published annotations/events. No individual attack or packet is implied.'}
+                  : 'Source data comes from free live public feeds: SANS ISC DShield daily attack summaries and top source IPs (geolocated by api.country.is), RIPEstat BGP update activity for AS13335 and IODA outage alerts. Series are daily DShield records/sources and RIPEstat update counts; L3 origin geography is the share of resolved top DShield source IPs by country. No individual attack or packet is implied. ClickHouse rows keep their exact per-source provenance.'}
               </p>
             </div>
           </div>

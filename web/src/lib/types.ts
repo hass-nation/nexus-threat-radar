@@ -192,26 +192,47 @@ export interface ReplayFrame {
 }
 
 export const AGGREGATE_NOTICE =
-  'Aggregate Cloudflare Radar telemetry. Not individually observed attacks.';
+  'Live aggregate public threat telemetry. Not individually observed attacks.';
 
 export const SERIES_KEYS = {
-  l3: 'attacks.layer3.bytes.global',
-  l7: 'attacks.layer7.requests.global',
-  bgp: 'bgp.updates.global',
+  l3: 'attacks.dshield.records.global',
+  l7: 'attacks.dshield.sources.global',
+  bgp: 'bgp.activity.as13335',
 } as const;
+
+export const LEGACY_SERIES_KEY_ORDER: string[] = [
+  'attacks.layer3.bytes.global',
+  'attacks.layer7.requests.global',
+  'bgp.updates.global',
+];
 
 export const SERIES_META: Record<string, { label: string; short: string; accent: 'green' | 'amber' | 'cyan' }> = {
   [SERIES_KEYS.l3]: {
+    label: 'DShield daily attack records',
+    short: 'DSHIELD ATTACK RECORDS',
+    accent: 'green',
+  },
+  [SERIES_KEYS.l7]: {
+    label: 'DShield unique attack sources',
+    short: 'DSHIELD SOURCES',
+    accent: 'amber',
+  },
+  [SERIES_KEYS.bgp]: {
+    label: 'BGP announcements (AS13335, RIPE RIS)',
+    short: 'BGP ACTIVITY · AS13335',
+    accent: 'cyan',
+  },
+  'attacks.layer3.bytes.global': {
     label: 'Layer 3 attack traffic (bytes)',
     short: 'L3 ATTACK TRAFFIC',
     accent: 'green',
   },
-  [SERIES_KEYS.l7]: {
+  'attacks.layer7.requests.global': {
     label: 'Layer 7 mitigated attack requests',
     short: 'L7 MITIGATED REQUESTS',
     accent: 'amber',
   },
-  [SERIES_KEYS.bgp]: {
+  'bgp.updates.global': {
     label: 'BGP updates (global)',
     short: 'BGP UPDATES',
     accent: 'cyan',
@@ -261,7 +282,7 @@ export function emptyOverview(now = Date.now()): Overview {
       last_fetched_at: null,
       latest_observation_at: null,
       schema_version: 1,
-      source: 'cloudflare_radar',
+      source: 'public_live_feeds',
       stale_after_ms: 3_600_000,
     },
     series: [],

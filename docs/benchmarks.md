@@ -4,10 +4,11 @@ Measured 2026-12-17 on the build machine. Raw JSON is in
 [`benchmarks/results/2026-12-17/`](../benchmarks/results/2026-12-17/).
 
 > All Rust and browser benchmarks use **synthetic benchmark payloads or
-> procedural GPU primitives**. They are not Cloudflare Radar telemetry and do
-> not represent real attack volumes. The gateway latency test uses a separate
-> `nexus_it` database populated by the clearly labelled synthetic fixture
-> publisher. The real `nexus` database was empty throughout.
+> procedural GPU primitives**. They are not live telemetry and do not represent
+> real attack volumes. The gateway latency test uses a separate `nexus_it`
+> database populated by the clearly labelled synthetic fixture publisher. The
+> real `nexus` database was empty during those benchmark/latency runs; it later
+> received live free-feed telemetry (see §5.1).
 
 ## Environment
 
@@ -146,10 +147,12 @@ Raw: [`gateway-overview-cached.json`](../benchmarks/results/2026-12-17/gateway-o
 
 ## 4. Synthetic WebGPU globe benchmark (100,000 primitives)
 
-Setup: `npm run dev` (Vite 8.4.4) on `http://127.0.0.1:5173`, gateway serving
-the empty real `nexus` database (UI showed **NO FEED**), headless Microsoft Edge
-159.0.4402.55 via CDP at a 1600×1000 viewport, device pixel ratio 1, WebGPU
-enabled. The benchmark was triggered through the real command palette action
+Setup (at benchmark time): `npm run dev` (Vite 8.4.4) on
+`http://127.0.0.1:5173`, gateway serving the then-empty real `nexus` database
+(UI showed **NO FEED**), headless Microsoft Edge 159.0.4402.55 via CDP at a
+1600×1000 viewport, device pixel ratio 1, WebGPU enabled. The live free-feed UI
+was inspected separately later (§5.1); these FPS numbers remain for the
+synthetic overlay only. The benchmark was triggered through the real command palette action
 **“Run synthetic GPU benchmark (100,000 primitives, 5s)”**. The renderer runs
 36 warmup frames, then measures for 5,000 ms of animation-frame timestamps while
 drawing 100,000 procedural GPU primitives. The screen carries the red
@@ -231,12 +234,36 @@ run passed all five jobs; logs are attached to that Actions run. Hosted run
 [50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097)
 also passed all five jobs on rewritten commit `11fc359`.
 
+### 5.1 Live free-feed verification (correctness check, no token)
+
+On 2026-12-17 the default free-feed path was exercised against the real local
+NATS 2.15.4, ClickHouse 27.1.1.437 and Zig gateway with an empty `nexus`
+database:
+
+1. `nexus-ingest --source free --once` returned `feeds_ok=4 feeds_failed=0
+   envelopes=5 published=5 data_published=5 failed=0` (DShield daily 14 days,
+   DShield geo from 50 top source IPs, RIPEstat BGP 18 points, IODA 38 critical
+   alerts).
+2. ClickHouse/`overview` showed 14 points for each DShield series, 18 points
+   for `bgp.activity.as13335`, 4 L3 origin countries (US/NL/BG/RU), 38 IODA
+   outages, `data_state: "live"`, `feed.source: "public_live_feeds"` and real
+   DShield/RIPEstat/IODA `source_url` provenance.
+3. A continuous `nexus-ingest --source free` loop repeated the 4-feed/5-envelope
+   cycle every ~60 s with 0 failures. The local browser preview displayed LIVE
+   FEED, populated charts, the geography list and outage alerts; only
+   Chromium's Windows `powerPreference` warning appeared.
+
+This verifies correctness and provenance, not ingest throughput. No free
+source exists for origin→target flows or BGP hijack/leak events, so those
+panels stayed empty.
+
 ## 6. Not measured / blocked
 
 - **Live Cloudflare Radar ingestion**: `CLOUDFLARE_API_TOKEN` was not set, so
-  no live API call, live parse, or real-data throughput/latency was measured.
-  `nexus-ingest --once` exits with code 2 and a clear token-required message.
-  See [`data-provenance.md`](data-provenance.md).
+  no live Cloudflare API call, parse, or real-data throughput/latency was
+  measured. `--source cloudflare` exits with code 2 without a token. The
+default free-feed live path is verified in §5.1. See
+  [`data-provenance.md`](data-provenance.md).
 - **Full-system load**: concurrent `nexus-ingest` polling, JetStream backlog,
   processor-to-ClickHouse writes, gateway cold misses under load, and
   long-running memory under real traffic were not benchmarked.
@@ -248,5 +275,5 @@ also passed all five jobs on rewritten commit `11fc359`.
   [50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097)
   passed; the newer workflow adds the fixture integration job using `docker run`
   for NATS and ClickHouse, but it does not run Compose itself, Nix, OTLP,
-  WebTransport or live Radar ingestion. Details are in the root README and
-  [`compatibility.md`](compatibility.md).
+  WebTransport, live free-feed ingestion or Cloudflare Radar ingestion. Details
+  are in the root README and [`compatibility.md`](compatibility.md).

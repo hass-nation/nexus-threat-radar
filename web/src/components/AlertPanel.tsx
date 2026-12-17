@@ -91,7 +91,7 @@ export function AlertPanel(props: AlertPanelProps) {
               onChange={(e) => props.onChange({ outageEnabled: e.currentTarget.checked })}
             />
             <span class="toggle-mark" aria-hidden="true" />
-            RADAR OUTAGES
+            IODA OUTAGES
           </label>
           <label class="rule-toggle" classList={{ on: props.rules.bgpEnabled }}>
             <input

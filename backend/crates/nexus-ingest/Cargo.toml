@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "NEXUS Cloudflare Radar ingestion engine (JetStream publisher)"
+description = "NEXUS live threat telemetry ingestion engine (free public feeds + optional Cloudflare Radar, JetStream publisher)"
 
 [[bin]]
 name = "nexus-ingest"
@@ -14,6 +14,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 async-nats.workspace = true
 bytes.workspace = true
+chrono.workspace = true
 futures-util.workspace = true
 nexus-core = { path = "../nexus-core" }
 reqwest.workspace = true

@@ -2,6 +2,8 @@
 
 import {
   AGGREGATE_NOTICE,
+  LEGACY_SERIES_KEY_ORDER,
+  SERIES_KEY_ORDER,
   type Anomaly,
   type BgpEvent,
   type Flow,
@@ -145,7 +147,7 @@ export function buildReplayFrames(rows: ReplayRow[]): ReplayFrame[] {
     }
 
     // Keep series ordered consistently for display and tests.
-    const order = ['attacks.layer3.bytes.global', 'attacks.layer7.requests.global', 'bgp.updates.global'];
+    const order = [...SERIES_KEY_ORDER, ...LEGACY_SERIES_KEY_ORDER];
     series = [...series].sort((a, b) => {
       const ia = order.indexOf(a.series_key);
       const ib = order.indexOf(b.series_key);
@@ -200,7 +202,7 @@ export function buildReplayProvenance(frame: ReplayFrame, live?: Overview | null
     const liveMeta = live?.provenance.find((p) => p.kind === kind);
     out.push({
       kind,
-      source: liveMeta?.source ?? 'cloudflare_radar',
+      source: liveMeta?.source ?? 'public_live_feeds',
       source_url: liveMeta?.source_url ?? null,
       fetched_at: frame.fetched_at,
       observed_at: frame.observed_at,

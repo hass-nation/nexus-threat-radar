@@ -1,12 +1,13 @@
-//! NEXUS Cloudflare Radar ingestion engine.
+//! NEXUS live telemetry ingestion engine.
 //!
-//! Polls documented Cloudflare Radar endpoints, normalizes each response into
-//! the canonical NEXUS models, encodes FlatBuffers envelopes and publishes them
-//! to NATS JetStream. A feed failure is isolated: other feeds still publish and
-//! a diagnostic `Status` envelope records the failure.
+//! With `CLOUDFLARE_API_TOKEN` it polls documented Cloudflare Radar endpoints.
+//! Without a token (or with `--source free`) it polls free public feeds:
+//! SANS ISC DShield, RIPEstat, IODA and api.country.is. Each response is
+//! normalized into the canonical NEXUS models, encoded as FlatBuffers and
+//! published to NATS JetStream. A feed failure is isolated: other feeds still
+//! publish and a diagnostic `Status` envelope records the failure.
 //!
-//! Live telemetry requires `CLOUDFLARE_API_TOKEN`. No synthetic telemetry is
-//! generated or published by this binary.
+//! No synthetic telemetry is generated or published by this binary.
 
 use anyhow::{bail, Context, Result};
 use async_nats::header::HeaderMap;
@@ -25,11 +26,14 @@ use nexus_core::model::{Outage, SeriesSnapshot};
 use nexus_core::protocol::{encode_envelope, EnvelopeKind, TelemetryEnvelope};
 use nexus_core::telemetry::{current_traceparent, init_tracing};
 use serde_json::Value;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tracing::{error, info, info_span, warn, Instrument};
+
+mod free;
 
 const STREAM_NAME: &str = "NEXUS_TELEMETRY";
 const STREAM_SUBJECTS: &str = "nexus.telemetry.v1.>";
@@ -38,29 +42,31 @@ const STREAM_MAX_BYTES: i64 = 128 * 1024 * 1024;
 const PUBLISH_ACK_TIMEOUT_SECS: u64 = 10;
 
 const USAGE: &str = "\
-nexus-ingest — NEXUS Cloudflare Radar ingestion engine
+nexus-ingest — NEXUS live threat ingestion engine
 
 USAGE:
-    nexus-ingest [--once] [--help]
+    nexus-ingest [--once] [--source auto|cloudflare|free] [--help]
 
 OPTIONS:
-    --once      Run one complete poll cycle, publish the envelopes, then exit.
-    --help      Print this help text and exit.
+    --once              Run one complete poll cycle, publish the envelopes, then exit.
+    --source <mode>     auto (default): Cloudflare if CLOUDFLARE_API_TOKEN is set,
+                        otherwise free public feeds.
+                        cloudflare: documented Cloudflare Radar API (token required).
+                        free: SANS ISC DShield, RIPEstat, IODA and api.country.is
+                        (no token required).
+    --help              Print this help text and exit.
 
-REQUIRED ENVIRONMENT:
-    CLOUDFLARE_API_TOKEN    Cloudflare API token with Account > Radar > Read.
+ENVIRONMENT:
+    CLOUDFLARE_API_TOKEN    Optional Cloudflare API token (Account > Radar > Read).
 
-FEEDS (all documented Cloudflare Radar API endpoints):
-    Layer 3 attack bytes timeseries      /attacks/layer3/timeseries?metric=BYTES
-    Layer 7 attack requests timeseries   /attacks/layer7/timeseries
-    BGP updates timeseries               /bgp/timeseries
-    L3/L7 top origin/target locations    /attacks/layer{3,7}/top/locations/{origin,target}
-    L7 top origin-target attack pairs    /attacks/layer7/top/attacks
-    Internet outage annotations          /annotations/outages
-    BGP hijack and route leak events     /bgp/{hijacks,leaks}/events
+FREE FEEDS (no token):
+    SANS ISC DShield daily attack summaries
+    SANS ISC DShield top attack-source IPs + api.country.is country lookup
+    RIPEstat BGP update activity for AS13335
+    IODA Internet outage alerts
 
-See .env.example for all configuration variables. Data is aggregate Cloudflare
-Radar telemetry, not individually observed attacks.
+See .env.example for all configuration variables. Data is aggregate public
+threat telemetry, not individually observed attacks.
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,21 +75,45 @@ enum Mode {
     Once,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceArg {
+    Auto,
+    Cloudflare,
+    Free,
+}
+
 enum Cli {
     Help,
-    Run(Mode),
+    Run { mode: Mode, source: SourceArg },
 }
 
 fn parse_cli() -> std::result::Result<Cli, String> {
     let mut mode = Mode::Loop;
-    for argument in std::env::args().skip(1) {
+    let mut source = SourceArg::Auto;
+    let mut args = std::env::args().skip(1);
+    while let Some(argument) = args.next() {
         match argument.as_str() {
             "--help" | "-h" => return Ok(Cli::Help),
             "--once" => mode = Mode::Once,
+            "--source" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--source requires auto, cloudflare or free".to_string())?;
+                source = match value.as_str() {
+                    "auto" => SourceArg::Auto,
+                    "cloudflare" => SourceArg::Cloudflare,
+                    "free" => SourceArg::Free,
+                    other => {
+                        return Err(format!(
+                            "unknown source: {other} (expected auto, cloudflare or free)"
+                        ))
+                    }
+                };
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
-    Ok(Cli::Run(mode))
+    Ok(Cli::Run { mode, source })
 }
 
 fn now_ms() -> u64 {
@@ -653,13 +683,14 @@ async fn ensure_stream(jetstream: &jetstream::Context) -> Result<()> {
     Ok(())
 }
 
-async fn run_once_or_loop(mode: Mode, cfg: IngestConfig, token: String) -> Result<()> {
+async fn run_once_or_loop(mode: Mode, cfg: IngestConfig, token: Option<String>) -> Result<()> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(cfg.http_timeout_seconds))
         .connect_timeout(Duration::from_secs(5))
         .user_agent(concat!("nexus-ingest/", env!("CARGO_PKG_VERSION")))
         .build()
         .context("build HTTP client")?;
+    let geo_cache: free::GeoCache = Arc::new(Mutex::new(HashMap::new()));
 
     let client = connect_nats(&cfg.nats_url, mode == Mode::Once).await?;
     // The JetStream context keeps its own client clone; async-nats handles
@@ -685,10 +716,14 @@ async fn run_once_or_loop(mode: Mode, cfg: IngestConfig, token: String) -> Resul
         let fetched_at_ms = now_ms();
         let poll_span = info_span!("poll", fetched_at_ms);
         let outcome: Result<(PublishSummary, usize, usize)> = async {
-            let outcomes = poll_all(&http, &cfg, &token, fetched_at_ms).await;
-            let feeds_failed = outcomes.iter().filter(|outcome| outcome.result.is_err()).count();
-            let feeds_ok = outcomes.len().saturating_sub(feeds_failed);
-            let envelopes = envelopes_from_outcomes(outcomes, fetched_at_ms);
+            let (envelopes, feeds_ok, feeds_failed) = if let Some(token) = token.as_deref() {
+                let outcomes = poll_all(&http, &cfg, token, fetched_at_ms).await;
+                let feeds_failed = outcomes.iter().filter(|outcome| outcome.result.is_err()).count();
+                let feeds_ok = outcomes.len().saturating_sub(feeds_failed);
+                (envelopes_from_outcomes(outcomes, fetched_at_ms), feeds_ok, feeds_failed)
+            } else {
+                free::poll_free(&http, &cfg, &geo_cache, fetched_at_ms).await
+            };
             let summary = publish_envelopes(&jetstream, &envelopes).await?;
             Ok((summary, feeds_ok, feeds_failed))
         }
@@ -731,7 +766,7 @@ async fn run_once_or_loop(mode: Mode, cfg: IngestConfig, token: String) -> Resul
             }
             if summary.data_published == 0 {
                 bail!(
-                    "no intelligence envelopes published ({} feed(s) failed); inspect feed logs and CLOUDFLARE_API_TOKEN",
+                    "no live telemetry envelopes published ({} feed(s) failed); inspect feed logs",
                     feeds_failed
                 );
             }
@@ -742,26 +777,35 @@ async fn run_once_or_loop(mode: Mode, cfg: IngestConfig, token: String) -> Resul
 
 #[tokio::main]
 async fn main() {
-    let mode = match parse_cli() {
+    let (mode, source_arg) = match parse_cli() {
         Ok(Cli::Help) => {
             print!("{USAGE}");
             return;
         }
-        Ok(Cli::Run(mode)) => mode,
+        Ok(Cli::Run { mode, source }) => (mode, source),
         Err(error) => {
             eprintln!("error: {error}\n\n{USAGE}");
             std::process::exit(2);
         }
     };
 
-    let Some(token) = cloudflare_token_from_env() else {
-        eprintln!(
-            "configuration error: CLOUDFLARE_API_TOKEN is not set.\n\
-             Create a Cloudflare API token with Account > Radar > Read and export it as CLOUDFLARE_API_TOKEN.\n\
-             No synthetic or placeholder telemetry is published without a real token."
-        );
-        std::process::exit(2);
+    let cloudflare_token = cloudflare_token_from_env();
+    let use_cloudflare = match source_arg {
+        SourceArg::Auto => cloudflare_token.is_some(),
+        SourceArg::Cloudflare => {
+            if cloudflare_token.is_none() {
+                eprintln!(
+                    "configuration error: --source cloudflare requires CLOUDFLARE_API_TOKEN.\n\
+                     Create a Cloudflare API token with Account > Radar > Read and export it as CLOUDFLARE_API_TOKEN.\n\
+                     Use --source free (or auto without a token) for free public feeds."
+                );
+                std::process::exit(2);
+            }
+            true
+        }
+        SourceArg::Free => false,
     };
+    let token = if use_cloudflare { cloudflare_token } else { None };
 
     let otel_config = OtelConfig::from_env("nexus-ingest");
     let _tracing_guard = match init_tracing(&otel_config) {
@@ -781,13 +825,14 @@ async fn main() {
     };
 
     info!(
+        source = if token.is_some() { "cloudflare_radar" } else { "free_public_feeds" },
         base_url = %cfg.radar_base_url,
         nats_url = %cfg.nats_url,
         poll_seconds = cfg.poll_seconds,
         concurrency = cfg.fetch_concurrency,
         otel = otel_config.enabled(),
         mode = ?mode,
-        "nexus-ingest starting (aggregate Cloudflare Radar telemetry only)"
+        "nexus-ingest starting (live aggregate telemetry only)"
     );
 
     if let Err(error) = run_once_or_loop(mode, cfg, token).await {

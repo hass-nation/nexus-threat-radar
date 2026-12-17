@@ -246,7 +246,7 @@ async function verifyGateway() {
   );
   check(
     'gateway: aggregate notice is present',
-    typeof ov?.notice === 'string' && ov.notice.includes('Aggregate Cloudflare Radar telemetry'),
+    typeof ov?.notice === 'string' && ov.notice.includes('Live aggregate public threat telemetry'),
     ov?.notice,
   );
 

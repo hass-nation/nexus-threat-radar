@@ -120,18 +120,18 @@ export function GlobeViewport(props: GlobeViewportProps) {
   };
 
   const modeSub = () => {
-    if (props.syntheticActive || props.benchmarkRunning) return 'Procedural GPU primitives only · no Cloudflare Radar data';
+    if (props.syntheticActive || props.benchmarkRunning) return 'Procedural GPU primitives only · no live telemetry data';
     if (props.usingReplay) return 'Stored historical snapshots · live polling continues in background';
     if (props.gatewayError) return 'Awaiting gateway /api/v1 · retrying automatically';
     switch (props.dataState) {
       case 'live':
         return LIVE_PUBLIC
           ? 'Live IODA outage signals + RIPE RIS BGP · not attack observations'
-          : 'Aggregate Cloudflare Radar telemetry · not individually observed attacks';
+          : 'Live aggregate public threat telemetry · not individually observed attacks';
       case 'stale':
         return 'Last received snapshot is older than the configured freshness limit';
       case 'empty':
-        return 'Start nexus-ingest with a Cloudflare Radar token; nothing is fabricated';
+        return 'Run nexus-ingest, nexus-processor and the gateway; nothing is fabricated';
       case 'unavailable':
         return 'ClickHouse unreachable or uninitialised · panels stay empty';
       default:
@@ -200,7 +200,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
         <div class="globe-legend-note">H3 RES 3 HEX OVERLAY · NATURAL EARTH LABEL POINTS</div>
         <div class="globe-legend-row secondary">
           <span class="legend-line flow" aria-hidden="true" />
-          <span class="legend-label">L7 AGGREGATE FLOWS</span>
+          <span class="legend-label">AGGREGATE FLOWS</span>
           <span class="legend-line hex" aria-hidden="true" />
           <span class="legend-label">OUTAGE MARKERS</span>
         </div>
@@ -224,7 +224,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
             </Show>
           </div>
           <div class="synthetic-sub">
-            PROCEDURAL GPU PRIMITIVES ONLY · NO CLOUDFLARE RADAR DATA · NEVER WRITTEN TO CLICKHOUSE OR NATS
+            PROCEDURAL GPU PRIMITIVES ONLY · NO LIVE TELEMETRY DATA · NEVER WRITTEN TO CLICKHOUSE OR NATS
           </div>
         </div>
       </Show>
@@ -294,10 +294,10 @@ export function GlobeViewport(props: GlobeViewportProps) {
 
       <Show when={showEmpty()}>
         <div class="globe-callout tone-amber" role="status">
-          <div class="callout-title">NO FEED — CLOUDFLARE RADAR TOKEN REQUIRED</div>
+          <div class="callout-title">NO FEED — LIVE INGEST NOT RUNNING</div>
           <div class="callout-note">
-            Set <code>CLOUDFLARE_API_TOKEN</code> (Account › Radar › Read) and run <code>nexus-ingest</code> +{' '}
-            <code>nexus-processor</code>. Until real aggregate data arrives, every telemetry panel stays empty.
+            Run <code>nexus-ingest</code> (free public feeds need no token), <code>nexus-processor</code> and{' '}
+            <code>nexus-gateway</code>. Until real aggregate data arrives, every telemetry panel stays empty.
           </div>
         </div>
       </Show>

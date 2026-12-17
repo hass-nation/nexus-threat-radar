@@ -9,7 +9,7 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/⌘ + K  ·  :', action: 'Open command palette' },
   { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click)' },
   { keys: '1', action: 'Open DDoS & geographic concentration feed' },
-  { keys: '2', action: 'Open Radar outage annotations feed' },
+  { keys: '2', action: 'Open IODA outage alerts feed' },
   { keys: '3', action: 'Open BGP routing events feed' },
   { keys: '4', action: 'Open DuckDB-Wasm SQL console' },
   { keys: 'R', action: 'Load or exit historical replay' },
@@ -51,25 +51,28 @@ export function HelpOverlay(props: HelpOverlayProps) {
             <section class="help-notes">
               <div class="section-label">DATA TRUTH & OPERATION</div>
               <p>
-                NEXUS visualises <b>aggregate</b> Cloudflare Radar telemetry obtained from the documented Cloudflare API with a
-                token. It never fabricates attack events and never implies that aggregate statistics are individually observed
-                attacks.
+                NEXUS visualises <b>aggregate live public threat telemetry</b> from free APIs: SANS ISC DShield (daily attack
+                summaries and top attack-source IPs), api.country.is (country lookup), RIPEstat (BGP update activity for AS13335)
+                and IODA (outage alerts). It never fabricates attack events and never implies that aggregate statistics are
+                individually observed attacks. Set <code>CLOUDFLARE_API_TOKEN</code> to use the documented Cloudflare Radar API
+                instead.
               </p>
               <ul>
                 <li>
-                  <b>No feed:</b> if the token is absent or ingestion has not stored data, telemetry panels stay empty and the
-                  terminal says so. The globe still shows procedural geometry and stars only.
+                  <b>No feed:</b> if ingestion has not stored data, telemetry panels stay empty and the terminal says so. The globe
+                  still shows procedural geometry and stars only.
                 </li>
                 <li>
-                  <b>Geography:</b> country rankings are percentage shares of aggregate attacks. H3 cells index Natural Earth
-                  country label points (resolutions 2–4); they are country-scale indicators, not attack coordinates.
+                  <b>Geography:</b> L3 origin shows the country share of resolved top DShield attack-source IPs. H3 cells index
+                  Natural Earth country label points (resolutions 2–4); they are country-scale indicators, not attack coordinates.
                 </li>
                 <li>
-                  <b>Flows:</b> Layer 7 arrows are Cloudflare's aggregate origin→target country pairs, not packet traces.
+                  <b>Flows:</b> no free origin→target flow-pair feed is configured in live public-feed mode; the panel stays empty
+                  until a live source supplies rows.
                 </li>
                 <li>
-                  <b>Outages & BGP:</b> annotations and events are shown as published by Cloudflare, with cause/type as reported and
-                  raw BGP JSON available. NEXUS does not independently verify them.
+                  <b>Outages & BGP:</b> IODA outage alerts are shown as published. BGP series uses RIPEstat update activity; no free
+                  BGP hijack/leak event feed is configured. NEXUS does not independently verify source reports.
                 </li>
                 <li>
                   <b>Anomalies:</b> the Rust processor and local baseline rules use a modified z-score (median/MAD). Zero-MAD
@@ -89,8 +92,8 @@ export function HelpOverlay(props: HelpOverlayProps) {
               </ul>
               <p class="help-source">
                 Source documentation:{' '}
-                <a href="https://developers.cloudflare.com/radar/" target="_blank" rel="noopener noreferrer">
-                  developers.cloudflare.com/radar ↗
+                <a href="https://github.com/hass-nation/nexus-threat-radar/blob/main/docs/data-provenance.md" target="_blank" rel="noopener noreferrer">
+                  NEXUS data provenance ↗
                 </a>
               </p>
             </section>

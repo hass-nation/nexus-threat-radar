@@ -178,7 +178,7 @@ export function StreamStrip(props: StreamStripProps) {
           <span><kbd>?</kbd> HELP</span>
           <span><kbd>B</kbd> BENCH</span>
         </div>
-        <div class="strip-notice">AGGREGATE CLOUDFLARE RADAR TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS</div>
+        <div class="strip-notice">LIVE AGGREGATE PUBLIC THREAT TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS</div>
       </section>
     </footer>
   );

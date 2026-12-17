@@ -7,24 +7,31 @@ and the tests in the same change.
 ## 1. Purpose and truthfulness rules
 
 NEXUS is an experimental terminal for **aggregate** Internet threat and
-resilience telemetry from the documented Cloudflare Radar API. It is not an
-attack map of individual events. Every displayed value must carry its source,
-fetch time, observation window, units, normalization, confidence (when
-available) and freshness.
+resilience telemetry from free public APIs by default (SANS ISC DShield,
+RIPEstat, IODA, api.country.is) and optionally from the documented Cloudflare
+Radar API when a token is configured. It is not an attack map of individual
+events. Every displayed value must carry its source, fetch time, observation
+window, units, normalization, confidence (when available) and freshness.
 
 Rules enforced across components:
 
 - No attack events, flows, coordinates or baselines are fabricated.
-- Cloudflare top-location values are percentages of aggregate attacks. Country
-  coordinates come from Natural Earth label points and are used only to place
-  country-level aggregates on the globe.
-- Layer 7 flows are the documented origin/target country pairs returned by
+- Free live mode uses DShield daily summaries and top-source IP country shares
+  (`api.country.is`), RIPEstat BGP update activity for AS13335 and IODA outage
+  alerts. Optional Cloudflare top-location values are percentages of aggregate
+  attacks. Country coordinates come from Natural Earth label points and are
+  used only to place country-level aggregates on the globe.
+- Free live mode has no origin→target flow-pair or BGP hijack/leak event feed;
+  those arrays stay empty. With Cloudflare Radar enabled, Layer 7 flows are the
+  documented origin/target country pairs returned by
   `/radar/attacks/layer7/top/attacks`; they are percentages of aggregate L7
   attacks, not packet traces.
-- If the Cloudflare token is missing or the pipeline is empty, the UI displays
-  an explicit no-feed state. The only synthetic data path is the clearly marked
-  browser benchmark mode (`SYNTHETIC BENCHMARK — NOT TELEMETRY`), which never
-  writes to ClickHouse or NATS and is never the default.
+- If the pipeline is empty, the UI displays an explicit no-feed state.
+  `nexus-ingest --source cloudflare` without a token exits 2; default
+  `--source auto` uses the free no-token feeds. The only synthetic data path is
+  the clearly marked browser benchmark mode (`SYNTHETIC BENCHMARK — NOT
+  TELEMETRY`), which never writes to ClickHouse or NATS and is never the
+  default.
 - The H3 cell values are derived from country-level aggregates using H3
   resolution 2, 3 and 4 indexes of the country label point. They are a
   hierarchical display index, not finer geolocation of an attack.
@@ -32,7 +39,8 @@ Rules enforced across components:
 ## 2. Components
 
 ```
-Cloudflare Radar API (documented, token required)
+Free public APIs (DShield, RIPEstat, IODA, api.country.is)
+  + optional Cloudflare Radar API (token)
         |
         v
 nexus-ingest (Rust, tokio)  -- fetch adapters, normalize, FlatBuffers encode
@@ -106,12 +114,12 @@ on a new poll so that unchanged data still refreshes freshness in ClickHouse.
 
 ## 4. Snapshot JSON models
 
-All times are Unix epoch milliseconds (UTC) unless a field ends in `_date` or
-is explicitly an ISO-8601 string copied from Cloudflare. `source` is
-`"cloudflare_radar"` for Radar-derived snapshots, `"nexus_processor"` for
-processor-derived anomaly envelopes, and `"synthetic_test_fixture"` for
-labelled test fixtures (see [`data-provenance.md`](data-provenance.md)).
-`notice` is the aggregate-telemetry disclaimer.
+All times are Unix epoch milliseconds (UTC) unless a field ends in `_date`
+(for example DShield dates) or is explicitly an ISO-8601 string copied from
+an upstream. `source` identifies the upstream (`sans_isc_dshield`, `ripestat`,
+`ioda`, optional `cloudflare_radar`, or `nexus_processor` for derived
+anomalies). `notice` is the aggregate-telemetry disclaimer:
+`"Live aggregate public threat telemetry. Not individually observed attacks."`
 
 ### 4.1 SeriesSnapshot (one per timeseries feed)
 
@@ -133,14 +141,24 @@ labelled test fixtures (see [`data-provenance.md`](data-provenance.md)).
   "confidence": 5,
   "date_start": "2026-12-16T13:00:00Z",
   "date_end": "2026-12-17T13:00:00Z",
-  "notice": "Aggregate Cloudflare Radar telemetry. Not individually observed attacks."
+  "notice": "Live aggregate public threat telemetry. Not individually observed attacks."
 }
 ```
 
-`kind` values: `attack_l3`, `attack_l7`, `bgp_updates`.
-Fixed keys:
-- `attacks.layer3.bytes.global` — layer 3 attacks over time by bytes
-  (`metric=BYTES`, label from Cloudflare docs: layer 3 attack traffic).
+Example above shows optional Cloudflare mode; free-mode snapshots use the
+same field shapes with free-feed `source`/`source_url` and daily or sampled
+points. `kind` values: `attack_l3`, `attack_l7`, `bgp_updates`.
+
+Free live-mode fixed keys (default):
+- `attacks.dshield.records.global` — DShield daily attack records
+  (`source = sans_isc_dshield`, unit `records`, daily points).
+- `attacks.dshield.sources.global` — DShield unique attack sources
+  (`source = sans_isc_dshield`, unit `sources`, daily points).
+- `bgp.activity.as13335` — RIPEstat BGP update activity for AS13335
+  (`source = ripestat`, unit `updates`, 6 h window, up to 24 samples).
+
+Optional Cloudflare keys (legacy allowlist, token required):
+- `attacks.layer3.bytes.global` — layer 3 attacks over time by bytes.
 - `attacks.layer7.requests.global` — layer 7 mitigated attack requests.
 - `bgp.updates.global` — BGP updates over time.
 Units and normalization come from the API `result.meta`; do not hard-code when
@@ -159,9 +177,17 @@ MUST select the first object under `result` (other than `meta`) that has
 
 ### 4.2 GeoDensity (array element in a `Geo` envelope, `scope = "global"`)
 
-One object per country × layer × direction (origin/target), for L3 and L7.
-Sources (with `limit=NEXUS_GEO_LIMIT`, default 12, `dateRange=1d`):
-`/attacks/layer3/top/locations/origin`, `/target`,
+One object per country × layer × direction. In free live mode the default is
+`L3` / `origin` only: the top 50 (configurable up to 100) SANS ISC DShield
+attack-source IPs from `/api/sources/attacks/{limit}/{today}?json` are
+resolved with `https://api.country.is/{ip}`, weighted by DShield attack count
+and normalized to country percentage shares (`source = sans_isc_dshield`,
+`source_url` = DShield request URL). L7 and target views stay empty in free
+mode.
+
+Optional Cloudflare mode: one object per country × layer × direction
+(origin/target), for L3 and L7. Sources (with `limit=NEXUS_GEO_LIMIT`, default
+12, `dateRange=1d`): `/attacks/layer3/top/locations/origin`, `/target`,
 `/attacks/layer7/top/locations/origin`, `/target`.
 
 ```json
@@ -183,7 +209,11 @@ that row and log a warning (do not invent coordinates).
 
 ### 4.3 Flow (array element in a `Flows` envelope, `scope = "global"`)
 
-Source: `/attacks/layer7/top/attacks?dateRange=1d&limit=NEXUS_GEO_LIMIT&format=json`
+Free live mode has no free origin→target flow-pair feed; `flows` stays empty
+and the UI states that no rows were received.
+
+Optional Cloudflare source:
+`/attacks/layer7/top/attacks?dateRange=1d&limit=NEXUS_GEO_LIMIT&format=json`
 (documented top layer 7 origin→target country pairs; percentages of total L7
 attacks with billing country).
 
@@ -204,7 +234,17 @@ skipped.
 
 ### 4.4 Outage (array element in an `Outages` envelope, `scope = "global"`)
 
-Source: `/annotations/outages?limit=NEXUS_OUTAGE_LIMIT&offset=0&dateRange=7d&format=json`.
+Free live default source: IODA
+`https://api.ioda.inetintel.cc.gatech.edu/v2/outages/alerts?from={sec}&until={sec}&limit={NEXUS_OUTAGE_LIMIT}`
+(last 7 days). Alerts with `level = "normal"` are filtered out; remaining
+`critical`/`warning` alerts are mapped to the `Outage` shape with
+`id = ioda-{datasource}-{scope}-{alert_id}-{start}`, `event_type = "IODA
+{datasource}"`, `scope` = alert entity type (`asn`, `region`, `geoasn`, …),
+`outage_cause` = alert level, `outage_type` = datasource, `data_source =
+"ioda"`, `linked_url` = request URL. `source = ioda`.
+
+Optional Cloudflare source:
+`/annotations/outages?limit=NEXUS_OUTAGE_LIMIT&offset=0&dateRange=7d&format=json`.
 
 ```json
 {
@@ -216,15 +256,20 @@ Source: `/annotations/outages?limit=NEXUS_OUTAGE_LIMIT&offset=0&dateRange=7d&for
 }
 ```
 
-Map from `result.annotations[]`, reading nullable `outage.outageCause`,
-`outage.outageType`, `description`, `endDate`, `linkedUrl`. Missing optional
-fields become `null` (never invented). Keep the full annotation array in the
-envelope. Candidates are source-reported outages and traffic annotations; the
-UI must label them as Cloudflare Radar annotations.
+For optional Cloudflare mode, map from `result.annotations[]`, reading nullable
+`outage.outageCause`, `outage.outageType`, `description`, `endDate`,
+`linkedUrl`. Missing optional fields become `null` (never invented). Keep the
+full annotation array in the envelope. Candidates are source-reported outages
+and traffic annotations; the UI must label them as Cloudflare Radar
+annotations when that source is active.
 
 ### 4.5 BgpEvent (array element in a `BgpEvents` envelope, `scope = "global"`)
 
-Sources (documented):
+Free live mode has no free BGP hijack/leak event feed; `bgp_events` stays
+empty and the UI says so. RIPEstat BGP update activity is carried as the
+`bgp.activity.as13335` series, not as hijack/leak events.
+
+Optional Cloudflare sources (documented):
 - `/bgp/hijacks/events?dateRange=7d&limit=NEXUS_BGP_EVENT_LIMIT&format=json`
 - `/bgp/leaks/events?dateRange=7d&limit=NEXUS_BGP_EVENT_LIMIT&format=json`
 
@@ -241,7 +286,7 @@ Derived by the processor from each series' points.
 
 ```json
 {
-  "id": "sha256-hex", "series_key": "attacks.layer7.requests.global",
+  "id": "sha256-hex", "series_key": "attacks.dshield.records.global",
   "ts": 1765940000000, "observed": 1200.0,
   "baseline_median": 800.0, "baseline_mad": 50.0,
   "modified_z": 8.0, "delta_pct": 50.0,
@@ -325,9 +370,9 @@ Health returns 200 even when dependencies are down, with `status:"degraded"`.
 ### GET /api/v1/meta
 ```json
 {"service":"nexus-gateway","version":"0.1.0","schema_version":1,"protocol_version":1,
- "now_ms":1765943600000,"data_source":{"name":"Cloudflare Radar",
- "documentation":"https://developers.cloudflare.com/radar/",
- "notice":"Aggregate Cloudflare Radar telemetry. Not individually observed attacks."},
+ "now_ms":1765943600000,"data_source":{"name":"Public live feeds (SANS ISC DShield, RIPEstat, IODA, api.country.is); optional Cloudflare Radar",
+ "documentation":"https://github.com/hass-nation/nexus-threat-radar/blob/main/docs/data-provenance.md",
+ "notice":"Live aggregate public threat telemetry. Not individually observed attacks."},
  "endpoints":["/api/v1/health","/api/v1/meta","/api/v1/overview","/api/v1/replay","/api/v1/series/{key}","/api/v1/export/series.arrow","/api/v1/stream"],
  "transport":"websocket_fallback"}
 ```
@@ -340,12 +385,12 @@ while the gateway process is alive. Shape:
 {
   "generated_at": 1765943600000,
   "data_state": "live|stale|empty|unavailable",
-  "notice": "Aggregate Cloudflare Radar telemetry. Not individually observed attacks.",
+  "notice": "Live aggregate public threat telemetry. Not individually observed attacks.",
   "feed": {
     "last_fetched_at": 1765943590000,
     "latest_observation_at": 1765943400000,
     "schema_version": 1,
-    "source": "cloudflare_radar",
+    "source": "public_live_feeds",
     "stale_after_ms": 3600000
   },
   "series": [ /* SeriesSnapshot objects, up to 3 */ ],
@@ -355,9 +400,9 @@ while the gateway process is alive. Shape:
   "bgp_events": [ /* BgpEvent objects */ ],
   "anomalies": [ /* latest up to 32 Anomaly objects */ ],
   "provenance": [
-    {"kind":"series","series_key":"attacks.layer3.bytes.global","source":"cloudflare_radar",
-     "source_url":"https://api.cloudflare.com/...","fetched_at":1765943590000,
-     "observed_at":1765943400000,"confidence":5,"age_ms":1000,"stale":false}
+    {"kind":"series","series_key":"attacks.dshield.records.global","source":"sans_isc_dshield",
+     "source_url":"https://isc.sans.edu/api/dailysummary/...","fetched_at":1765943590000,
+     "observed_at":1765943400000,"confidence":0,"age_ms":1000,"stale":false}
   ]
 }
 ```
@@ -383,9 +428,11 @@ Rules:
 
 ### GET /api/v1/series/{key}?from={ms}&to={ms}&limit={n}
 Reads `nexus.series_points FINAL` for an allowlisted key
-(`attacks.layer3.bytes.global`, `attacks.layer7.requests.global`,
-`bgp.updates.global`). `from`/`to` optional epoch ms; `limit` 1..20000 default
-5000. Response:
+(`attacks.dshield.records.global`, `attacks.dshield.sources.global`,
+`bgp.activity.as13335`, plus legacy Cloudflare keys
+`attacks.layer3.bytes.global`, `attacks.layer7.requests.global`,
+`bgp.updates.global`). `from`/`to` optional epoch ms; `limit` 1..20000
+default 5000. Response:
 ```json
 {"series_key":"...","from":null,"to":null,"count":24,
  "points":[{"ts":1765940000000,"value":123.4}]}

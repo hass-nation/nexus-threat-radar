@@ -358,7 +358,7 @@ function normalizeSeries(value: unknown): SeriesSnapshot | null {
     observed_at: observed,
     fetched_at: fetched,
     last_updated: asNumber(s.last_updated, 0),
-    source: asString(s.source, 'cloudflare_radar'),
+    source: asString(s.source, 'public_live_feeds'),
     source_url: asHttpUrl(s.source_url) ?? '',
     confidence: asNumber(s.confidence, 0),
     date_start: asString(s.date_start),
@@ -463,7 +463,7 @@ function normalizeProvenance(value: unknown): Provenance | null {
   return {
     kind,
     series_key: p.series_key === undefined ? undefined : asString(p.series_key),
-    source: asString(p.source, 'cloudflare_radar'),
+    source: asString(p.source, 'public_live_feeds'),
     source_url: asHttpUrl(p.source_url),
     fetched_at: asNullableNumber(p.fetched_at),
     observed_at: asNullableNumber(p.observed_at),
@@ -479,7 +479,7 @@ function normalizeFeed(value: unknown): FeedInfo {
     last_fetched_at: asNullableNumber(f.last_fetched_at),
     latest_observation_at: asNullableNumber(f.latest_observation_at),
     schema_version: asNumber(f.schema_version, 1),
-    source: asString(f.source, 'cloudflare_radar'),
+    source: asString(f.source, 'public_live_feeds'),
     stale_after_ms: asNumber(f.stale_after_ms, 3_600_000),
   };
 }

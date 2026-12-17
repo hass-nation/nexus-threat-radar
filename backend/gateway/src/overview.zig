@@ -1,7 +1,7 @@
 const std = @import("std");
 const ch_mod = @import("clickhouse.zig");
 
-pub const notice = "Aggregate Cloudflare Radar telemetry. Not individually observed attacks.";
+pub const notice = "Live aggregate public threat telemetry. Not individually observed attacks.";
 pub const schema_version: u32 = 1;
 
 pub const non_anomaly_sql =
@@ -290,7 +290,7 @@ fn buildFromRaw(
     try writeNullableInt(w, max_fetched);
     try w.writeAll(",\"latest_observation_at\":");
     try writeNullableInt(w, max_observed);
-    try w.print(",\"schema_version\":{d},\"source\":\"cloudflare_radar\",\"stale_after_ms\":{d}}},\"series\":[", .{
+    try w.print(",\"schema_version\":{d},\"source\":\"public_live_feeds\",\"stale_after_ms\":{d}}},\"series\":[", .{
         schema_version,
         stale_after_ms,
     });
@@ -323,7 +323,7 @@ pub fn buildUnavailable(allocator: std.mem.Allocator, now_ms: i64, stale_after_m
     try std.json.stringify(notice, .{}, w);
     try w.print(
         ",\"feed\":{{\"last_fetched_at\":null,\"latest_observation_at\":null,\"schema_version\":{d}," ++
-            "\"source\":\"cloudflare_radar\",\"stale_after_ms\":{d}}},\"series\":[],\"geo\":[],\"flows\":[]," ++
+            "\"source\":\"public_live_feeds\",\"stale_after_ms\":{d}}},\"series\":[],\"geo\":[],\"flows\":[]," ++
             "\"outages\":[],\"bgp_events\":[],\"anomalies\":[],\"provenance\":[]}}",
         .{ schema_version, stale_after_ms },
     );
@@ -338,7 +338,7 @@ pub fn buildEmpty(allocator: std.mem.Allocator, now_ms: i64, stale_after_ms: i64
     try std.json.stringify(notice, .{}, w);
     try w.print(
         ",\"feed\":{{\"last_fetched_at\":null,\"latest_observation_at\":null,\"schema_version\":{d}," ++
-            "\"source\":\"cloudflare_radar\",\"stale_after_ms\":{d}}},\"series\":[],\"geo\":[],\"flows\":[]," ++
+            "\"source\":\"public_live_feeds\",\"stale_after_ms\":{d}}},\"series\":[],\"geo\":[],\"flows\":[]," ++
             "\"outages\":[],\"bgp_events\":[],\"anomalies\":[],\"provenance\":[]}}",
         .{ schema_version, stale_after_ms },
     );

@@ -235,7 +235,7 @@ export function evaluateAlerts(
     });
   }
 
-  /* Source-reported outage annotations (not confirmed causes) */
+  /* Source-reported outage alerts (not confirmed causes) */
   if (rules.outageEnabled) {
     for (const outage of overview.outages.slice(0, 12)) {
       const ts = Date.parse(outage.start_date);
@@ -257,7 +257,7 @@ export function evaluateAlerts(
     }
   }
 
-  /* BGP hijack/leak events as published by Cloudflare; no local verdicts */
+  /* BGP events as published by the upstream source; no local verdicts */
   if (rules.bgpEnabled) {
     for (const event of overview.bgp_events.slice(0, 12)) {
       const summary = summarizeBgpEvent(event);

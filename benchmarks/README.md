@@ -1,7 +1,7 @@
 # NEXUS benchmarks
 
 Everything in this directory measures NEXUS itself or its synthetic benchmark
-paths. It is **not** Cloudflare Radar telemetry and must not be presented as
+paths. It is **not** live telemetry and must not be presented as
 attack activity.
 
 - `gateway_latency.mjs` — Node harness for one gateway endpoint. It measures

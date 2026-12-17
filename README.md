@@ -6,9 +6,10 @@
 (GitHub Pages — no backend, see below)
 
 **NEXUS** is an experimental, single-operator threat-intelligence terminal built
-around **aggregate Cloudflare Radar telemetry**, with a Rust ingestion and
-analytics pipeline, a Zig API gateway, and a SolidJS operations console with a
-custom WebGPU globe and WGSL shaders.
+around **live aggregate public threat telemetry** (free, no-token APIs by
+default; optional Cloudflare Radar when a token is configured), with a Rust
+ingestion and analytics pipeline, a Zig API gateway, and a SolidJS operations
+console with a custom WebGPU globe and WGSL shaders.
 
 It is delivered as ten milestones; see
 [`docs/milestones.md`](docs/milestones.md) for what is complete and what
@@ -22,28 +23,45 @@ Repository: <https://github.com/hass-nation/nexus-threat-radar>
 
 ![NEXUS terminal in the honest no-feed state](docs/screenshots/terminal-empty.jpg)
 
-*No-feed state with the real gateway and an empty database: the UI refuses to
-invent telemetry and tells the operator to set a Cloudflare Radar token.*
+*Earlier no-feed state with the real gateway and an empty database: the UI
+refuses to invent telemetry. When live ingestion runs (free public feeds by
+default), the same terminal shows LIVE FEED with populated charts, geography
+and outages.*
 
 ![NEXUS labelled synthetic WebGPU benchmark](docs/screenshots/synthetic-webgpu-benchmark.jpg)
 
 *Labelled browser-only synthetic benchmark: 100,000 procedural GPU primitives
 at 157.4 FPS on the RTX 5070 Laptop in headless Edge. This is **not telemetry**;
-no Cloudflare data is shown or written during the benchmark.*
+no live telemetry is shown or written during the benchmark.*
 
 ## Current data status (read this first)
 
-- NEXUS uses only **genuine, documented Cloudflare Radar API** endpoints. It
-  never fabricates attack events, flows, coordinates or baselines.
-- **No `CLOUDFLARE_API_TOKEN` was available in the build environment.** Live
-  Cloudflare ingestion is therefore **implemented but not verified against the
-  live API**. `nexus-ingest` exits with code 2 and a clear token-required
-  message; the UI shows **NO FEED — CLOUDFLARE RADAR TOKEN REQUIRED**.
-- The pipeline was exercised end to end with a separate test utility
+- **Default live mode uses free, no-token public APIs** with genuine upstream
+  provenance: SANS ISC DShield daily attack summaries
+  (`attacks.dshield.records.global`, `attacks.dshield.sources.global`), DShield
+  top attack-source IPs geolocated with `api.country.is` (L3 origin country
+  shares), RIPEstat BGP update activity for `AS13335`
+  (`bgp.activity.as13335`) and IODA outage alerts. NEXUS never fabricates
+  attack events, flows, coordinates or baselines.
+- **Live free-feed mode was verified end to end on 2026-12-17**: one poll
+  returned 4/4 feeds with 0 failures and 5 envelopes; the gateway returned
+  `data_state: "live"`, 14 DShield points per series, 18 RIPEstat BGP points,
+  4 L3 origin countries and 38 critical IODA alerts, and the browser console
+  displayed the live charts, map and alerts. The continuous poller runs every
+  ~60 s.
+- **Cloudflare Radar remains optional.** Set `CLOUDFLARE_API_TOKEN` (Account >
+  Radar > Read) to use `--source auto` (or `--source cloudflare`). No token was
+  available in the build environment, so live Cloudflare ingestion is
+  **implemented and unit-tested but not verified against the live API**.
+  Free-feed mode needs no token.
+- **Honest gaps in free mode**: no free source is configured for origin→target
+  flow pairs or BGP hijack/leak events, so those panels stay empty with an
+  explicit note. IODA alerts are filtered to non-`normal` levels.
+- The pipeline can also be exercised with a separate test utility
   (`nexus-fixture`) that publishes **clearly labelled synthetic fixtures** into
   a separate `nexus_it` database. That proves the real processor, JetStream,
-  ClickHouse and gateway paths work together; it is **not** Radar telemetry
-  and is never loaded into the production `nexus` database.
+  ClickHouse and gateway paths work together; it is **not live telemetry** and
+  is never loaded into the production `nexus` database.
 - The only synthetic data path in the browser is an explicitly bannered
   `SYNTHETIC BENCHMARK — NOT TELEMETRY` GPU overlay/benchmark. It does not call
   the gateway or write anywhere.
@@ -56,7 +74,7 @@ and limitations.
 
 | Layer | Implementation |
 | --- | --- |
-| Ingestion | Rust 1.100.1 `nexus-ingest` + `nexus-core`: documented Radar fetch adapters, normalization, FlatBuffers `NXS1` encoding, token guard, bounded concurrency. |
+| Ingestion | Rust 1.100.1 `nexus-ingest` + `nexus-core`: free public-feed adapters (DShield, RIPEstat, IODA, api.country.is) by default, optional documented Cloudflare Radar adapters, normalization, FlatBuffers `NXS1` encoding, bounded concurrency. |
 | Processing | Rust `nexus-processor`: durable JetStream pull consumer, bounded channel backpressure, bounded LRU dedupe, H3 via `h3o`, modified z-score/MAD anomaly detection, ClickHouse `JSONEachRow` inserts with retries. |
 | Streaming | NATS JetStream 2.15.4, stream `NEXUS_TELEMETRY`, durable consumer `nexus-processor`; no synthetic fallback. |
 | Storage | ClickHouse 27.1.1.437 (local) / `26.11.23.9` (CI image): `nexus.snapshots`, `nexus.series_points`, `nexus.anomalies` (`ReplacingMergeTree`, UTC `DateTime64(3)`). |
@@ -68,7 +86,8 @@ and limitations.
 | Docs/evidence | Architecture contract, provenance, compatibility matrix, benchmark report with raw JSON, screenshots. |
 
 ```text
-Cloudflare Radar API (documented, token required)
+Free public APIs (DShield, RIPEstat, IODA, api.country.is)
+  + optional Cloudflare Radar API (token)
         |
         v
 nexus-ingest (Rust) -- FlatBuffers NXS1 --> NATS JetStream NEXUS_TELEMETRY
@@ -139,30 +158,33 @@ bash analytics-wasm/build.sh
 (cd backend/gateway && zig build -Doptimize=ReleaseSafe)
 (cd web && npm ci && npm run build)
 
-# 3. Configure (services read process environment; .env is not auto-loaded)
+# 3. Configure (optional; services read process environment, .env is not auto-loaded)
 cp .env.example .env
-# Edit .env: set CLOUDFLARE_API_TOKEN.
+# Default --source auto uses free public feeds with no token.
+# Optional: set CLOUDFLARE_API_TOKEN to use Cloudflare Radar instead:
 # Cloudflare dashboard > My Profile > API Tokens > Create Custom Token:
 #   permission "Account" > "Radar" > "Read" (Account scope required).
 set -a; source .env; set +a
 
 # 4. Run — four terminals with the same environment
 backend/target/release/nexus-processor          # creates stream + durable consumer first
-backend/target/release/nexus-ingest             # continuous polling; add --once for one poll
+backend/target/release/nexus-ingest             # free live feeds by default; --once for one poll
 backend/gateway/zig-out/bin/nexus-gateway       # http://127.0.0.1:8080
 (cd web && npm run dev)                         # http://127.0.0.1:5173
 ```
 
 Both `nexus-processor` and `nexus-ingest` ensure (get-or-create) the
 `NEXUS_TELEMETRY` stream; starting the processor first is still recommended
-so the durable consumer exists before the first publish. Without
-`CLOUDFLARE_API_TOKEN`, `nexus-ingest --once` prints the
-token-required explanation and exits 2; leave processor/gateway/web running and
-the terminal stays in the explicit **NO FEED** state. The gateway returns an
-empty overview rather than an error.
+so the durable consumer exists before the first publish. With `--source auto`
+(the default), `nexus-ingest` uses Cloudflare Radar only when
+`CLOUDFLARE_API_TOKEN` is set and otherwise polls the free public feeds;
+`--source free` forces free feeds and `--source cloudflare` exits 2 without a
+token. If no data has been stored, the gateway returns an empty overview and
+the terminal shows the explicit **NO FEED** state.
 
 Environment variables are documented in [`.env.example`](.env.example) (all
-`NEXUS_*`, `CLOUDFLARE_API_TOKEN`, optional OTLP and Vite `VITE_*`). Defaults:
+`NEXUS_*`, optional `CLOUDFLARE_API_TOKEN`, optional OTLP and Vite `VITE_*`).
+The feed source is selected with the `--source` CLI flag. Defaults:
 NATS `nats://127.0.0.1:4222`, ClickHouse `http://127.0.0.1:8123`, database
 `nexus`, gateway `127.0.0.1:8080`, web dev server `127.0.0.1:5173`, cache TTL
 1000 ms, stale-after 1 h.
@@ -194,10 +216,10 @@ flows, outages, BGP events, 1 anomaly), 72 series points, 1 critical anomaly;
 the duplicate adds no row. The real `nexus` database is untouched. See
 [`benchmarks/results/2026-12-17/integration-summary.json`](benchmarks/results/2026-12-17/integration-summary.json).
 
-> Note: the gateway's top-level notice is a fixed “Aggregate Cloudflare Radar
-> telemetry” disclaimer. A fixture-filled test database still carries
-> per-row `provenance.source = synthetic_test_fixture`. Do not present fixture
-> screens as live intelligence.
+> Note: the gateway's top-level notice is the generic live aggregate
+disclaimer. A fixture-filled test database still carries per-row
+> `provenance.source = synthetic_test_fixture` and `fixture://` URLs. Do not
+> present fixture screens as live intelligence.
 
 ## API and operations
 
@@ -210,7 +232,7 @@ Gateway endpoints (full contract in
 | `GET /api/v1/health` | ClickHouse/NATS state, cache entries/hits/misses; 200 with `ok` or `degraded`. |
 | `GET /api/v1/meta` | Gateway metadata, endpoints, `transport: "websocket_fallback"`. |
 | `GET /api/v1/overview` | Cached overview: series, geo, flows, outages, BGP events, anomalies, provenance, `data_state` (`live`/`stale`/`empty`/`unavailable`). |
-| `GET /api/v1/series/{key}` | Allowlisted keys (`attacks.layer3.bytes.global`, `attacks.layer7.requests.global`, `bgp.updates.global`), optional `from`/`to` ms, `limit` 1–20000. |
+| `GET /api/v1/series/{key}` | Allowlisted keys (`attacks.dshield.records.global`, `attacks.dshield.sources.global`, `bgp.activity.as13335`, plus legacy Cloudflare keys), optional `from`/`to` ms, `limit` 1–20000. |
 | `GET /api/v1/replay?from=&to=&limit=` | Stored snapshots oldest-first for the temporal replay engine. |
 | `GET /api/v1/export/series.arrow?key=` | Raw ClickHouse `ArrowStream` proxy with `application/vnd.apache.arrow.stream`. |
 | `GET /api/v1/stream` | RFC 6455 WebSocket fallback: hello/upstream text frames, binary NATS envelopes, ping/pong, heartbeats. |
@@ -245,29 +267,35 @@ the GitHub-hosted Actions run. Raw benchmark files are under
 | --- | --- |
 | `cargo test --manifest-path analytics-wasm/Cargo.toml --locked` | **14 passed** |
 | `analytics-wasm/build.sh` + `node analytics-wasm/verify.mjs` | artifact built; ABI verification exit 0 |
-| `cargo test --workspace --locked` (Rust backend) | **45 passed** (43 `nexus-core`, 2 `nexus-bench`; 0 failed) |
+| `cargo test --workspace` (Rust backend) | **49 passed** (47 `nexus-core` incl. 4 free-feed parser tests, 2 `nexus-bench`; 0 failed) |
 | `cargo build --release --workspace` (Rust backend) | release binaries built: ingest, processor, bench, fixture |
 | `zig build test` (gateway) | **31 passed** |
 | `zig build -Doptimize=ReleaseSafe` | release gateway built |
 | `npm test` (web) | **27 passed** in 4 files |
 | `npm run build` (web) | production build passed (`tsc --noEmit` + Vite); DuckDB-Wasm chunks are large (~35–41 MB) and trigger Vite's chunk-size warning |
 | `flatc 26.12.11` regeneration (Rust + TS) | byte-identical to committed bindings |
-| Live NATS + ClickHouse integration using labelled fixture DB | **passed** (8 snapshots, 72 points, 1 anomaly; duplicate suppressed; real `nexus` DB 0 rows) |
+| Live free-feed ingestion (no token, `--source free --once`) | **passed** — 4/4 feeds, 5 envelopes, 0 failed; 14+14 DShield points, 18 RIPEstat BGP points, 4 L3 origin countries from 50 top source IPs, 38 critical IODA alerts |
+| Live gateway + browser UI | **passed** — `/api/v1/overview` returned `data_state: "live"`, `feed.source: "public_live_feeds"`; local browser preview displayed LIVE FEED, live charts, geography list and 38 IODA alerts; only Chromium's Windows `powerPreference` warning appeared |
+| NATS + ClickHouse integration using labelled fixture DB | **passed** (8 snapshots, 72 points, 1 anomaly; duplicate suppressed; isolated `nexus_it`; production `nexus` untouched) |
 | Gateway against real ClickHouse/NATS | **16/16** local contract checks passed; **28/28** strict verifier checks passed in hosted CI |
 | WebSocket fallback + NATS binary forwarding | passed (101, accept key, hello, upstream connected, 30-byte binary forwarded, pong) |
 | Labelled fixture integration (hosted CI) | **passed** in [run 50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047) (8 snapshots, 72 points, 1 critical anomaly, 28/28 checks before and after WebSocket smoke) and again in [run 50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097) on rewritten commit `11fc359`; NATS 2.15.4 + ClickHouse 26.11.23.9 containers → isolated `nexus_it` → processor → gateway; production `nexus` untouched |
 | Cached overview latency | 500 requests: p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**; 0/500 ≥ 100 ms (loopback, fixture DB, new TCP connection per request) |
 | Synthetic WebGPU benchmark, 100,000 primitives | **114.2 FPS** (Intel gen-12lp, default headless Edge), **157.4 FPS** (NVIDIA Blackwell RTX 5070 Laptop, `--force_high_performance_gpu`); Edge 159 headless, 1600×1000 |
-| UI review | empty-feed state and labelled synthetic benchmark screenshots captured and inspected; no console exception observed (only Chromium's Windows `powerPreference` warning; the earlier favicon 404 was fixed and the post-fix check showed no error) |
+| UI review | Earlier empty-feed state and labelled synthetic benchmark screenshots inspected; live free-feed UI inspected in the local browser preview on 2026-12-17 with no console exception (only Chromium's Windows `powerPreference` warning) |
 | GitHub Actions `ci` (hosted) | **passed** — [run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777) on commit `8cd4bea` (four original jobs); [run 50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047) on commit `f39e94c` passed all five jobs, including the new labelled synthetic fixture integration job; latest [run 50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097) passed all five jobs on rewritten commit `11fc359` |
 
 ### Not verified, blocked, or out of scope
 
-- **Live Cloudflare Radar data**: blocked by the missing `CLOUDFLARE_API_TOKEN`.
-  Parsers are tested against documented payload shapes in inline unit-test
-  fixtures, and `nexus-ingest` correctly refuses to run without a token. No
-  claim is made that the live API, schema evolution, rate limits or real-data
-  rendering were observed.
+- **Live Cloudflare Radar mode**: blocked by the missing `CLOUDFLARE_API_TOKEN`.
+  Cloudflare parsers are tested against documented payload shapes in inline
+  unit-test fixtures; `--source cloudflare` correctly refuses to run without a
+  token. The default free-feed live path is verified instead; no claim is made
+  that the live Cloudflare API, schema evolution or rate limits were observed.
+- **Free-feed gaps**: no free source is configured for origin→target flow
+  pairs or BGP hijack/leak events, so those panels stay empty by design;
+  country share data covers only countries resolved from DShield top source
+  IPs (currently US, NL, BG, RU).
 - **Nix flake**: `flake.nix` was written, but Nix is not installed here; it was
   not evaluated, and `flake.lock` was not generated. Package attribute names
   may need adjustment on the target nixpkgs revision.
@@ -286,10 +314,11 @@ the GitHub-hosted Actions run. Raw benchmark files are under
   Windows only. Headed browsers, Firefox, Safari, mobile, the Canvas2D fallback
   benchmark and voices/accessibility tooling were not tested. The 60 FPS target
   was met in the two headless Edge adapter runs at 100,000 synthetic primitives.
-- **Live-data UI**: no real telemetry reached the UI because no token was
-  available. The dashboard, charts, alert rules, replay, SQL console and
-  country profile were exercised earlier with browser checks or unit tests, and
-  the final screenshots show the no-feed and synthetic benchmark states.
+- **Live-data UI**: the free-feed live UI (charts, geography list, outages,
+  stream diagnostics) was inspected in the local browser preview. Cloudflare-only
+  live views (L7 geo, flows, BGP events) were not observed because free mode
+  does not supply them and no Cloudflare token exists. Replay, SQL console and
+  alert rules were covered by earlier browser checks or unit tests.
 - **Production hardening**: no TLS, gateway auth, NATS auth, real secret
   management (CI/Compose ClickHouse credentials are plain dev values), graceful
   gateway shutdown/drain, or multi-node ClickHouse/NATS was tested.
@@ -346,8 +375,12 @@ LICENSE                   Apache License 2.0
 
 ## Data credit and license
 
-Aggregate telemetry source: Cloudflare Radar (<https://developers.cloudflare.com/radar/>),
-subject to Cloudflare's API terms and token permissions. Country representative
+Default live telemetry sources: SANS ISC DShield (<https://isc.sans.edu/>),
+RIPEstat (<https://stat.ripe.net/>), IODA (<https://ioda.inetintel.cc.gatech.edu/>)
+and api.country.is (<https://api.country.is/>), each subject to its own terms.
+Optional aggregate telemetry source: Cloudflare Radar
+(<https://developers.cloudflare.com/radar/>), subject to Cloudflare's API terms
+and token permissions. Country representative
 coordinates are Natural Earth 1:110m Admin 0 label points (public domain),
 generated by `scripts/generate-country-centroids.mjs`. H3 indexing via Uber H3
 (`h3o` / `h3-js`). Map geometry in the browser uses `world-atlas` / TopoJSON.

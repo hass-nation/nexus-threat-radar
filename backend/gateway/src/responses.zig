@@ -4,6 +4,9 @@ pub const series_keys = [_][]const u8{
     "attacks.layer3.bytes.global",
     "attacks.layer7.requests.global",
     "bgp.updates.global",
+    "attacks.dshield.records.global",
+    "attacks.dshield.sources.global",
+    "bgp.activity.as13335",
 };
 
 pub fn isAllowedSeriesKey(key: []const u8) bool {
@@ -229,6 +232,9 @@ test "series allowlist rejects unknown and injected keys" {
     try std.testing.expect(isAllowedSeriesKey("attacks.layer3.bytes.global"));
     try std.testing.expect(isAllowedSeriesKey("attacks.layer7.requests.global"));
     try std.testing.expect(isAllowedSeriesKey("bgp.updates.global"));
+    try std.testing.expect(isAllowedSeriesKey("attacks.dshield.records.global"));
+    try std.testing.expect(isAllowedSeriesKey("attacks.dshield.sources.global"));
+    try std.testing.expect(isAllowedSeriesKey("bgp.activity.as13335"));
     try std.testing.expect(!isAllowedSeriesKey(""));
     try std.testing.expect(!isAllowedSeriesKey("attacks.layer3.bytes.global' OR 1=1 --"));
     try std.testing.expect(!isAllowedSeriesKey("attacks.layer3.bytes.global/"));

@@ -2,8 +2,10 @@
 
 Ten milestones defined in [`architecture.md`](architecture.md) §9. Status is
 reported honestly: code/tests/benchmarks that ran here are separated from
-items blocked by the environment (missing Cloudflare token, no Nix, no local
-Docker daemon, no WebTransport server). Hosted CI results are recorded below.
+items blocked by the environment (missing Cloudflare token for optional Radar
+mode, no Nix, no local Docker daemon, no WebTransport server). Free public
+live feeds now run without a token and were verified end to end on 2026-12-17.
+Hosted CI results are recorded below.
 
 ## 1. Architecture, wire contract, and reproducible build infrastructure
 
@@ -40,23 +42,32 @@ Docker daemon, no WebTransport server). Hosted CI results are recorded below.
 
 ## 2. Rust telemetry ingestion engine
 
-**Status:** implemented and unit-tested; live Radar access blocked.
+**Status:** implemented and unit-tested; **free live mode verified** (no
+token); optional Cloudflare live access blocked.
 
-- `nexus-core` adapters for documented Radar L3/L7 timeseries, BGP timeseries,
-  top locations, top attacks, outages and BGP hijack/leak events; JSON models;
-  Natural Earth centroid lookup; H3 via `h3o`; FlatBuffers encode/decode with
-  schema guard; ClickHouse row serialization; bounded dedupe; modified z-score
-  anomaly detection.
-- `nexus-ingest` binary: token-required validation, bounded concurrency,
-  timeouts/response-size caps, JetStream publishing, `--once` and `--help`.
-  Without `CLOUDFLARE_API_TOKEN` it exits 2 with a clear message and publishes
-  nothing (verified).
-- **Blocked:** no live Cloudflare token was available; parsers were tested
-  against documented payload shapes in inline unit-test fixtures only. Live
-  data, real rate limits and API drift are unverified.
+- `nexus-core` adapters for free public feeds (DShield daily/top sources,
+  RIPEstat BGP activity, IODA alerts, api.country.is lookup) and optional
+  documented Radar L3/L7 timeseries, BGP timeseries, top locations, top
+  attacks, outages and BGP hijack/leak events; JSON models; Natural Earth
+  centroid lookup; H3 via `h3o`; FlatBuffers encode/decode with schema guard;
+  ClickHouse row serialization; bounded dedupe; modified z-score anomaly
+  detection. 4 free-feed parser tests added.
+- `nexus-ingest` binary: `--source auto|cloudflare|free` (default `auto` uses
+  Cloudflare only when `CLOUDFLARE_API_TOKEN` is set, otherwise free feeds),
+  bounded concurrency, timeouts/response-size caps, JetStream publishing,
+  `--once` and `--help`. `--source cloudflare` without a token exits 2 and
+  publishes nothing (verified).
+- **Verified live free mode:** `--source free --once` → 4/4 feeds, 5 envelopes,
+  0 failed; continuous ~60 s loop worked; gateway and browser displayed live
+  charts, geography and 38 IODA alerts.
+- **Blocked:** no live Cloudflare token was available; Radar parsers were
+  tested against documented payload shapes in inline unit-test fixtures only.
+  Cloudflare live data, rate limits and API drift are unverified. No free
+  origin→target flow-pair or BGP hijack/leak event feed exists.
 
 **Evidence:** `backend/crates/nexus-core`, `backend/crates/nexus-ingest`;
-`cargo test --workspace` → 45 passed (43 core + 2 bench); release build passed.
+`cargo test --workspace` → 49 passed (47 core incl. free-feed tests + 2 bench);
+release build passed; `.tools/logs/ingest-loop.log` live run.
 
 ## 3. Zig API gateway
 
@@ -83,7 +94,8 @@ ClickHouse + NATS (with fixture DB).
 
 ## 4. Distributed event streaming
 
-**Status:** verified with labelled synthetic fixtures; live ingest not run.
+**Status:** verified with labelled synthetic fixtures and live free-feed
+ingestion.
 
 - NATS JetStream configuration (`ops/nats/nats.conf`), `NEXUS_TELEMETRY`
   stream (24 h max age, 128 MiB max bytes, file storage, discard old), durable
@@ -92,9 +104,12 @@ ClickHouse + NATS (with fixture DB).
   redelivery-safe insert ordering, anomaly envelope loop back through the same
   stream, reconnect supervisor, AckWait/max-deliver config.
 - Verified: fixture run published 7 valid envelopes plus 1 duplicate; duplicate
-  acknowledged without an extra ClickHouse row. The WebSocket smoke's non-`NXS1`
-  payload was ignored and acknowledged without persistence. Crash/restart
-  recovery and long-running NATS outage/reconnect behavior were not soak-tested.
+  acknowledged without an extra ClickHouse row. Live free-feed ingestion
+  published 5 valid envelopes per poll (AttackL3, AttackL7, Geo, BgpUpdates,
+  Outages) with 0 failures; the gateway WebSocket showed upstream connected.
+  The WebSocket smoke's non-`NXS1` payload was ignored and acknowledged without
+  persistence. Crash/restart recovery and long-running NATS outage/reconnect
+  behavior were not soak-tested.
 
 **Evidence:** `backend/crates/nexus-processor`, `backend/crates/nexus-fixture`,
 `ops/nats/nats.conf`, `benchmarks/results/2026-12-17/integration-summary.json`,
@@ -102,8 +117,8 @@ bounded pipeline benchmarks in `docs/benchmarks.md` §2.
 
 ## 5. ClickHouse storage
 
-**Status:** verified against real ClickHouse with fixture DB; live-data volume
-not tested.
+**Status:** verified against real ClickHouse with fixture DB and live
+free-feed `nexus` data; live-data volume not benchmarked.
 
 - Authoritative DDL in `ops/clickhouse/init.sql` matching `nexus-core`
   row serializers exactly: `nexus.snapshots`, `nexus.series_points`,
@@ -111,8 +126,10 @@ not tested.
 - Applied to ClickHouse 27.1.1.437 locally and `26.11.23.9` in hosted CI.
   End-to-end fixture runs produced 8 snapshots, 72 series_points and 1 anomaly;
   gateway read them via HTTP (`FINAL`, JSONEachRow), replayed snapshots, and
-  exported ArrowStream bytes. Production `nexus` database remained empty
-  (0 rows in all tables).
+  exported ArrowStream bytes. Production `nexus` stayed untouched by the
+  fixture utility and later held live free-feed rows: 3 series keys (14, 14
+  and 18 points), geo, outages; `/api/v1/overview` returned `data_state:
+  "live"`.
 - No schema migration framework; DDL uses `IF NOT EXISTS`. Versions 27.1.1.437
   and 26.11.23.9 were tested; other versions were not.
 
@@ -144,8 +161,8 @@ other browsers/fallback unverified.
 
 ## 7. WebAssembly analytics and SolidJS operations terminal
 
-**Status:** implemented, tested, and visually reviewed in safe states; live
-data UI not observed.
+**Status:** implemented, tested, and visually reviewed; live free-feed UI
+observed.
 
 - `analytics-wasm`: dependency-free Rust cdylib → wasm32 raw ABI v1
   (`nexus_abi_version`, `nexus_alloc`, `nexus_free`, modified z-score, baseline
@@ -161,18 +178,20 @@ data UI not observed.
   synthetic benchmark mode were visually inspected in headless Edge; no app
   exception occurred (only Chromium's `powerPreference` warning; the favicon
   404 was fixed with an inline icon before the final checks).
-- **Not verified:** real telemetry flowing into the terminal; earlier agent
-  smoke checks reported palette, SQL/DuckDB, alerts and country profile working
-  in offline/fixture states, but this final session only re-verified the
-  no-feed + benchmark states visually.
+- **Live UI verified:** local browser preview against the real gateway
+  showed LIVE FEED, DShield/RIPEstat charts with live point counts, L3 origin
+  country list (US/NL/BG/RU), 38 IODA outages and connected WebSocket; only
+  Chromium's Windows `powerPreference` warning appeared.
+- **Not verified:** Cloudflare-sourced live views (L7 geo, flows, BGP events)
+  and replay/SQL/alert interactions in this final session; those were covered
+  earlier in offline/fixture states.
 
 **Evidence:** `analytics-wasm/`, `web/`, `docs/benchmarks.md` §4,
 `docs/screenshots/terminal-empty.jpg`; `web/README.md`.
 
 ## 8. Geospatial intelligence
 
-**Status:** implemented and tested at model/protocol level; real geodata not
-ingested due token blocker.
+**Status:** implemented and verified live with free-feed origin geodata.
 
 - Natural Earth 1:110m label points for 174 countries in
   `data/country_centroids.json`, reproducibly generated from the public-domain
@@ -183,7 +202,9 @@ ingested due token blocker.
   cells are a country-aggregate display index, not attack geolocation.
 - Fixture integration verified geo and flow envelopes traverse the pipeline to
   the gateway (5 geo rows; SG skipped because no label point exists, not
-  invented). Real country share values and real flow arcs were not seen.
+  invented). Live free mode produced 4 L3 origin country rows (US 82.0%, NL
+  9.0%, BG 4.7%, RU 4.2%) from 50 DShield top source IPs; real flow arcs were
+  not seen because no free flow feed exists.
 
 **Evidence:** `data/country_centroids.json`, `scripts/generate-country-centroids.mjs`,
 `backend/crates/nexus-core/src/{geo,centroid}.rs`, `web/src/gpu/hex.ts`,
@@ -216,8 +237,8 @@ ingested due token blocker.
 
 ## 10. Integration tests, benchmarks, and deployment documentation
 
-**Status:** complete for local reproducible verification; publication/push and
-hosted CI tracked separately.
+**Status:** complete for local reproducible verification, including live
+free-feed ingestion; publication/push and hosted CI tracked separately.
 
 - Test-only fixture publisher (`backend/crates/nexus-fixture`) using the real
   FlatBuffers wire format, isolated `nexus_it` schema, provenance labels and
@@ -233,9 +254,13 @@ hosted CI tracked separately.
 - Documentation: root README, architecture contract, data provenance,
   compatibility matrix, benchmark report, milestone report, component READMEs,
   screenshots, `.env.example`, Apache-2.0 LICENSE.
-- **Blocked/not verified:** live Cloudflare feed (missing token), WebTransport
-  server, OTLP collector integration, Nix evaluation, Docker Compose startup,
-  real-data UI and production load characteristics.
+- **Verified live:** free public feeds (DShield, RIPEstat, IODA,
+  api.country.is) through ingest → NATS → processor → ClickHouse → gateway →
+  browser UI.
+- **Blocked/not verified:** live Cloudflare feed (missing token), free
+  flow-pair/BGP hijack-leak feeds (none configured), WebTransport server, OTLP
+  collector integration, Nix evaluation, Docker Compose startup and production
+  load characteristics.
 - GitHub publication: pushed to
   <https://github.com/hass-nation/nexus-threat-radar> (`main`) in milestone
   commits; hosted CI run 50083837777 passed the four original jobs on

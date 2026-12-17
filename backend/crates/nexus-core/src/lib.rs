@@ -12,6 +12,7 @@ pub mod clickhouse;
 pub mod cloudflare;
 pub mod config;
 pub mod dedupe;
+pub mod free_feeds;
 pub mod geo;
 pub mod model;
 pub mod protocol;

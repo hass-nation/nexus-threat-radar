@@ -227,7 +227,7 @@ fn metaResponse(arena: std.mem.Allocator) !Response {
     try w.print("{d}", .{SCHEMA_VERSION});
     try w.writeAll(",\"protocol_version\":1");
     try w.print(",\"now_ms\":{d}", .{nowMs()});
-    try w.writeAll(",\"data_source\":{\"name\":\"Cloudflare Radar\",\"documentation\":\"https://developers.cloudflare.com/radar/\",\"notice\":");
+    try w.writeAll(",\"data_source\":{\"name\":\"Public live feeds\",\"documentation\":\"https://github.com/hass-nation/nexus-threat-radar/blob/main/docs/data-provenance.md\",\"notice\":");
     try std.json.stringify(overview.notice, .{}, w);
     try w.writeAll("},\"endpoints\":[\"/api/v1/health\",\"/api/v1/meta\",\"/api/v1/overview\",\"/api/v1/replay\",\"/api/v1/series/{key}\",\"/api/v1/export/series.arrow\",\"/api/v1/stream\"],\"transport\":\"websocket_fallback\"}");
     return .{ .body = try out.toOwnedSlice() };

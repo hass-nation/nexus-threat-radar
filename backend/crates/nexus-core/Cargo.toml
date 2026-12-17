@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Shared protocols, Cloudflare Radar adapters, H3 aggregation and analytics for NEXUS"
+description = "Shared protocols, free public-feed and optional Cloudflare Radar adapters, H3 aggregation and analytics for NEXUS"
 
 [dependencies]
 anyhow.workspace = true

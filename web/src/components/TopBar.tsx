@@ -44,7 +44,7 @@ export function TopBar(props: TopBarProps) {
         </span>
         <span class="readout">
           <span class="readout-key">SRC</span>
-          {LIVE_PUBLIC ? 'IODA·RIS LIVE' : STATIC_DEMO ? 'DEMO SNAPSHOT' : 'CF RADAR'}
+          {LIVE_PUBLIC ? 'IODA·RIS LIVE' : STATIC_DEMO ? 'DEMO SNAPSHOT' : 'LIVE FEEDS'}
         </span>
         <span class="readout">
           <span class="readout-key">FRESH</span>

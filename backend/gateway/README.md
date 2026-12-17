@@ -195,5 +195,9 @@ telemetry or deployed as a data source.
   `/export/series.arrow`), the WebSocket fallback and the NATS binary bridge
   were verified against a real ClickHouse 27.1.1 server and NATS 2.15.4 using
   a separately named, clearly labelled synthetic fixture database (`nexus_it`).
-  Live Cloudflare Radar ingestion was not exercised because no API token was
-  available. See `docs/benchmarks.md` for measured cached-overview latency.
+  The default free public-feed live path (DShield, RIPEstat, IODA,
+  api.country.is) was subsequently exercised end to end against the real
+  `nexus` database: `/overview` returned `data_state: "live"`, live series,
+  4 origin countries and 38 IODA alerts. Live Cloudflare Radar ingestion was
+  not exercised because no API token was available. See `docs/benchmarks.md`
+  for measured cached-overview latency.

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Mandatory disclaimer attached to every aggregate observation.
 pub const NOTICE: &str =
-    "Aggregate Cloudflare Radar telemetry. Not individually observed attacks.";
+    "Live aggregate public threat telemetry. Not individually observed attacks.";
 
 /// One observation in a Cloudflare Radar time series.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
