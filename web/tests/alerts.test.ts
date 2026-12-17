@@ -194,6 +194,27 @@ describe('local defensive alert evaluation', () => {
     expect(evaluateAlerts(overview, quiet, modifiedZScore, NOW).alerts).toHaveLength(0);
   });
 
+  it('labels IODA outages as IODA signals and times RIS events by start_time', () => {
+    const overview = makeOverview({
+      outages: [makeOutage({ data_source: 'ioda', outage_type: 'ioda_outage_event' })],
+      bgp_events: [
+        {
+          id: 'ris-1',
+          event_category: 'announcement',
+          start_time: new Date(NOW - 60_000).toISOString(),
+          prefixes: ['203.0.113.0/24'],
+          source: 'ripe_ris_live',
+        },
+      ],
+    });
+    const result = evaluateAlerts(overview, DEFAULT_ALERT_RULES, modifiedZScore, NOW);
+    const outageAlert = result.alerts.find((alert) => alert.source === 'outage');
+    expect(outageAlert?.title).toContain('IODA OUTAGE SIGNAL');
+    expect(outageAlert?.rule).toBe('IODA OUTAGE WATCH');
+    const bgpAlert = result.alerts.find((alert) => alert.source === 'bgp');
+    expect(bgpAlert?.ts).toBe(NOW - 60_000);
+  });
+
   it('ignores staleness when the feed timestamp matches the local limit', () => {
     const overview = makeOverview();
     const result = evaluateAlerts(

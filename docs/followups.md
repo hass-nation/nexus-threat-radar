@@ -13,7 +13,7 @@ left as recorded evidence; this file records the new state.
 | # | Follow-up | Change |
 | --- | --- | --- |
 | 1 | Processor supervisor silently exited 0 on JetStream producer errors (reconnect never fired) | `nexus-processor`: producer completion/error now ends the session with `Err` for the supervisor (`&mut producer` select branch + channel-close error); unacked messages redeliver to the durable consumer. Dedupe hoisted from per-session to supervisor scope so it survives reconnects instead of resetting (and re-detecting/republishing anomalies) each session — `backend/crates/nexus-processor/src/main.rs` |
-| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **48 tests/6 files** (38 after this fix, +2 URL allowlist tests, +2 gateway-client error tests, +3 static-demo tests, +3 live-API mapper tests) |
+| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **49 tests/6 files** (38 after this fix, +2 URL allowlist tests, +2 gateway-client error tests, +3 static-demo tests, +3 live-API mapper tests, +1 alert-source test) |
 | 3 | GitHub Pages not set up; app 404s under a project subpath | See “GitHub Pages” below: env-driven Vite `base`, `BASE_URL`-relative WASM URL, new `pages.yml` workflow |
 | 4 | DuckDB-Wasm EH bundle needs `SharedArrayBuffer` (COOP/COEP), which GitHub Pages cannot set — `instantiate` failure was uncaught | `web/src/lib/duckdb.ts`: instantiate is wrapped; on failure it retries once with the single-threaded MVP bundle on a fresh worker/DB and reports `bundle: mvp` |
 
@@ -176,7 +176,7 @@ left as recorded evidence; this file records the new state.
 
 ## Verification performed for this pass
 
-- Web (local, Node 24): `npm ci`, `npm test` (**48 passed, 6 files** —
+- Web (local, Node 24): `npm ci`, `npm test` (**49 passed, 6 files** —
   includes the previously-excluded GPU math tests, the URL allowlist,
   HTML-error summarisation, static-demo and live-API mapper tests),
   `npm run build` at root base and with

@@ -14,7 +14,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (48 tests, 6 files)
+npm test               # Vitest unit tests (49 tests, 6 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -156,7 +156,7 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 6 files, 48 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 6 files, 49 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in

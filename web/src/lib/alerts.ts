@@ -244,13 +244,14 @@ export function evaluateAlerts(
       const where = outage.locations.length ? outage.locations.join('/') : 'location not stated';
       const detailParts = [`${cause} · ${type}`, where];
       if (outage.scope) detailParts.push(outage.scope);
+      const isIoda = outage.data_source === 'ioda';
       alerts.push({
         id: `outage:${outage.id}`,
         severity: 'watch',
         source: 'outage',
-        title: `RADAR ANNOTATION · ${outage.event_type}`,
+        title: isIoda ? `IODA OUTAGE SIGNAL · ${outage.event_type}` : `RADAR ANNOTATION · ${outage.event_type}`,
         detail: detailParts.join(' · '),
-        rule: 'CLOUDFLARE RADAR ANNOTATION WATCH',
+        rule: isIoda ? 'IODA OUTAGE WATCH' : 'CLOUDFLARE RADAR ANNOTATION WATCH',
         ts: Number.isFinite(ts) ? ts : now,
       });
     }
@@ -270,7 +271,9 @@ export function evaluateAlerts(
           .slice(0, 3)
           .map((l) => `${l.label} ${l.value}`)
           .join(' · ') || 'no summary fields present';
-      const ts = Date.parse(asText(firstDefined(e, ['detected_ts', 'min_ts', 'started_ts', 'time'])));
+      const ts = Date.parse(
+        asText(firstDefined(e, ['detected_ts', 'min_ts', 'started_ts', 'start_time', 'time'])),
+      );
       alerts.push({
         id: `bgp:${summary.category}:${asText(e.id ?? e.detected_ts ?? summary.title)}`,
         severity,
