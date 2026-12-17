@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nexus-core",
+    "crates/nexus-ingest",
+    "crates/nexus-processor",
+    "crates/nexus-bench",
+    "crates/nexus-fixture",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+anyhow = "1.0"
+async-nats = "0.53.0"
+bytes = "1.11"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+flatbuffers = "26.12.11"
+futures-util = "0.3"
+h3o = "0.11.2"
+hex = "0.4"
+opentelemetry = "0.33.1"
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"] }
+opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-opentelemetry = "0.34.0"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "json"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
