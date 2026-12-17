@@ -1,0 +1,185 @@
+# NEXUS web terminal
+
+SolidJS + Vite + TypeScript operations terminal for NEXUS. It renders an
+experimental black CRT interface over a custom WebGPU Earth (with a Canvas2D
+fallback) and aggregate Cloudflare Radar telemetry delivered by the Zig
+gateway. It does not fabricate telemetry.
+
+## Run
+
+Dependencies are pinned in `package-lock.json` (Node 24+ / npm 11+).
+
+```bash
+cd web
+npm install            # already installed in this workspace
+npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
+npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
+npm test               # Vitest unit tests (27 tests)
+npm run preview        # serve dist on 127.0.0.1:4173
+```
+
+The gateway should listen on `http://127.0.0.1:8080` (see the repository root
+and `backend/gateway`). Without it, the terminal shows **GATEWAY OFFLINE —
+RETRYING** and keeps every telemetry panel empty; the globe, alerts, replay
+controls and SQL console still work.
+
+Environment variables (Vite build-time; see root `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VITE_GATEWAY_BASE` | `/api/v1` | Gateway HTTP base path |
+| `VITE_GATEWAY_WS` | `/api/v1/stream` | WebSocket fallback for telemetry frames |
+| `VITE_WEBTRANSPORT_URL` | empty | Optional WebTransport relay URL; if empty, unsupported or not ready within 1.5 s, the client falls back to WebSocket |
+
+`npm run dev` / `npm run build` first run `scripts/sync-assets.mjs`, which
+copies optional runtime assets into `web/public` (gitignored):
+
+- `../analytics-wasm/pkg/nexus_analytics.wasm` -> `public/wasm/nexus_analytics.wasm`
+- `../data/country_centroids.json` -> `public/data/country_centroids.json`
+
+Missing assets do not break the build; the UI shows the corresponding engine as
+offline.
+
+## Layout and controls
+
+- **Top bar**: brand, data state, freshness, UTC clock, ClickHouse/NATS
+  dependency state, stream transport, command palette, fullscreen ops mode, help.
+- **Left column**: configurable defensive alert rules (persisted to
+  `localStorage`) and the temporal replay engine.
+- **Center**: WebGPU Earth / Canvas2D fallback, buffer metric strip, and three
+  dense SVG trend charts (L3 bytes, L7 mitigated requests, BGP updates).
+- **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
+  country profiles, provenance/freshness.
+- **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
+  status, keyboard hints.
+- **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
+  console, toast notifications.
+
+Keyboard shortcuts are ignored while typing in inputs, textareas, selects or
+contenteditable fields:
+
+| Key | Action |
+| --- | --- |
+| `Ctrl/⌘ + K`, `:` | Command palette |
+| `G` | Focus globe viewport |
+| `1` / `2` / `3` | Open DDoS-geo / outages / BGP intelligence tab |
+| `4` | Open DuckDB-Wasm SQL console |
+| `R` | Load or exit 24 h historical replay |
+| `[` / `]` | Step replay backward / forward |
+| `Space` | Play / pause replay while active |
+| `F` | Toggle fullscreen operations mode |
+| `B` | Toggle synthetic GPU benchmark overlay (WebGPU only) |
+| `?` | Help and data notes |
+| `Esc` | Close top overlay, then clear country selection |
+
+## Data flow and truthfulness
+
+1. `lib/api.ts` fetches `/overview`, `/meta`, `/health`, `/replay` and normalizes
+   payloads at the boundary (`lib/format.ts`). Rows missing required identity
+   or coordinates are dropped, never invented.
+2. `lib/stream.ts` connects the WebSocket fallback, optionally tries
+   WebTransport, validates the FlatBuffers `NXS1` identifier and
+   `schema_version === 1`, decodes envelopes (`src/protocol/nexus/**` copied
+   from the generated bindings) and logs each frame to the diagnostics ring
+   buffer. Envelopes trigger a debounced `/overview` refetch.
+3. `lib/replay.ts` groups stored snapshots by fetch time into cumulative frames.
+   Replay changes only the displayed buffer; live polling continues in the
+   background.
+4. `lib/alerts.ts` evaluates local defensive rules using the WASM analytics
+   engine when ready (JS fallback otherwise). No external notifications or
+   actions are performed.
+5. `lib/duckdb.ts` loads the current displayed buffer into local DuckDB-Wasm
+   tables (`series`, `geo`, `flows`, `outages`, `bgp_events`, `anomalies`,
+   `provenance`). The console accepts read-only analytical statements
+   (`lib/sqlGuard.ts`); queries execute in a browser worker and never reach the
+   backend.
+6. `lib/wasm.ts` instantiates the Rust analytics engine and calls its raw ABI.
+7. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
+   calls `createGlobeRenderer(canvas, { onStats, onError, onSelect })`,
+   `update()`, `setSyntheticBenchmark()`, `runSyntheticBenchmark()`,
+   `resetView()`, `focusCountry()` and `destroy()`.
+
+No attack events, flows, coordinates or baselines are fabricated. Source-
+reported outages and BGP events are shown as annotations/events, not local
+verdicts. H3 cells index Natural Earth country label points; they are
+country-scale indicators, not attack coordinates. Layer 7 flows are Cloudflare's
+documented aggregate origin→target country pairs, not packet traces.
+
+If the gateway is reachable but ClickHouse has no rows, the overview has
+`data_state: "empty"` and the terminal shows **NO FEED — CLOUDFLARE RADAR TOKEN
+REQUIRED** guidance. If ClickHouse is unavailable it shows **ANALYTICS STORE
+UNAVAILABLE**. Nothing is estimated to fill gaps.
+
+### Synthetic benchmark mode
+
+Synthetic mode exists only for GPU performance measurement. It renders 100,000
+procedural primitives in WebGPU, never writes to NATS/ClickHouse, and never
+feeds charts, lists, alerts, replay or DuckDB. An unconditional
+`SYNTHETIC BENCHMARK — NOT TELEMETRY` rail and in-globe banner are shown while
+it is active; the command palette marks the action `NOT TELEMETRY`. On the
+Canvas2D fallback the toggle is refused with an explicit error and
+`runSyntheticBenchmark` rejects rather than reporting fake numbers. The last
+completed result is exposed at `window.__nexusBenchmarkResult` for the
+benchmark harness.
+
+## Architecture notes
+
+- `src/App.tsx` owns all cross-component state: API polling (15 s), stream
+  client, replay loading/playback, alerts, country selection, synthetic
+  benchmark, fullscreen ops mode, keyboard handling and command palette
+  actions.
+- `src/components/*` are presentational components except `SqlConsole`, which
+  owns its DuckDB-Wasm session and reports status to the shell.
+- `src/lib/*` contains pure logic (formatting, normalization, stats, alerts,
+  replay, palette matching, SQL guard) and thin browser adapters (api, stream,
+  wasm, duckdb).
+- CSS is one hand-written stylesheet (`src/styles.css`), no Tailwind or UI kit,
+  no remote fonts or assets. Palette: phosphor green `#7dff9a`, amber `#ffb84a`,
+  crimson `#ff3b5c` on near-black `#020504`.
+- CSS `@media` breakpoints: ≤1320 px tightens the grid; ≤1180 px stacks the
+  centre/right columns into a scrolling page; ≤860 px uses a single column with
+  the globe first; ≤560 px compacts controls. `prefers-reduced-motion` disables
+  animations.
+
+## Build output notes
+
+DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
+~36–41 MB WASM each) plus workers; these are lazy-fetched only when the SQL
+console is first opened, so the initial terminal loads without them. The main
+application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
+(~11 kB gzip). Vite reports a chunk-size warning only for the DuckDB assets.
+
+## Tests and verification performed
+
+- `npm run build` passes (`tsc --noEmit` + Vite production build).
+- `npm test` passes: 4 files, 27 tests — FlatBuffers `NXS1` decoding, schema
+  version/short/identifier rejection, transport helpers, local alert rules,
+  replay frames/provenance/cursors, formatting/BGP summaries, SQL read-only
+  guard, fuzzy palette matching.
+- `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.
+- Headless Edge checks at 1440×900 (software 2D fallback; no GPU):
+  - Offline gateway: gateway-offline callout, empty charts, alert/replay panels
+    visible, zero horizontal/vertical page overflow, WASM analytics READY.
+  - Command palette: opens with 16 actions; filtering `sql` leaves the DuckDB
+    command; closes with Esc.
+  - SQL console: initialises DuckDB-Wasm EH bundle in ~0.1 s, runs the default
+    query; with populated fixture data it loads 72 series rows / 16 geo rows /
+    4 flows / 2 outages / 2 BGP events / 1 anomaly and returns 3 grouped rows
+    with headers.
+  - Help overlay shows 13 shortcuts; synthetic overlay is refused on 2D fallback
+    with `SYNTHETIC GPU BENCHMARK REQUIRES WEBGPU`.
+  - No runtime exceptions or console errors were recorded.
+- Not verified here: real WebGPU rendering/FPS and the 100k synthetic benchmark
+  (headless run used `--disable-gpu`), real WebTransport relay (client fallback
+  path only), and real live Cloudflare data (requires a Radar token and the
+  Rust/Zig pipeline).
+
+## Browser support
+
+- Chromium/Edge/Firefox/Safari for the terminal, WebSocket stream and
+  DuckDB-Wasm.
+- WebGPU is required for the primary globe and the synthetic benchmark; when
+  it is unavailable the terminal uses a Canvas2D globe fallback and labels the
+  backend `2D FALLBACK`.
+- WebTransport is attempted only when configured over HTTPS and supported by
+  the browser; otherwise the WebSocket fallback is used and reported.

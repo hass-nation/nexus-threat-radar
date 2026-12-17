@@ -1,0 +1,711 @@
+import { createMemo, For, Show } from 'solid-js';
+import {
+  fmtAge,
+  fmtDurationSeconds,
+  fmtRelativeTime,
+  fmtUtcCompact,
+  formatNumber,
+  humanToken,
+  isHttpUrl,
+  parseTimeMs,
+  shortHash,
+  summarizeBgpEvent,
+} from '../lib/format';
+import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
+
+export type RightTab = 'ddos' | 'outages' | 'bgp' | 'country' | 'provenance';
+export type DdosDirection = 'origin' | 'target';
+export type DdosLayer = 'L3' | 'L7';
+
+export interface IntelligencePanelProps {
+  tab: RightTab;
+  onTab: (tab: RightTab) => void;
+  overview: Overview | null;
+  nowMs: number;
+  usingReplay: boolean;
+  selectedCountry: string | null;
+  onSelectCountry: (cc: string | null) => void;
+  ddosLayer: DdosLayer;
+  onDdosLayer: (layer: DdosLayer) => void;
+  ddosDirection: DdosDirection;
+  onDdosDirection: (direction: DdosDirection) => void;
+}
+
+interface CountryProfile {
+  cc: string;
+  name: string;
+  geos: GeoDensity[];
+  outgoing: Flow[];
+  incoming: Flow[];
+  outages: Outage[];
+  h3?: GeoDensity;
+  anomalies: Overview['anomalies'];
+  hasData: boolean;
+}
+
+function prettyJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function eventTimestamp(event: BgpEvent): number {
+  const e = event as Record<string, unknown>;
+  for (const key of ['detected_ts', 'min_ts', 'started_ts', 'time', 'max_ts']) {
+    const ms = parseTimeMs(e[key]);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return NaN;
+}
+
+function shareFor(geos: GeoDensity[], layer: DdosLayer, direction: DdosDirection): number | null {
+  const found = geos.find((g) => g.layer.toUpperCase() === layer && g.direction.toLowerCase() === direction);
+  return found ? found.value : null;
+}
+
+export function IntelligencePanel(props: IntelligencePanelProps) {
+  const geoRows = createMemo(() => {
+    const layer = props.ddosLayer.toUpperCase();
+    const direction = props.ddosDirection;
+    return (props.overview?.geo ?? [])
+      .filter((g) => g.layer.toUpperCase() === layer && g.direction.toLowerCase() === direction)
+      .sort((a, b) => b.value - a.value);
+  });
+  const maxGeo = () => geoRows().reduce((max, g) => Math.max(max, g.value), 0) || 1;
+
+  const flowRows = createMemo(() => [...(props.overview?.flows ?? [])].sort((a, b) => b.value - a.value));
+  const maxFlow = () => flowRows().reduce((max, f) => Math.max(max, f.value), 0) || 1;
+
+  const outages = () => props.overview?.outages ?? [];
+  const bgpEvents = () => props.overview?.bgp_events ?? [];
+  const provenance = (): Provenance[] => props.overview?.provenance ?? [];
+
+  const profile = createMemo<CountryProfile | null>(() => {
+    const code = (props.selectedCountry ?? '').trim().toUpperCase();
+    if (!code) return null;
+    const ov = props.overview;
+    const geos = (ov?.geo ?? []).filter((g) => g.cc === code);
+    const allFlows = ov?.flows ?? [];
+    const outgoing = allFlows.filter((f) => f.origin_cc === code).sort((a, b) => b.value - a.value);
+    const incoming = allFlows.filter((f) => f.target_cc === code).sort((a, b) => b.value - a.value);
+    const touching = (ov?.outages ?? []).filter((o) => o.locations.some((loc) => loc.toUpperCase() === code));
+    const name = geos[0]?.name || outgoing[0]?.origin_name || incoming[0]?.target_name || code;
+    return {
+      cc: code,
+      name,
+      geos,
+      outgoing,
+      incoming,
+      outages: touching,
+      h3: geos.find((g) => g.h3_r3) ?? geos[0],
+      anomalies: ov?.anomalies ?? [],
+      hasData: geos.length > 0 || outgoing.length > 0 || incoming.length > 0 || touching.length > 0,
+    };
+  });
+
+  const select = (cc: string | null) => props.onSelectCountry(cc);
+
+  return (
+    <section class="intel-panel" aria-label="Intelligence feeds">
+      <header class="intel-head">
+        <div>
+          <div class="panel-kicker">OBSERVATORY FEEDS</div>
+          <h2 class="panel-title">INTELLIGENCE</h2>
+        </div>
+        <span class="mini-chip" classList={{ 'tone-amber': props.usingReplay, 'tone-green': !props.usingReplay }}>
+          {props.usingReplay ? 'REPLAY BUFFER' : 'GATEWAY BUFFER'}
+        </span>
+      </header>
+
+      <nav class="tab-bar" role="tablist" aria-label="Intelligence tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.tab === 'ddos'}
+          class="tab-button"
+          classList={{ active: props.tab === 'ddos' }}
+          onClick={() => props.onTab('ddos')}
+        >
+          DDOS/GEO
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.tab === 'outages'}
+          class="tab-button"
+          classList={{ active: props.tab === 'outages' }}
+          onClick={() => props.onTab('outages')}
+        >
+          OUTAGES
+          <span class="tab-count">{outages().length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.tab === 'bgp'}
+          class="tab-button"
+          classList={{ active: props.tab === 'bgp' }}
+          onClick={() => props.onTab('bgp')}
+        >
+          BGP
+          <span class="tab-count">{bgpEvents().length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.tab === 'country'}
+          class="tab-button"
+          classList={{ active: props.tab === 'country' }}
+          onClick={() => props.onTab('country')}
+        >
+          COUNTRY
+          <Show when={props.selectedCountry}>
+            <span class="tab-count accent">{props.selectedCountry}</span>
+          </Show>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={props.tab === 'provenance'}
+          class="tab-button"
+          classList={{ active: props.tab === 'provenance' }}
+          onClick={() => props.onTab('provenance')}
+        >
+          SOURCE
+          <span class="tab-count">{provenance().length}</span>
+        </button>
+      </nav>
+
+      <div class="tab-content" role="tabpanel">
+        <Show when={props.tab === 'ddos'}>
+          <div class="tab-pane">
+            <div class="pane-label-row">
+              <span class="section-label">GEOGRAPHIC CONCENTRATION</span>
+              <span class="pane-source">CF RADAR · TOP LOCATIONS</span>
+            </div>
+            <div class="segmented-row">
+              <div class="segmented" role="group" aria-label="Attack layer">
+                <For each={['L3', 'L7'] as DdosLayer[]}>
+                  {(layer) => (
+                    <button
+                      type="button"
+                      class="seg-button"
+                      classList={{ active: props.ddosLayer === layer }}
+                      aria-pressed={props.ddosLayer === layer}
+                      onClick={() => props.onDdosLayer(layer)}
+                    >
+                      {layer}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <div class="segmented" role="group" aria-label="Location direction">
+                <For each={['origin', 'target'] as DdosDirection[]}>
+                  {(direction) => (
+                    <button
+                      type="button"
+                      class="seg-button"
+                      classList={{ active: props.ddosDirection === direction }}
+                      aria-pressed={props.ddosDirection === direction}
+                      onClick={() => props.onDdosDirection(direction)}
+                    >
+                      {direction.toUpperCase()}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+            <p class="pane-note">
+              Percentage share of aggregate {props.ddosLayer} attacks by {props.ddosDirection} country. Selecting a country opens its
+              aggregate profile.
+            </p>
+
+            <Show
+              when={geoRows().length > 0}
+              fallback={
+                <div class="empty-block compact">
+                  <div class="empty-title">NO GEOGRAPHIC TELEMETRY</div>
+                  <div class="empty-note">
+                    No {props.ddosLayer} {props.ddosDirection} country shares have been received for this buffer.
+                  </div>
+                </div>
+              }
+            >
+              <ol class="rank-list">
+                <For each={geoRows()}>
+                  {(row, index) => (
+                    <li>
+                      <button
+                        type="button"
+                        class="rank-row"
+                        classList={{ selected: props.selectedCountry === row.cc }}
+                        onClick={() => select(row.cc)}
+                        title={`Open ${row.name} profile`}
+                      >
+                        <span class="rank-num">{String(index() + 1).padStart(2, '0')}</span>
+                        <span class="cc-tag">{row.cc}</span>
+                        <span class="rank-main">
+                          <span class="rank-top">
+                            <span class="rank-name">{row.name}</span>
+                            <span class="rank-value">{formatNumber(row.value, 2)}%</span>
+                          </span>
+                          <span class="rank-bar" aria-hidden="true">
+                            <span style={{ width: `${Math.max(2, Math.min(100, (row.value / maxGeo()) * 100))}%` }} />
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ol>
+            </Show>
+
+            <div class="pane-divider" />
+
+            <div class="pane-label-row">
+              <span class="section-label">AGGREGATE L7 FLOWS</span>
+              <span class="pane-source">ORIGIN → TARGET</span>
+            </div>
+            <p class="pane-note">
+              Documented Cloudflare top layer 7 origin/target country pairs — percentages of total L7 attacks with billing country,
+              not packet traces.
+            </p>
+            <Show
+              when={flowRows().length > 0}
+              fallback={
+                <div class="empty-block compact">
+                  <div class="empty-title">NO AGGREGATE FLOW PAIRS</div>
+                  <div class="empty-note">No Cloudflare L7 origin→target pairs have been received.</div>
+                </div>
+              }
+            >
+              <ol class="rank-list flow-list">
+                <For each={flowRows()}>
+                  {(flow, index) => (
+                    <li>
+                      <div class="flow-row">
+                        <span class="rank-num">{String(index() + 1).padStart(2, '0')}</span>
+                        <span class="flow-main">
+                          <span class="flow-pair">
+                            <button
+                              type="button"
+                              class="cc-button"
+                              classList={{ selected: props.selectedCountry === flow.origin_cc }}
+                              title={flow.origin_name}
+                              onClick={() => select(flow.origin_cc)}
+                            >
+                              {flow.origin_cc}
+                            </button>
+                            <span class="flow-arrow" aria-hidden="true">
+                              ⟶
+                            </span>
+                            <button
+                              type="button"
+                              class="cc-button"
+                              classList={{ selected: props.selectedCountry === flow.target_cc }}
+                              title={flow.target_name}
+                              onClick={() => select(flow.target_cc)}
+                            >
+                              {flow.target_cc}
+                            </button>
+                          </span>
+                          <span class="flow-names">
+                            {flow.origin_name} → {flow.target_name}
+                          </span>
+                          <span class="rank-bar amber" aria-hidden="true">
+                            <span style={{ width: `${Math.max(2, Math.min(100, (flow.value / maxFlow()) * 100))}%` }} />
+                          </span>
+                        </span>
+                        <span class="flow-value">{formatNumber(flow.value, 2)}%</span>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ol>
+            </Show>
+            <div class="intel-footnote">
+              H3 R2–R4 CELLS INDEX COUNTRY LABEL POINTS · OVERLAYS ARE COUNTRY-SCALE, NOT EVENT LOCATIONS
+            </div>
+          </div>
+        </Show>
+
+        <Show when={props.tab === 'outages'}>
+          <div class="tab-pane">
+            <div class="pane-label-row">
+              <span class="section-label">INTERNET OUTAGE ANNOTATIONS</span>
+              <span class="pane-source">CF RADAR · 7D WINDOW</span>
+            </div>
+            <p class="pane-note">
+              Source-reported outages and traffic annotations. Cause and type are shown as published by Cloudflare; they are not
+              independently verified here.
+            </p>
+            <Show
+              when={outages().length > 0}
+              fallback={
+                <div class="empty-block">
+                  <div class="empty-title">NO OUTAGE ANNOTATIONS</div>
+                  <div class="empty-note">No Cloudflare Radar annotations are present in the received signal window.</div>
+                </div>
+              }
+            >
+              <For each={outages().slice(0, 14)}>
+                {(outage) => {
+                  const startMs = parseTimeMs(outage.start_date);
+                  return (
+                    <article class="intel-card outage-card">
+                      <div class="card-line">
+                        <span class="cat-badge tone-amber">{outage.event_type}</span>
+                        <span class="card-time">{fmtAge(startMs, props.nowMs)}</span>
+                      </div>
+                      <div class="card-title">
+                        {humanToken(outage.outage_cause) || 'Cause not stated'}
+                        <span class="dim"> · </span>
+                        {humanToken(outage.outage_type) || 'Type not stated'}
+                      </div>
+                      <div class="chip-row">
+                        <Show when={outage.locations.length > 0} fallback={<span class="loc-chip muted">LOCATION NOT STATED</span>}>
+                          <For each={outage.locations}>{(loc) => <span class="loc-chip">{loc}</span>}</For>
+                        </Show>
+                        <Show when={outage.asns.length > 0}>
+                          <span class="loc-chip subtle">AS{outage.asns.slice(0, 4).join('/')}</span>
+                        </Show>
+                      </div>
+                      <Show when={outage.description || outage.scope}>
+                        <div class="card-note">{outage.description || outage.scope}</div>
+                      </Show>
+                      <div class="card-meta-row">
+                        <span>START {Number.isFinite(startMs) ? fmtUtcCompact(startMs) : 'UNKNOWN'}</span>
+                        <span>
+                          {outage.end_date
+                            ? `END ${fmtUtcCompact(parseTimeMs(outage.end_date))}`
+                            : 'END NOT STATED / ONGOING'}
+                        </span>
+                      </div>
+                      <div class="card-foot">
+                        <span class="dim">RADAR ANNOTATION · SRC {outage.data_source || '—'} · ID {shortHash(outage.id, 12)}</span>
+                        <Show when={isHttpUrl(outage.linked_url)}>
+                          <a class="source-link" href={outage.linked_url!} target="_blank" rel="noopener noreferrer">
+                            REFERENCE ↗
+                          </a>
+                        </Show>
+                      </div>
+                    </article>
+                  );
+                }}
+              </For>
+              <Show when={outages().length > 14}>
+                <div class="dim small">+{outages().length - 14} more annotations present in the stored snapshot</div>
+              </Show>
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={props.tab === 'bgp'}>
+          <div class="tab-pane">
+            <div class="pane-label-row">
+              <span class="section-label">BGP ROUTING EVENTS</span>
+              <span class="pane-source">HIJACKS + LEAKS</span>
+            </div>
+            <p class="pane-note">
+              Cloudflare-published BGP hijack and route-leak events. Fields are preserved verbatim; NEXUS adds no local verdict.
+            </p>
+            <Show
+              when={bgpEvents().length > 0}
+              fallback={
+                <div class="empty-block">
+                  <div class="empty-title">NO BGP EVENTS</div>
+                  <div class="empty-note">No BGP hijack or route-leak events are present in the received signal window.</div>
+                </div>
+              }
+            >
+              <For each={bgpEvents().slice(0, 12)}>
+                {(event) => {
+                  const summary = () => summarizeBgpEvent(event);
+                  const category = () => summary().category.toLowerCase();
+                  const ts = eventTimestamp(event);
+                  const badgeClass = () =>
+                    category() === 'hijack' ? 'tone-red' : category() === 'leak' ? 'tone-amber' : 'tone-green';
+                  return (
+                    <article class={`intel-card bgp-card cat-${category().replace(/[^a-z]/g, '')}`}>
+                      <div class="card-line">
+                        <span class={`cat-badge ${badgeClass()}`}>{summary().category.toUpperCase()}</span>
+                        <span class="card-time">{Number.isFinite(ts) ? fmtAge(ts, props.nowMs) : 'TIME FIELD ABSENT'}</span>
+                      </div>
+                      <div class="card-title mono-title">{summary().title}</div>
+                      <Show when={summary().lines.length > 0}>
+                        <dl class="bgp-lines">
+                          <For each={summary().lines.slice(0, 6)}>
+                            {(line) => (
+                              <>
+                                <dt>{line.label}</dt>
+                                <dd>{line.value}</dd>
+                              </>
+                            )}
+                          </For>
+                        </dl>
+                      </Show>
+                      <Show when={Number.isFinite(ts)}>
+                        <div class="card-meta-row">
+                          <span>EVENT TIME {fmtUtcCompact(ts)}</span>
+                        </div>
+                      </Show>
+                      <details class="raw-details">
+                        <summary>RAW EVENT JSON</summary>
+                        <pre>{prettyJson(event)}</pre>
+                      </details>
+                    </article>
+                  );
+                }}
+              </For>
+              <Show when={bgpEvents().length > 12}>
+                <div class="dim small">+{bgpEvents().length - 12} more BGP events present in the stored snapshot</div>
+              </Show>
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={props.tab === 'country'}>
+          <div class="tab-pane">
+            <Show
+              when={profile()}
+              fallback={
+                <div class="empty-block tall">
+                  <div class="empty-title">NO COUNTRY SELECTED</div>
+                  <div class="empty-note">
+                    Pick a country from the DDOS/GEO rankings, a flow endpoint, or click a country on the globe. The profile combines
+                    only received aggregate rows.
+                  </div>
+                </div>
+              }
+            >
+              {(p) => (
+                <>
+                  <div class="country-head">
+                    <div class="country-code">{p().cc}</div>
+                    <div class="country-head-text">
+                      <div class="country-name">{p().name}</div>
+                      <div class="dim small">COUNTRY-LEVEL AGGREGATE PROFILE</div>
+                    </div>
+                    <button type="button" class="icon-button" onClick={() => select(null)} title="Clear country selection" aria-label="Clear country selection">
+                      ✕
+                    </button>
+                  </div>
+
+                  <Show
+                    when={p().hasData}
+                    fallback={
+                      <div class="empty-block">
+                        <div class="empty-title">NO TELEMETRY FOR {p().cc}</div>
+                        <div class="empty-note">
+                          The current buffer has no country shares, flow pairs, or outage annotations involving this code. No values
+                          are estimated.
+                        </div>
+                      </div>
+                    }
+                  >
+                    <div class="country-metric-grid">
+                      <For
+                        each={[
+                          { label: 'L3 ORIGIN SHARE', layer: 'L3' as DdosLayer, dir: 'origin' as DdosDirection },
+                          { label: 'L3 TARGET SHARE', layer: 'L3' as DdosLayer, dir: 'target' as DdosDirection },
+                          { label: 'L7 ORIGIN SHARE', layer: 'L7' as DdosLayer, dir: 'origin' as DdosDirection },
+                          { label: 'L7 TARGET SHARE', layer: 'L7' as DdosLayer, dir: 'target' as DdosDirection },
+                        ]}
+                      >
+                        {(metric) => {
+                          const value = () => shareFor(p().geos, metric.layer, metric.dir);
+                          return (
+                            <div class="country-metric">
+                              <div class="metric-label">{metric.label}</div>
+                              <div class="metric-value" classList={{ muted: value() === null }}>
+                                {value() === null ? '—' : `${formatNumber(value()!, 2)}%`}
+                              </div>
+                            </div>
+                          );
+                        }}
+                      </For>
+                    </div>
+
+                    <div class="section-label spaced">H3 HIERARCHY · COUNTRY LABEL POINT</div>
+                    <div class="h3-grid">
+                      <div>
+                        <span class="h3-key">R2</span>
+                        <code>{p().h3?.h3_r2 || '—'}</code>
+                      </div>
+                      <div>
+                        <span class="h3-key">R3</span>
+                        <code>{p().h3?.h3_r3 || '—'}</code>
+                      </div>
+                      <div>
+                        <span class="h3-key">R4</span>
+                        <code>{p().h3?.h3_r4 || '—'}</code>
+                      </div>
+                    </div>
+
+                    <div class="section-label spaced">TOP OUTGOING L7 FLOWS</div>
+                    <Show when={p().outgoing.length > 0} fallback={<div class="empty-inline">NO OUTGOING FLOW PAIRS IN BUFFER</div>}>
+                      <ul class="mini-list">
+                        <For each={p().outgoing.slice(0, 5)}>
+                          {(flow) => (
+                            <li>
+                              <button type="button" class="mini-list-button" onClick={() => select(flow.target_cc)}>
+                                <span>
+                                  {flow.origin_cc} <span class="dim">→</span> {flow.target_cc}
+                                </span>
+                                <span class="dim">{flow.target_name}</span>
+                                <b>{formatNumber(flow.value, 2)}%</b>
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+
+                    <div class="section-label spaced">TOP INCOMING L7 FLOWS</div>
+                    <Show when={p().incoming.length > 0} fallback={<div class="empty-inline">NO INCOMING FLOW PAIRS IN BUFFER</div>}>
+                      <ul class="mini-list">
+                        <For each={p().incoming.slice(0, 5)}>
+                          {(flow) => (
+                            <li>
+                              <button type="button" class="mini-list-button" onClick={() => select(flow.origin_cc)}>
+                                <span>
+                                  {flow.origin_cc} <span class="dim">→</span> {flow.target_cc}
+                                </span>
+                                <span class="dim">{flow.origin_name}</span>
+                                <b>{formatNumber(flow.value, 2)}%</b>
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+
+                    <div class="section-label spaced">OUTAGE ANNOTATIONS TOUCHING {p().cc}</div>
+                    <Show when={p().outages.length > 0} fallback={<div class="empty-inline">NO OUTAGE ANNOTATIONS FOR THIS COUNTRY</div>}>
+                      <ul class="mini-list">
+                        <For each={p().outages.slice(0, 4)}>
+                          {(outage) => (
+                            <li class="mini-list-row">
+                              <span class="cat-badge tone-amber">{outage.event_type}</span>
+                              <span class="mini-list-text">
+                                {humanToken(outage.outage_cause) || 'Cause not stated'} ·{' '}
+                                {humanToken(outage.outage_type) || 'Type not stated'}
+                              </span>
+                              <span class="dim">{fmtRelativeTime(outage.start_date, props.nowMs)}</span>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+
+                    <div class="section-label spaced">SERIES ANOMALIES · GLOBAL CONTEXT</div>
+                    <Show when={p().anomalies.length > 0} fallback={<div class="empty-inline">NO SERIES ANOMALIES IN CURRENT BUFFER</div>}>
+                      <ul class="mini-list">
+                        <For each={p().anomalies.slice(0, 3)}>
+                          {(anomaly) => (
+                            <li class="mini-list-row">
+                              <span class={`cat-badge ${anomaly.severity === 'critical' ? 'tone-red' : 'tone-amber'}`}>
+                                {String(anomaly.severity).toUpperCase()}
+                              </span>
+                              <span class="mini-list-text">
+                                {anomaly.series_key.split('.')[1]?.toUpperCase() ?? anomaly.series_key} · z{' '}
+                                {Number.isFinite(anomaly.modified_z) ? anomaly.modified_z.toFixed(2) : '—'}
+                              </span>
+                              <span class="dim">{fmtRelativeTime(anomaly.ts, props.nowMs)}</span>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                    <div class="intel-footnote">
+                      COUNTRY-SCALE AGGREGATES ONLY · COORDINATES ARE NATURAL EARTH LABEL POINTS, NOT EVENT POSITIONS
+                    </div>
+                  </Show>
+                </>
+              )}
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={props.tab === 'provenance'}>
+          <div class="tab-pane">
+            <div class="pane-label-row">
+              <span class="section-label">DATA PROVENANCE & FRESHNESS</span>
+              <span class="pane-source">{props.usingReplay ? 'REPLAY' : 'LATEST'}</span>
+            </div>
+            <p class="pane-note">
+              Each entry names the upstream source, fetch/observation time, confidence level where the API supplies it, and current
+              age. Aggregate Cloudflare Radar telemetry is not a record of individually observed attacks.
+            </p>
+            <Show
+              when={provenance().length > 0}
+              fallback={
+                <div class="empty-block tall">
+                  <div class="empty-title">NO PROVENANCE YET</div>
+                  <div class="empty-note">
+                    Provenance appears only after validated telemetry is ingested. Source: Cloudflare Radar API documentation at
+                    developers.cloudflare.com/radar.
+                  </div>
+                </div>
+              }
+            >
+              <div class="prov-list">
+                <For each={provenance()}>
+                  {(entry) => {
+                    const fetched = entry.fetched_at ?? null;
+                    const ageMs = fetched !== null ? props.nowMs - fetched : entry.age_ms ?? null;
+                    const stale = entry.stale === true || (ageMs !== null && ageMs > 3_600_000);
+                    return (
+                      <article class="prov-card">
+                        <div class="prov-head">
+                          <span class="prov-kind">{entry.kind.toUpperCase()}</span>
+                          <span class="prov-key">{entry.series_key || 'GLOBAL SNAPSHOT'}</span>
+                          <span class="cat-badge" classList={{ 'tone-red': stale, 'tone-green': !stale }}>
+                            {stale ? 'STALE' : 'FRESH'}
+                          </span>
+                        </div>
+                        <div class="prov-grid">
+                          <span>
+                            <em>SOURCE</em>
+                            {entry.source.replace('_', ' ').toUpperCase()}
+                          </span>
+                          <span>
+                            <em>CONFIDENCE</em>
+                            {entry.confidence === null || entry.confidence === undefined ? 'n/a' : String(entry.confidence)}
+                          </span>
+                          <span>
+                            <em>FETCHED</em>
+                            {fetched !== null ? fmtUtcCompact(fetched) : '—'}
+                          </span>
+                          <span>
+                            <em>AGE</em>
+                            {ageMs !== null ? fmtDurationSeconds(Math.max(0, Math.floor(ageMs / 1000))) : '—'}
+                          </span>
+                        </div>
+                        <Show when={isHttpUrl(entry.source_url)}>
+                          <a class="prov-url" href={entry.source_url!} target="_blank" rel="noopener noreferrer" title={entry.source_url!}>
+                            {entry.source_url} ↗
+                          </a>
+                        </Show>
+                      </article>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+            <div class="truth-box">
+              <div class="truth-title">TELEMETRY TRUTH CONSTRAINT</div>
+              <p>
+                Source data is the documented Cloudflare Radar API. Network-layer values are aggregate attack traffic; application-layer
+                values are aggregate mitigated requests; geography is percentage share by country; flows are aggregate L7 origin→target
+                pairs; outages and BGP events are source-published annotations/events. No individual attack or packet is implied.
+              </p>
+            </div>
+          </div>
+        </Show>
+      </div>
+    </section>
+  );
+}

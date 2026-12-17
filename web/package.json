@@ -1,0 +1,31 @@
+{
+  "name": "nexus-terminal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NEXUS experimental threat-intelligence terminal (SolidJS + WebGPU + DuckDB-Wasm + FlatBuffers)",
+  "scripts": {
+    "dev": "node scripts/sync-assets.mjs && vite --host 127.0.0.1 --port 5173",
+    "build": "node scripts/sync-assets.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test": "vitest run",
+    "sync:assets": "node scripts/sync-assets.mjs"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
+    "apache-arrow": "^21.2.0",
+    "flatbuffers": "^25.9.23",
+    "h3-js": "^4.5.0",
+    "solid-js": "^1.9.21",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/topojson-client": "^3.1.5",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
+  }
+}
