@@ -61,9 +61,9 @@ software could not be exercised here and is documented as unverified.
   were not tested; migrations beyond `CREATE TABLE IF NOT EXISTS` are out of
   scope for v0.1.
 - **NATS JetStream**: requires JetStream enabled. API level 5 was observed with
-  NATS 2.15.4. Stream and durable consumer are created by `nexus-processor`
-  and (for test use) ensured by `nexus-fixture`; `nexus-ingest` assumes the
-  stream exists or is created by the deployment.
+  NATS 2.15.4. The stream is ensured (get-or-create) by `nexus-processor`,
+  `nexus-fixture` (test use) and `nexus-ingest`; the durable consumer is
+  created by `nexus-processor`.
 - **Browsers**: only Edge 159 headless on Windows was verified. Firefox and
   Safari WebGPU/WebTransport support differs; the Canvas2D fallback and
   WebSocket fallback are intended for those environments but were not

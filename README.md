@@ -1,5 +1,10 @@
 # NEXUS // Global Cyber Threat Intelligence Terminal
 
+[![CI](https://github.com/hass-nation/nexus-threat-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/hass-nation/nexus-threat-radar/actions/workflows/ci.yml)
+[![Pages](https://github.com/hass-nation/nexus-threat-radar/actions/workflows/pages.yml/badge.svg)](https://github.com/hass-nation/nexus-threat-radar/actions/workflows/pages.yml)
+**Static demo:** <https://hass-nation.github.io/nexus-threat-radar/>
+(GitHub Pages — no backend, see below)
+
 **NEXUS** is an experimental, single-operator threat-intelligence terminal built
 around **aggregate Cloudflare Radar telemetry**, with a Rust ingestion and
 analytics pipeline, a Zig API gateway, and a SolidJS operations console with a
@@ -86,6 +91,20 @@ The frozen wire/API contract is in
 [`web/README.md`](web/README.md),
 [`analytics-wasm/README.md`](analytics-wasm/README.md).
 
+## GitHub Pages demo
+
+<https://hass-nation.github.io/nexus-threat-radar/> is a static build of
+the web terminal deployed by `.github/workflows/pages.yml`. GitHub Pages
+cannot run the gateway/NATS/ClickHouse pipeline (and no Cloudflare token
+may ever be baked into the build), so the demo intentionally shows the
+honest **GATEWAY OFFLINE / NO FEED** state: the WebGPU globe, the labelled
+synthetic benchmark, WASM analytics and the empty-table DuckDB SQL
+console work offline, and no telemetry is invented. For live data, host
+`nexus-gateway` yourself (behind TLS + access control — it is a
+loopback-only service by default) and rebuild the web app pointing
+`VITE_GATEWAY_BASE` / `VITE_GATEWAY_WS` at it; see
+[`web/README.md`](web/README.md) and [`docs/followups.md`](docs/followups.md).
+
 ## Quick start
 
 Verified tool versions are listed in [`docs/compatibility.md`](docs/compatibility.md).
@@ -130,8 +149,10 @@ backend/gateway/zig-out/bin/nexus-gateway       # http://127.0.0.1:8080
 (cd web && npm run dev)                         # http://127.0.0.1:5173
 ```
 
-Start `nexus-processor` before `nexus-ingest` so the `NEXUS_TELEMETRY` stream
-exists. Without `CLOUDFLARE_API_TOKEN`, `nexus-ingest --once` prints the
+Both `nexus-processor` and `nexus-ingest` ensure (get-or-create) the
+`NEXUS_TELEMETRY` stream; starting the processor first is still recommended
+so the durable consumer exists before the first publish. Without
+`CLOUDFLARE_API_TOKEN`, `nexus-ingest --once` prints the
 token-required explanation and exits 2; leave processor/gateway/web running and
 the terminal stays in the explicit **NO FEED** state. The gateway returns an
 empty overview rather than an error.
@@ -299,10 +320,12 @@ scripts/                  generate-country-centroids.mjs, prepare-fixture-db.mjs
 ops/                      clickhouse/init.sql, nats/nats.conf, otel/collector.yaml
 benchmarks/               gateway_latency.mjs, README.md, results/2026-12-17/*.json
 docs/                     architecture.md, data-provenance.md, compatibility.md,
-                          benchmarks.md, milestones.md, screenshots/
+                          benchmarks.md, milestones.md, followups.md, screenshots/
 compose.yaml              NATS + ClickHouse (+ optional OTel collector profile)
 flake.nix                 reproducible dev shell (unevaluated here; see blockers)
 .github/workflows/ci.yml  Rust/WASM, Zig, web, schema drift and fixture integration jobs
+.github/workflows/pages.yml  static GitHub Pages demo build + deploy
+SECURITY.md / CONTRIBUTING.md / NOTICE  deployment posture, dev guide, credits
 LICENSE                   Apache License 2.0
 ```
 
@@ -313,6 +336,8 @@ LICENSE                   Apache License 2.0
 - [`docs/compatibility.md`](docs/compatibility.md) — tested versions, platform matrix, official references.
 - [`docs/benchmarks.md`](docs/benchmarks.md) — hardware, methodology, actual results, limitations.
 - [`docs/milestones.md`](docs/milestones.md) — the ten milestones, status and evidence.
+- [`docs/followups.md`](docs/followups.md) — post-milestone analysis: implemented follow-ups, investigated non-changes, and the prioritised remaining backlog.
+- [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`NOTICE`](NOTICE) — deployment posture, development guide, third-party credits.
 - [`backend/gateway/README.md`](backend/gateway/README.md), [`web/README.md`](web/README.md), [`analytics-wasm/README.md`](analytics-wasm/README.md) — component guides.
 
 ## Data credit and license

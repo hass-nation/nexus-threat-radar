@@ -2,7 +2,7 @@
 // ABI v1, as documented in analytics-wasm/README.md. len is a byte count for
 // nexus_alloc/nexus_free and an element count for the analysis functions.
 
-export const ANALYTICS_WASM_URL = '/wasm/nexus_analytics.wasm';
+export const ANALYTICS_WASM_URL = `${import.meta.env.BASE_URL}wasm/nexus_analytics.wasm`;
 export const ANALYTICS_ABI_VERSION = 1;
 
 interface AnalyticsExports {

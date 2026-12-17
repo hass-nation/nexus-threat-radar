@@ -1,0 +1,183 @@
+# NEXUS follow-ups — analysis plan and status
+
+Post-milestone analysis of the whole repository (backend/Rust+Zig,
+web SolidJS/WebGPU, docs/security/infra), prioritised into follow-up
+work. Items marked **done** were implemented and verified in the
+follow-up pass; everything else is the remaining backlog in priority
+order, with the reason it was not done in this pass. Historical
+verification numbers in `README.md`/`milestones.md` (dated runs) are
+left as recorded evidence; this file records the new state.
+
+## P0 — implemented
+
+| # | Follow-up | Change |
+| --- | --- | --- |
+| 1 | Processor supervisor silently exited 0 on JetStream producer errors (reconnect never fired) | `nexus-processor`: producer completion/error now ends the session with `Err` for the supervisor (`&mut producer` select branch + channel-close error); unacked messages redeliver to the durable consumer. Dedupe hoisted from per-session to supervisor scope so it survives reconnects instead of resetting (and re-detecting/republishing anomalies) each session — `backend/crates/nexus-processor/src/main.rs` |
+| 2 | GPU math tests never ran in CI | `web/vitest.config.ts` now also includes `src/gpu/__tests__/**/*.test.ts`. Suite went from a claimed 27 tests/4 files to **40 tests/5 files** (38 after this fix + 2 new URL tests) |
+| 3 | GitHub Pages not set up; app 404s under a project subpath | See “GitHub Pages” below: env-driven Vite `base`, `BASE_URL`-relative WASM URL, new `pages.yml` workflow |
+| 4 | DuckDB-Wasm EH bundle needs `SharedArrayBuffer` (COOP/COEP), which GitHub Pages cannot set — `instantiate` failure was uncaught | `web/src/lib/duckdb.ts`: instantiate is wrapped; on failure it retries once with the single-threaded MVP bundle on a fresh worker/DB and reports `bundle: mvp` |
+
+## P1 — implemented
+
+| # | Follow-up | Change |
+| --- | --- | --- |
+| 5 | Custom anomaly threshold did not gate higher bands (`z=5`, threshold `10` still emitted “elevated”) | `severity_for` now requires `abs_z >= threshold` first, then the fixed 4.5/6.0 bands; default 3.5 behaviour unchanged. Regression assertions in `analytics.rs` tests |
+| 6 | Ingest response-size cap checked only after buffering the whole body (`bytes().await`) | `fetch_json` accumulates `response.chunk()`s and rejects as soon as the running total crosses `NEXUS_MAX_RESPONSE_BYTES`; Content-Length pre-check kept |
+| 7 | Series endpoint returned the *oldest* N points forever once a series outgrew `limit` | `buildSeriesSql` selects the latest N (`ORDER BY ts DESC LIMIT n` subquery) then re-presents ascending; SQL test updated |
+| 8 | Geo/Flows ingest ignored configured date range (hardcoded `"1d"`) | Both now use `cfg.feed_date_range`. BGP events keep a fixed `7d` window, now commented as such (no separate knob exists) |
+| 9 | Centroid generator: `??` does not fall through on Natural Earth’s `"-99"` sentinel, silently dropping features that carry a valid fallback code | `scripts/generate-country-centroids.mjs` picks the first candidate matching `^[A-Z]{2}$`. Verified against current upstream: code set unchanged (174), so dataset/test counts need no churn |
+| 10 | Stored URLs rendered without scheme validation at the data boundary | `format.ts` normalizes `source_url`/`linked_url` through an http(s)-only allowlist (render sites already re-checked with `isHttpUrl`); tests added |
+| 11 | `NEXUS_FETCH_CONCURRENCY` (validated 1–32) missing from `.env.example`; hardcoded JetStream `ack_wait=30s`/`max_deliver=20` undocumented | Documented in `.env.example` |
+| 12 | Doc drift: “ingest assumes the stream exists” (it get-or-creates it); architecture claimed `source` is universally `"cloudflare_radar"`; web README claimed Firefox/Safari support and 27 tests | Corrected in `README.md`, `docs/compatibility.md`, `docs/architecture.md`, `web/README.md`, `docs/milestones.md` |
+| 13 | CI supply-chain hygiene: Node-20-deprecated action majors, unchecksummed Zig/flatc downloads, no job timeouts | `actions/checkout`/`setup-node` → v5, SHA-256 verification of Zig 0.14.1 tarball (hash from ziglang.org index) and flatc zip (hash from the GitHub release asset digest), `timeout-minutes: 20` on all jobs |
+| 14 | Dead weight: unused direct `apache-arrow` dependency; `country_centroids.json` synced into `web/public` but never fetched | Direct dep removed (DuckDB’s own Arrow stays transitive), lockfile regenerated; centroids sync removed with an explanatory comment (Rust embeds the dataset; web gets coordinates in gateway rows) |
+| 15 | Repo hygiene/legal | `LICENSE` appendix copyright filled in, `NOTICE` added (Cloudflare/Natural Earth/H3/world-atlas/DuckDB/FlatBuffers credits), `web/package.json` gains `"license": "Apache-2.0"`, `SECURITY.md` (deployment posture: gateway/NATS auth+TLS warnings), `CONTRIBUTING.md`, Dependabot config for npm/cargo/Actions |
+
+## Investigated — deliberately not changed
+
+- **Singapore missing from geo/flows is not the `-99` sentinel bug.**
+  At Natural Earth 1:110m there is *no* Singapore feature at all (the
+  country is below that scale); the same feature exists at 50m/10m
+  with `ISO_A2 = "SG"` and label point (103.816925, 1.366587). The
+  fixture therefore correctly exercises the “no label point → drop,
+  never invent” path, and the pinned counts (geo 5, flows 2) stand.
+  Supplementing SG (or any sub-110m country) from the 50m dataset is a
+  provenance/product decision — `data/country_centroids.json` claims
+  110m provenance — deferred to the backlog below rather than folded
+  in silently.
+- **Compose OTel ports are already loopback-bound** (`127.0.0.1:*`),
+  contrary to one analysis pass; no change needed.
+- **Rendered hrefs were already scheme-guarded** at the two render
+  sites (`isHttpUrl` in `IntelligencePanel.tsx`); item 10 adds the
+  boundary-level defence in depth.
+- Historical CI run IDs in README/milestones are labelled with the
+  commit they ran on; they are kept as dated evidence and supplemented
+  with badges instead of being rewritten every push.
+
+## Remaining backlog (priority order)
+
+### P0 — before any live/shared deployment
+
+1. **Live Cloudflare verification.** Obtain a Radar Read token and run
+   ingest → processor → ClickHouse → gateway → UI end-to-end. Until
+   then every “live” claim is fixture-based. Add a CI integration test
+   that drives `nexus-ingest --once` against a mock Radar HTTP server
+   (today CI builds only processor+fixture, so the publish path itself
+   is unexercised end-to-end).
+2. **Auth + TLS boundaries.** Gateway has no auth/TLS and CORS `*`;
+   NATS has no auth. Enforce loopback or add auth/TLS *before* any
+   non-loopback bind (see `SECURITY.md`). Consider gateway read/write
+   socket deadlines and a bounded connection/thread pool (today:
+   blocking head reads, unbounded detached threads — slowloris/thread
+   exhaustion exposure off-loopback).
+
+### P1 — next engineering pass
+
+3. **Gateway/WS hardening:** reject unknown WS opcodes with close
+   1002, bound oversized-frame draining, stop `WouldBlock` busy-spins,
+   preserve pipelined post-head bytes, unhold the health-probe mutex
+   across `ping()`, surface dropped-frame counters in `/health`, and
+   replace the placeholder `readClientFrame` test with a socketpair
+   test (`backend/gateway/src/ws.zig`, `main.zig`).
+4. **Processor poison handling:** Geo/Flows/Outages/BGP payloads are
+   checked only as arrays; validate element shapes (or quarantine) so
+   one malformed snapshot cannot degrade the whole overview. Decide
+   on a DLQ (the reserved `nexus.derived.v1.>` namespace exists in
+   `ops/nats/nats.conf` but is unused). Binary-crate unit tests are
+   currently zero — add coverage for fetch caps, feed URLs, ack paths.
+5. **Config reconciliation:** wire or remove ingest’s dead
+   `channel_capacity`; env-ify or accept documenting
+   `ack_wait_seconds`/`max_deliver` (documented for now); unify
+   DB-identifier validation between Rust processor and Zig gateway;
+   validate gateway ClickHouse/NATS URLs at startup (bad URLs currently
+   loop forever in the WS bridge); align `.env.example` ClickHouse
+   defaults with Compose or parameterise Compose credentials (fail
+   closed outside local dev).
+6. **SG/sub-110m centroids decision** (see above): supplement from
+   50m with explicit per-country provenance, or accept the gap
+   permanently and say so in `data-provenance.md`.
+7. **Static demo snapshot mode (optional):** a clearly bannered,
+   labelled synthetic `overview.json` captured from the fixture
+   pipeline would make the Pages demo richer (charts/SQL with rows).
+   Must be unmistakably labelled synthetic — never pass it off as
+   telemetry. Not done here: Pages already demos the globe, benchmark,
+   WASM and empty-table SQL honestly.
+8. **Lint gate:** no ESLint anywhere (generated files carry
+   `eslint-disable` comments for a nonexistent config). Add
+   eslint+typescript config, a `lint` script and a CI step; expect a
+   first-pass cleanup in `App.tsx`/components.
+9. **CI depth:** `cargo clippy -D warnings` + `cargo fmt --check` and
+   an MSRV (1.85) job — not enabled blind in the follow-up pass
+   because neither toolchain exists on the analysis machine; enable
+   and fix what surfaces. Consider a `windows-latest` compile job
+   (Winsock/psapi paths never compile in CI today) and validating
+   `compose.yaml` itself (CI uses raw `docker run`, so the Compose
+   entrypoint-init path is untested).
+10. **Reproducibility artifacts:** evaluate `flake.nix` on a Nix host,
+    generate `flake.lock`, pin nixpkgs/Rust/Node 24/Zig 0.14.1 exactly
+    (drop the `or pkgs.zig` fallback and `stable.latest`); boot Compose
+    end-to-end. Mount `ops/nats/nats.conf` in Compose or delete it
+    (Compose currently passes CLI flags instead).
+
+### P2 — polish
+
+11. **Frontend a11y/interaction:** focus trap + restore in modals
+    (palette/SQL/help), arrow-key tab navigation with
+    `aria-controls`, keyboard globe orbit/pick and pinch zoom,
+    keyboard chart tooltip, audit sub-10px type/touch targets, test
+    ≤560px layout on a real mobile viewport.
+12. **Canvas2D fallback parity:** draw geo/flow/outage overlays in 2D
+    (today: coastline only, `update()`/`focusCountry()` are no-ops) or
+    banner the limitation more prominently. Blocked on a real
+    non-WebGPU browser matrix run regardless.
+13. **Wire-or-remove surface:** gateway `/series` + Arrow export have
+    no web caller; `apache-arrow` JS dep removed (above); analytics
+    WASM exposes `baselineDeltaPct`/`anomalyCount`/`shannonEntropy`
+    with no production caller; gateway OTLP env var is log-only —
+    implement export or remove the knob; `anomalies` ClickHouse table
+    is write-only (gateway reads snapshots) — read it or document as
+    audit-only.
+14. **Code-split the DuckDB JS** via dynamic `import()` in
+    `SqlConsole` (only the 72MB of WASM assets are lazy today; ~669kB
+    JS ships in the entry chunk), and decide whether both DuckDB
+    engines belong in the Pages artifact.
+15. **Housekeeping:** commit the WebGPU CDP benchmark harness
+    (screenshots/benchmarks are not reproducible from the repo today);
+    cross-platform `analytics-wasm/build.mjs` instead of bash-only
+    `build.sh`; single-source the `0.1.0` version strings (duplicated
+    across crates/gateway/web); ClickHouse schema migration path for
+    existing volumes; soak/crash-recovery testing (NATS outage,
+    processor restart); graceful gateway drain.
+
+## GitHub Pages
+
+- Workflow: `.github/workflows/pages.yml` (push to `main` or manual
+  dispatch). It mirrors the CI web job — Node 24, Rust WASM build +
+  `verify.mjs`, `npm ci`, `npm test`, then `npm run build` with
+  `VITE_BASE_PATH=/nexus-threat-radar/` — copies `index.html` to
+  `404.html` (SPA fallback) and touches `.nojekyll`, then deploys
+  `web/dist` via `upload-pages-artifact`/`deploy-pages`.
+- Base path: `web/vite.config.ts` reads `VITE_BASE_PATH` (default `/`);
+  `ANALYTICS_WASM_URL` is built from `import.meta.env.BASE_URL` so the
+  WASM fetch works under the subpath. DuckDB `?url` assets respect
+  `base` automatically. Local dev/default builds are unaffected.
+- Runtime expectation: static only. `/api/v1/*` 404s resolve to the
+  designed GATEWAY OFFLINE / NO FEED states; the synthetic GPU
+  benchmark remains explicitly bannered. A public gateway must never
+  be the unauthenticated Zig service exposed as-is (see `SECURITY.md`).
+- Artifact caveat: `dist` is ~80MB, almost all of it the two
+  DuckDB-Wasm engines (lazy-fetched on first SQL-console open).
+
+## Verification performed for this pass
+
+- Web (local, Node 24): `npm ci`, `npm test` (**40 passed, 5 files** —
+  includes the previously-excluded GPU math tests and the new URL
+  allowlist tests), `npm run build` at root base and with
+  `VITE_BASE_PATH=/nexus-threat-radar/` (asset URLs and the embedded
+  WASM URL verified in the output).
+- Rust/Zig: no `cargo`/`zig` on the analysis machine, so the backend
+  changes above (processor supervisor/dedupe, ingest streaming cap and
+  date ranges, severity gate, centroid script, series SQL) are
+  verified by hosted CI on push (all five jobs, including the fixture
+  integration job whose pinned counts are unchanged by this pass).
+  Treat the CI run for the follow-up commit as the backend gate.

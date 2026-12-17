@@ -18,12 +18,9 @@ const assets = [
     to: resolve(publicDir, 'wasm', 'nexus_analytics.wasm'),
     required: false,
   },
-  {
-    label: 'Natural Earth label points',
-    from: resolve(repoRoot, 'data', 'country_centroids.json'),
-    to: resolve(publicDir, 'data', 'country_centroids.json'),
-    required: false,
-  },
+  // Note: data/country_centroids.json is intentionally not synced — the
+  // Rust backend embeds it (nexus-core centroid.rs) and the web terminal
+  // receives coordinates inside gateway geo rows; nothing fetched it.
 ];
 
 for (const asset of assets) {

@@ -14,7 +14,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (27 tests)
+npm test               # Vitest unit tests (40 tests, 5 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -30,12 +30,16 @@ Environment variables (Vite build-time; see root `.env.example`):
 | `VITE_GATEWAY_BASE` | `/api/v1` | Gateway HTTP base path |
 | `VITE_GATEWAY_WS` | `/api/v1/stream` | WebSocket fallback for telemetry frames |
 | `VITE_WEBTRANSPORT_URL` | empty | Optional WebTransport relay URL; if empty, unsupported or not ready within 1.5 s, the client falls back to WebSocket |
+| `VITE_BASE_PATH` | `/` | Vite `base` for the build output. The GitHub Pages workflow sets `/nexus-threat-radar/` (project subpath); local builds leave it unset |
 
 `npm run dev` / `npm run build` first run `scripts/sync-assets.mjs`, which
 copies optional runtime assets into `web/public` (gitignored):
 
 - `../analytics-wasm/pkg/nexus_analytics.wasm` -> `public/wasm/nexus_analytics.wasm`
-- `../data/country_centroids.json` -> `public/data/country_centroids.json`
+
+(`../data/country_centroids.json` is embedded by the Rust backend, not
+the web terminal — gateway geo rows carry coordinates — so it is not
+synced into `web/public`.)
 
 Missing assets do not break the build; the UI shows the corresponding engine as
 offline.
@@ -152,10 +156,12 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 4 files, 27 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 5 files, 40 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
-  replay frames/provenance/cursors, formatting/BGP summaries, SQL read-only
-  guard, fuzzy palette matching.
+  replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
+  URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
+  `vitest.config.ts` since the follow-up pass), SQL read-only guard, fuzzy
+  palette matching.
 - `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.
 - Headless Edge checks at 1440×900 (software 2D fallback; no GPU):
   - Offline gateway: gateway-offline callout, empty charts, alert/replay panels
@@ -176,10 +182,28 @@ application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
 
 ## Browser support
 
-- Chromium/Edge/Firefox/Safari for the terminal, WebSocket stream and
-  DuckDB-Wasm.
+- Verified: headless Edge 159 on Windows only (see root README /
+  `docs/compatibility.md`). Other Chromium-based browsers are expected to
+  behave the same; Firefox/Safari are **not yet verified**.
 - WebGPU is required for the primary globe and the synthetic benchmark; when
-  it is unavailable the terminal uses a Canvas2D globe fallback and labels the
-  backend `2D FALLBACK`.
+  it is unavailable the terminal uses a Canvas2D globe fallback (coastline
+  geometry only — no geo/flow/outage overlays or globe country picking) and
+  labels the backend `2D FALLBACK`. The terminal panels, lists and SQL
+  console remain usable.
 - WebTransport is attempted only when configured over HTTPS and supported by
   the browser; otherwise the WebSocket fallback is used and reported.
+
+## GitHub Pages demo
+
+`.github/workflows/pages.yml` builds this app with
+`VITE_BASE_PATH=/nexus-threat-radar/` and deploys `web/dist` to
+<https://hass-nation.github.io/nexus-threat-radar/>. Pages is static-only:
+there is no gateway, NATS or ClickHouse there (and no Cloudflare token
+may ever be baked into a `VITE_*` variable), so the demo intentionally
+renders the GATEWAY OFFLINE / NO FEED state, with the globe, synthetic
+benchmark, WASM analytics and empty-table SQL console functional
+offline. DuckDB-Wasm falls back to its single-threaded MVP bundle where
+`SharedArrayBuffer` (COOP/COEP) is unavailable, as on Pages. Live data
+requires hosting the Zig gateway separately behind TLS + access
+control and rebuilding with absolute `VITE_GATEWAY_BASE` /
+`VITE_GATEWAY_WS` values.

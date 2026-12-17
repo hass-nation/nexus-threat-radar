@@ -5,6 +5,8 @@ import {
   formatBytes,
   formatDeltaPct,
   formatValue,
+  isHttpUrl,
+  normalizeOverview,
   parseTimeMs,
   summarizeBgpEvent,
 } from '../src/lib/format';
@@ -35,6 +37,30 @@ describe('formatters', () => {
     expect(formatDeltaPct(90, 100)).toEqual({ text: 'Δ −10%', direction: 'down' });
     expect(formatDeltaPct(100, 100)).toEqual({ text: 'Δ ±0%', direction: 'flat' });
     expect(formatDeltaPct(5, 0)).toEqual({ text: 'Δ —', direction: 'none' });
+  });
+});
+
+describe('URL allowlist at the normalization boundary', () => {
+  it('accepts only http(s) URLs (render sites guard hrefs with the same check)', () => {
+    expect(isHttpUrl('https://example.com/a')).toBe(true);
+    expect(isHttpUrl('http://example.com')).toBe(true);
+    expect(isHttpUrl('javascript:alert(1)')).toBe(false);
+    expect(isHttpUrl('data:text/html;base64,x')).toBe(false);
+    expect(isHttpUrl('//example.com/path')).toBe(false);
+    expect(isHttpUrl(null)).toBe(false);
+  });
+
+  it('strips non-http(s) source/linked URLs during normalization', () => {
+    const overview = normalizeOverview({
+      data_state: 'live',
+      generated_at: 0,
+      series: [{ series_key: 'k', source_url: 'javascript:alert(1)', points: [] }],
+      outages: [{ id: 'o1', linked_url: 'https://example.com/outage' }],
+      provenance: [{ kind: 'geo', source_url: 'data:text/html;base64,x' }],
+    });
+    expect(overview.series[0].source_url).toBe('');
+    expect(overview.outages[0].linked_url).toBe('https://example.com/outage');
+    expect(overview.provenance[0].source_url).toBeNull();
   });
 });
 

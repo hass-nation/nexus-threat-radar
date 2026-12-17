@@ -28,9 +28,11 @@ Docker daemon, no WebTransport server). Hosted CI results are recorded below.
   that runs NATS, ClickHouse, processor, fixture publisher, gateway, strict
   verifier (28/28 checks twice) and WebSocket smoke. Hosted run
   [50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097)
-  passed all five jobs on rewritten commit `11fc359`. GitHub reports
-  non-failing Node 20 deprecation annotations for the pinned
-  `actions/checkout@v4` and `actions/setup-node@v4` actions.
+  passed all five jobs on rewritten commit `11fc359`. (Those runs used
+  `actions/checkout@v4`/`setup-node@v4` with non-failing Node 20
+  deprecation annotations; both actions were later bumped to v5 together
+  with SHA-256 verification of the Zig/flatc downloads — see
+  [`followups.md`](followups.md).)
 
 **Evidence:** architecture doc, schema + generated bindings, `flake.nix`,
 `compose.yaml`, `ops/`, CI workflow, `.gitignore`, `Cargo.lock`,

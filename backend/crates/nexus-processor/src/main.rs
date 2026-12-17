@@ -405,7 +405,10 @@ async fn process_envelope(
 
 /// One consumer session. Returns `Ok(())` on graceful shutdown; returns `Err`
 /// for the supervisor to reconnect and resume from the durable position.
-async fn consume_connection(cfg: &ProcessorConfig) -> Result<()> {
+/// `dedupe` is owned by the supervisor (`run`) so dedupe state survives
+/// reconnects instead of resetting (and re-detecting/republishing anomalies)
+/// every session.
+async fn consume_connection(cfg: &ProcessorConfig, dedupe: &mut BoundedDedupe) -> Result<()> {
     let client = async_nats::connect(&cfg.nats_url)
         .await
         .with_context(|| format!("connect to NATS at {}", cfg.nats_url))?;
@@ -432,7 +435,6 @@ async fn consume_connection(cfg: &ProcessorConfig) -> Result<()> {
         result
     });
 
-    let mut dedupe = BoundedDedupe::new(cfg.dedupe_capacity);
     let mut processed_total: u64 = 0;
     let mut duplicate_total: u64 = 0;
     let mut ignored_total: u64 = 0;
@@ -444,16 +446,35 @@ async fn consume_connection(cfg: &ProcessorConfig) -> Result<()> {
                 info!("shutdown signal received; finishing in-flight message");
                 break;
             }
+            // The producer owns the channel sender, so its completion means
+            // the pull stream ended (in practice: errored, since send only
+            // fails once this loop has gone). Surface that as a session
+            // error for the supervisor instead of draining to a clean
+            // channel close and exiting 0; unacked messages redeliver to
+            // the durable consumer on reconnect.
+            producer_result = &mut producer => {
+                return Err(match producer_result {
+                    Ok(Err(error)) => error
+                        .context("JetStream producer stopped; reconnecting from durable consumer position"),
+                    Ok(Ok(())) => anyhow::anyhow!(
+                        "JetStream producer ended unexpectedly; reconnecting from durable consumer position"
+                    ),
+                    Err(join_error) => anyhow::anyhow!(
+                        "JetStream producer task failed ({join_error}); reconnecting from durable consumer position"
+                    ),
+                });
+            }
             maybe_message = rx.recv() => {
                 let Some(message) = maybe_message else {
-                    debug!("worker channel closed");
-                    break;
+                    return Err(anyhow::anyhow!(
+                        "worker channel closed by JetStream producer; reconnecting from durable consumer position"
+                    ));
                 };
                 let subject = message.message.subject.to_string();
                 let payload = message.message.payload.clone();
                 let span = info_span!("process_message", %subject, bytes = payload.len());
 
-                let result = process_envelope(&payload, &jetstream, &writer, &mut dedupe, cfg)
+                let result = process_envelope(&payload, &jetstream, &writer, dedupe, cfg)
                     .instrument(span)
                     .await;
 
@@ -515,8 +536,10 @@ async fn consume_connection(cfg: &ProcessorConfig) -> Result<()> {
 
 async fn run(cfg: ProcessorConfig) -> Result<()> {
     let mut backoff_ms = cfg.retry_base_ms.max(100);
+    // Hoisted out of the per-session scope: dedupe survives reconnects.
+    let mut dedupe = BoundedDedupe::new(cfg.dedupe_capacity);
     loop {
-        match consume_connection(&cfg).await {
+        match consume_connection(&cfg, &mut dedupe).await {
             Ok(()) => return Ok(()),
             Err(error) => {
                 error!(

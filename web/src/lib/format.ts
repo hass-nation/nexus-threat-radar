@@ -315,6 +315,14 @@ function asNullableString(value: unknown): string | null {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : null;
 }
 
+/** Keep only http(s) URLs at the boundary, so no rendered href (or DuckDB
+ * table / copied JSON downstream) can carry a `javascript:` style scheme
+ * from a poisoned feed. Render sites re-check with isHttpUrl regardless. */
+function asHttpUrl(value: unknown): string | null {
+  const text = asNullableString(value);
+  return text !== null && isHttpUrl(text) ? text : null;
+}
+
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -351,7 +359,7 @@ function normalizeSeries(value: unknown): SeriesSnapshot | null {
     fetched_at: fetched,
     last_updated: asNumber(s.last_updated, 0),
     source: asString(s.source, 'cloudflare_radar'),
-    source_url: asString(s.source_url),
+    source_url: asHttpUrl(s.source_url) ?? '',
     confidence: asNumber(s.confidence, 0),
     date_start: asString(s.date_start),
     date_end: asString(s.date_end),
@@ -424,7 +432,7 @@ function normalizeOutage(value: unknown): Outage | null {
     outage_cause: asNullableString(o.outage_cause),
     outage_type: asNullableString(o.outage_type),
     data_source: asString(o.data_source, 'ALL'),
-    linked_url: asNullableString(o.linked_url),
+    linked_url: asHttpUrl(o.linked_url),
   };
 }
 
@@ -456,7 +464,7 @@ function normalizeProvenance(value: unknown): Provenance | null {
     kind,
     series_key: p.series_key === undefined ? undefined : asString(p.series_key),
     source: asString(p.source, 'cloudflare_radar'),
-    source_url: asNullableString(p.source_url),
+    source_url: asHttpUrl(p.source_url),
     fetched_at: asNullableNumber(p.fetched_at),
     observed_at: asNullableNumber(p.observed_at),
     confidence: asNullableNumber(p.confidence),

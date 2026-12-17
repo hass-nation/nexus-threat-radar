@@ -21,9 +21,13 @@ const geojson = await response.json();
 const byCc = new Map();
 for (const feature of geojson.features) {
   const p = feature.properties ?? {};
-  const cc = String(p.ISO_A2_EH ?? p.ISO_A2 ?? p.WB_A2 ?? '')
-    .toUpperCase()
-    .replace(/[^A-Z]/g, '');
+  // Natural Earth uses the "-99" sentinel for missing ISO codes. `??` does
+  // not fall through on a sentinel string — it strips to "" and the feature
+  // would be silently dropped even when a later candidate is a valid code.
+  // Take the first candidate that is a real alpha-2 code.
+  const cc = [p.ISO_A2_EH, p.ISO_A2, p.WB_A2]
+    .map((v) => String(v ?? '').toUpperCase().trim())
+    .find((v) => /^[A-Z]{2}$/.test(v)) ?? '';
   if (cc.length !== 2 || cc === 'AQ') continue;
   const lat = Number(p.LABEL_Y ?? p.LATITUDE);
   const lon = Number(p.LABEL_X ?? p.LONGITUDE);

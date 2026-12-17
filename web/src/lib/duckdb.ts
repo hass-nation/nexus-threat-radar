@@ -318,17 +318,32 @@ export class DuckDbSession {
       mvp: { mainModule: duckdbMvpWasm, mainWorker: duckdbMvpWorker },
       eh: { mainModule: duckdbEhWasm, mainWorker: duckdbEhWorker },
     };
+    const instantiate = async (bundle: duckdb.DuckDBBundle): Promise<duckdb.AsyncDuckDB> => {
+      if (!bundle.mainWorker) throw new Error('DuckDB-Wasm did not provide a worker URL');
+      const worker = new Worker(bundle.mainWorker);
+      const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
+      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+      return db;
+    };
     let selected: duckdb.DuckDBBundle;
+    let db: duckdb.AsyncDuckDB;
+    let usedBundle = 'eh';
     try {
       selected = await duckdb.selectBundle(bundles);
     } catch {
       selected = await duckdb.selectBundle({ mvp: bundles.mvp });
     }
-    if (!selected.mainWorker) throw new Error('DuckDB-Wasm did not provide a worker URL');
-    const worker = new Worker(selected.mainWorker);
-    const logger = new duckdb.VoidLogger();
-    const db = new duckdb.AsyncDuckDB(logger, worker);
-    await db.instantiate(selected.mainModule, selected.pthreadWorker);
+    try {
+      db = await instantiate(selected);
+      usedBundle = selected.mainWorker?.includes('eh') ? 'eh' : 'mvp';
+    } catch {
+      // EH needs SharedArrayBuffer (COOP/COEP), which static hosts such as
+      // GitHub Pages cannot set; retry once with the single-threaded MVP
+      // bundle on a fresh worker/DB instead of failing the SQL console.
+      const mvp = await duckdb.selectBundle({ mvp: bundles.mvp });
+      db = await instantiate(mvp);
+      usedBundle = 'mvp';
+    }
     const conn = await db.connect();
     let version = 'unknown';
     try {
@@ -340,7 +355,7 @@ export class DuckDbSession {
     this.conn = conn;
     this.info = {
       version,
-      bundle: selected.mainWorker.includes('eh') ? 'eh' : 'mvp',
+      bundle: usedBundle,
     };
   }
 

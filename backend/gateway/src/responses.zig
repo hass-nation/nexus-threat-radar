@@ -29,10 +29,13 @@ pub fn parseLimit(raw: []const u8, max: u32) ?u32 {
 pub fn buildSeriesSql(buf: []u8, key: []const u8, from: ?i64, to: ?i64, limit: u32) ![]const u8 {
     var stream = std.io.fixedBufferStream(buf);
     const w = stream.writer();
-    try w.print("SELECT toUnixTimestamp64Milli(ts) AS ts_ms, value FROM series_points FINAL WHERE series_key = '{s}'", .{key});
+    // Latest-N window: take the newest `limit` points (DESC LIMIT) in the
+    // subquery, then present them ascending. A plain ASC LIMIT would be
+    // permanently stuck on the oldest window once the series outgrows it.
+    try w.print("SELECT ts_ms, value FROM (SELECT toUnixTimestamp64Milli(ts) AS ts_ms, value, ts FROM series_points FINAL WHERE series_key = '{s}'", .{key});
     if (from) |f| try w.print(" AND ts >= fromUnixTimestamp64Milli({d})", .{f});
     if (to) |t| try w.print(" AND ts <= fromUnixTimestamp64Milli({d})", .{t});
-    try w.print(" ORDER BY ts ASC LIMIT {d} FORMAT JSONEachRow", .{limit});
+    try w.print(" ORDER BY ts DESC LIMIT {d}) ORDER BY ts ASC FORMAT JSONEachRow", .{limit});
     return stream.getWritten();
 }
 
@@ -251,7 +254,7 @@ test "series and replay SQL contain validated fragments only" {
     try std.testing.expect(std.mem.indexOf(u8, sql, "WHERE series_key = 'attacks.layer7.requests.global'") != null);
     try std.testing.expect(std.mem.indexOf(u8, sql, "ts >= fromUnixTimestamp64Milli(1000)") != null);
     try std.testing.expect(std.mem.indexOf(u8, sql, "ts <= fromUnixTimestamp64Milli(2000)") != null);
-    try std.testing.expect(std.mem.indexOf(u8, sql, "LIMIT 500 FORMAT JSONEachRow") != null);
+    try std.testing.expect(std.mem.indexOf(u8, sql, "ORDER BY ts DESC LIMIT 500) ORDER BY ts ASC FORMAT JSONEachRow") != null);
 
     var replay_buf: [1024]u8 = undefined;
     const replay_sql = try buildReplaySql(&replay_buf, 1000, 2000, 200);

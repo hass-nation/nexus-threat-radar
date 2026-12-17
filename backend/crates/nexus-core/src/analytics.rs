@@ -70,18 +70,19 @@ pub fn modified_z_score(observed: f64, baseline_median: f64, baseline_mad: f64) 
     Some(0.6745 * (observed - baseline_median) / baseline_mad)
 }
 
-/// Severity mapping per docs/architecture.md §4.6.
+/// Severity mapping per docs/architecture.md §4.6. The configured threshold
+/// is a floor for every band: with a custom threshold above a fixed band
+/// edge (e.g. 10.0), a z of 5.0 is below the floor and must not emit
+/// "elevated". Default-threshold behaviour (3.5) is unchanged.
 pub fn severity_for(abs_z: f64, threshold: f64) -> Option<&'static str> {
-    if !abs_z.is_finite() {
+    if !abs_z.is_finite() || !threshold.is_finite() || abs_z < threshold {
         None
     } else if abs_z >= 6.0 {
         Some("critical")
     } else if abs_z >= 4.5 {
         Some("elevated")
-    } else if abs_z >= threshold {
-        Some("watch")
     } else {
-        None
+        Some("watch")
     }
 }
 
@@ -280,6 +281,9 @@ mod tests {
         assert_eq!(severity_for(3.5, 3.5), Some("watch"));
         assert_eq!(severity_for(3.49, 3.5), None);
         assert_eq!(severity_for(f64::NAN, 3.5), None);
+        // A custom threshold is a floor for all bands, not just "watch".
+        assert_eq!(severity_for(5.0, 10.0), None);
+        assert_eq!(severity_for(10.0, 10.0), Some("critical"));
     }
 
     #[test]

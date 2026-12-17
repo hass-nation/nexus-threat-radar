@@ -1,0 +1,65 @@
+name: pages
+
+# Static GitHub Pages demo of the web terminal. There is no gateway,
+# NATS or ClickHouse on Pages (and no Cloudflare token may ever be baked
+# into a VITE_* variable): the site intentionally renders the honest
+# GATEWAY OFFLINE / NO FEED state with the globe, synthetic benchmark,
+# WASM analytics and empty-table SQL console working offline.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build static site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build WASM asset needed by web sync script
+        run: |
+          cargo test --manifest-path analytics-wasm/Cargo.toml --locked
+          bash analytics-wasm/build.sh
+          node analytics-wasm/verify.mjs
+      - name: Install, test and build for the project subpath
+        working-directory: web
+        env:
+          VITE_BASE_PATH: /nexus-threat-radar/
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

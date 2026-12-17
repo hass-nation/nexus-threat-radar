@@ -12,8 +12,9 @@ jobs:
   rust:
     name: Rust backend + benchmarks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -42,11 +43,13 @@ jobs:
   zig:
     name: Zig gateway
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Zig 0.14.1
         run: |
           curl -fsSL -o zig.tar.xz https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz
+          echo "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c  zig.tar.xz" | sha256sum -c -
           tar -xJf zig.tar.xz
           echo "$PWD/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
       - name: Gateway tests and build
@@ -59,9 +62,10 @@ jobs:
   web:
     name: SolidJS + WebGPU web client
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -84,11 +88,13 @@ jobs:
   schema:
     name: FlatBuffers schema codegen drift
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Regenerate bindings and diff
         run: |
           curl -fsSL -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Linux.flatc.binary.clang%2B%2B-18.zip"
+          echo "14a98a8c2b8979e99edbbe0878e3cd50a0bec05bba69ffdb71319612d669060a  flatc.zip" | sha256sum -c -
           unzip -q flatc.zip -d .flatc
           chmod +x .flatc/flatc
           mkdir -p /tmp/nexus-regen/rust /tmp/nexus-regen/ts
@@ -100,18 +106,20 @@ jobs:
   integration:
     name: Synthetic fixture integration (NATS + ClickHouse + gateway)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend -> backend/target
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install Zig 0.14.1
         run: |
           curl -fsSL -o zig.tar.xz https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz
+          echo "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c  zig.tar.xz" | sha256sum -c -
           tar -xJf zig.tar.xz
           echo "$PWD/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
       - name: Start NATS JetStream and ClickHouse

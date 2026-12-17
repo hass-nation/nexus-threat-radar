@@ -108,7 +108,10 @@ on a new poll so that unchanged data still refreshes freshness in ClickHouse.
 
 All times are Unix epoch milliseconds (UTC) unless a field ends in `_date` or
 is explicitly an ISO-8601 string copied from Cloudflare. `source` is
-`"cloudflare_radar"`. `notice` is the aggregate-telemetry disclaimer.
+`"cloudflare_radar"` for Radar-derived snapshots, `"nexus_processor"` for
+processor-derived anomaly envelopes, and `"synthetic_test_fixture"` for
+labelled test fixtures (see [`data-provenance.md`](data-provenance.md)).
+`notice` is the aggregate-telemetry disclaimer.
 
 ### 4.1 SeriesSnapshot (one per timeseries feed)
 

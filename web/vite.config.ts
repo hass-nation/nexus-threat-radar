@@ -5,6 +5,9 @@ import solid from 'vite-plugin-solid';
 // Keep the prefix intact so the browser and production reverse proxy share
 // exactly the same paths.
 export default defineConfig({
+  // GitHub Pages (project site) builds set VITE_BASE_PATH=/nexus-threat-radar/;
+  // local dev/build keep the default root base.
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [solid()],
   server: {
     host: '127.0.0.1',

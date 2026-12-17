@@ -223,7 +223,7 @@ fn feed_url(cfg: &IngestConfig, task: &FeedTask) -> String {
             base,
             path,
             &[
-                ("dateRange", "1d".to_string()),
+                ("dateRange", cfg.feed_date_range.clone()),
                 ("limit", cfg.geo_limit.to_string()),
                 ("format", "json".to_string()),
             ],
@@ -232,7 +232,7 @@ fn feed_url(cfg: &IngestConfig, task: &FeedTask) -> String {
             base,
             "/attacks/layer7/top/attacks",
             &[
-                ("dateRange", "1d".to_string()),
+                ("dateRange", cfg.feed_date_range.clone()),
                 ("limit", cfg.geo_limit.to_string()),
                 ("format", "json".to_string()),
             ],
@@ -247,6 +247,8 @@ fn feed_url(cfg: &IngestConfig, task: &FeedTask) -> String {
                 ("format", "json".to_string()),
             ],
         ),
+        // BGP hijack/leak events use a fixed 7d window (there is no
+        // separate config knob; outages above use outage_date_range).
         FeedTask::Bgp { path, .. } => cloudflare::build_radar_url(
             base,
             path,
@@ -275,7 +277,7 @@ async fn fetch_json(
     url: &str,
     max_bytes: usize,
 ) -> std::result::Result<Value, String> {
-    let response = client
+    let mut response = client
         .get(url)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
         .header(reqwest::header::ACCEPT, "application/json")
@@ -299,15 +301,22 @@ async fn fetch_json(
             ));
         }
     }
-    let bytes = response
-        .bytes()
+    // Accumulate chunk by chunk so the cap is enforced while streaming;
+    // a chunked/no-Content-Length oversized body is rejected as soon as it
+    // crosses the limit instead of being fully materialized first.
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| format!("reading response body failed: {error}"))?;
-    if bytes.len() > max_bytes {
-        return Err(format!(
-            "response body {} bytes exceeds NEXUS_MAX_RESPONSE_BYTES={max_bytes}",
-            bytes.len()
-        ));
+        .map_err(|error| format!("reading response body failed: {error}"))?
+    {
+        if bytes.len() + chunk.len() > max_bytes {
+            return Err(format!(
+                "response body exceeds NEXUS_MAX_RESPONSE_BYTES={max_bytes} (>{} bytes received)",
+                bytes.len() + chunk.len()
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes).map_err(|error| format!("invalid JSON: {error}"))
 }

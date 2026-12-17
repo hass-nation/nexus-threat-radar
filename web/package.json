@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
-    "apache-arrow": "^21.2.0",
     "flatbuffers": "^25.9.23",
     "h3-js": "^4.5.0",
     "solid-js": "^1.9.21",
@@ -27,5 +26,6 @@
     "vite": "^8.4.4",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
-  }
+  },
+  "license": "Apache-2.0"
 }
