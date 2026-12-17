@@ -38,7 +38,11 @@ services:
     image: clickhouse/clickhouse-server:26.11.23.9
     container_name: nexus-clickhouse
     environment:
+      # Local development credentials only. The official image disables network
+      # access for `default` unless an explicit user and password are set.
       CLICKHOUSE_DB: nexus
+      CLICKHOUSE_USER: nexus
+      CLICKHOUSE_PASSWORD: nexus_local_dev
     ports:
       - "127.0.0.1:8123:8123"
       - "127.0.0.1:9000:9000"

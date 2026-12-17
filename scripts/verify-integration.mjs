@@ -9,11 +9,18 @@
 // except to confirm it received no fixture rows.
 //
 // Usage: node scripts/verify-integration.mjs
-// Env:   NEXUS_GATEWAY_URL    (default http://127.0.0.1:8080)
-//        NEXUS_CLICKHOUSE_URL (default http://127.0.0.1:8123)
+// Env:   NEXUS_GATEWAY_URL         (default http://127.0.0.1:8080)
+//        NEXUS_CLICKHOUSE_URL      (default http://127.0.0.1:8123)
+//        NEXUS_CLICKHOUSE_USER     (default "default")
+//        NEXUS_CLICKHOUSE_PASSWORD (default empty)
 
 const GATEWAY_URL = (process.env.NEXUS_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/+$/, '');
 const CLICKHOUSE_URL = (process.env.NEXUS_CLICKHOUSE_URL ?? 'http://127.0.0.1:8123').replace(/\/+$/, '');
+const CLICKHOUSE_USER = process.env.NEXUS_CLICKHOUSE_USER ?? 'default';
+const CLICKHOUSE_PASSWORD = process.env.NEXUS_CLICKHOUSE_PASSWORD ?? '';
+const CLICKHOUSE_HEADERS = {};
+if (CLICKHOUSE_USER) CLICKHOUSE_HEADERS['X-ClickHouse-User'] = CLICKHOUSE_USER;
+if (CLICKHOUSE_PASSWORD) CLICKHOUSE_HEADERS['X-ClickHouse-Key'] = CLICKHOUSE_PASSWORD;
 const FIXTURE_DB = 'nexus_it';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -39,7 +46,11 @@ function check(name, ok, detail) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function clickhouse(sql, database = FIXTURE_DB) {
-  const res = await fetch(`${CLICKHOUSE_URL}/?database=${encodeURIComponent(database)}`, { method: 'POST', body: sql });
+  const res = await fetch(`${CLICKHOUSE_URL}/?database=${encodeURIComponent(database)}`, {
+    method: 'POST',
+    headers: CLICKHOUSE_HEADERS,
+    body: sql,
+  });
   const text = await res.text();
   if (!res.ok) throw new Error(`ClickHouse HTTP ${res.status}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
   return text;

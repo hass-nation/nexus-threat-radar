@@ -118,7 +118,11 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name nexus-nats -p 4222:4222 nats:2.15.4-alpine -js --store_dir /data/jetstream
-          docker run -d --name nexus-clickhouse -p 8123:8123 clickhouse/clickhouse-server:26.11.23.9
+          docker run -d --name nexus-clickhouse -p 8123:8123 \
+            -e CLICKHOUSE_DB=nexus \
+            -e CLICKHOUSE_USER=nexus \
+            -e CLICKHOUSE_PASSWORD=nexus_ci_password \
+            clickhouse/clickhouse-server:26.11.23.9
           docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
           ch_ready=0
           for i in $(seq 1 60); do
@@ -143,6 +147,9 @@ jobs:
           fi
           echo "NATS JetStream is listening on 4222"
       - name: Prepare isolated nexus_it fixture schema
+        env:
+          NEXUS_CLICKHOUSE_USER: nexus
+          NEXUS_CLICKHOUSE_PASSWORD: nexus_ci_password
         run: node scripts/prepare-fixture-db.mjs
       - name: Build processor, fixture publisher and gateway
         run: |
@@ -154,8 +161,12 @@ jobs:
           set -euo pipefail
           export NEXUS_NATS_URL=nats://127.0.0.1:4222
           export NEXUS_CLICKHOUSE_URL=http://127.0.0.1:8123
+          export NEXUS_CLICKHOUSE_USER=nexus
+          export NEXUS_CLICKHOUSE_PASSWORD=nexus_ci_password
           export NEXUS_CLICKHOUSE_DATABASE=nexus_it
           export NEXUS_GATEWAY_DATABASE=nexus_it
+          export NEXUS_GATEWAY_CLICKHOUSE_USER=nexus
+          export NEXUS_GATEWAY_CLICKHOUSE_PASSWORD=nexus_ci_password
           export NEXUS_GATEWAY_NATS_URL=nats://127.0.0.1:4222
           export RUST_LOG=info
           backend/target/release/nexus-processor > processor.log 2>&1 &
@@ -180,7 +191,7 @@ jobs:
           backend/target/release/nexus-fixture --nats "$NEXUS_NATS_URL"
           snapshot_count=""
           for i in $(seq 1 40); do
-            snapshot_count=$(curl -fsS 'http://127.0.0.1:8123/?database=nexus_it' --data-binary 'SELECT count() FROM snapshots FINAL' 2>/dev/null || true)
+            snapshot_count=$(curl -fsS -H 'X-ClickHouse-User: nexus' -H 'X-ClickHouse-Key: nexus_ci_password' 'http://127.0.0.1:8123/?database=nexus_it' --data-binary 'SELECT count() FROM snapshots FINAL' 2>/dev/null || true)
             if [ "$snapshot_count" = "8" ]; then break; fi
             sleep 1
           done
