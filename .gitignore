@@ -8,6 +8,12 @@ target/
 backend/target/
 analytics-wasm/target/
 
+# Zig
+.zig-cache/
+zig-out/
+backend/gateway/.zig-cache/
+backend/gateway/zig-out/
+
 # Node / Vite
 node_modules/
 web/node_modules/

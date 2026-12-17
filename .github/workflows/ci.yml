@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust backend + benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            backend -> backend/target
+            analytics-wasm -> analytics-wasm/target
+      - name: Analytics WASM tests and build
+        run: |
+          cargo test --manifest-path analytics-wasm/Cargo.toml --locked
+          bash analytics-wasm/build.sh
+          node analytics-wasm/verify.mjs
+      - name: Backend tests
+        working-directory: backend
+        run: cargo test --workspace --locked
+      - name: Backend release build
+        working-directory: backend
+        run: cargo build --release --workspace --locked
+      - name: Benchmark smoke
+        working-directory: backend
+        run: |
+          ./target/release/nexus-bench protocol --points 32 --iterations 200
+          ./target/release/nexus-bench pipeline --messages 500 --capacity 64
+
+  zig:
+    name: Zig gateway
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Zig 0.14.1
+        run: |
+          curl -fsSL -o zig.tar.xz https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz
+          tar -xJf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+      - name: Gateway tests and build
+        working-directory: backend/gateway
+        run: |
+          zig version
+          zig build test
+          zig build -Doptimize=ReleaseSafe
+
+  web:
+    name: SolidJS + WebGPU web client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build WASM asset needed by web sync script
+        run: |
+          cargo test --manifest-path analytics-wasm/Cargo.toml --locked
+          bash analytics-wasm/build.sh
+          node analytics-wasm/verify.mjs
+      - name: Install, test, build
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+  schema:
+    name: FlatBuffers schema codegen drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate bindings and diff
+        run: |
+          curl -fsSL -o flatc.zip "https://github.com/google/flatbuffers/releases/download/v26.12.11/Linux.flatc.binary.clang%2B%2B-18.zip"
+          unzip -q flatc.zip -d .flatc
+          chmod +x .flatc/flatc
+          mkdir -p /tmp/nexus-regen/rust /tmp/nexus-regen/ts
+          .flatc/flatc --rust --gen-object-api -o /tmp/nexus-regen/rust schemas/nexus_telemetry.fbs
+          .flatc/flatc --ts --gen-object-api -o /tmp/nexus-regen/ts schemas/nexus_telemetry.fbs
+          diff -u schemas/generated/rust/nexus_telemetry_generated.rs /tmp/nexus-regen/rust/nexus_telemetry_generated.rs
+          diff -ru schemas/generated/ts/nexus /tmp/nexus-regen/ts/nexus
