@@ -215,6 +215,17 @@ jobs:
           sleep 2
           echo '--- Re-verify after non-NXS1 smoke frame (must not persist rows)'
           node scripts/verify-integration.mjs
+          echo '--- Capture gateway overview as the static Pages demo snapshot'
+          curl -fsS http://127.0.0.1:8080/api/v1/overview > demo-overview.json
+          node -e "const d = require('./demo-overview.json'); if (!Array.isArray(d.series) || d.series.length === 0) { console.error('demo snapshot has no series'); process.exit(1); } console.log('demo snapshot series:', d.series.length, 'data_state:', d.data_state)"
+      - name: Upload demo snapshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-overview
+          path: demo-overview.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Show logs on failure
         if: failure()
         run: |

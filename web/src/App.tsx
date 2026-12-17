@@ -23,7 +23,7 @@ import {
   saveAlertRules,
   type AlertRuleConfig,
 } from './lib/alerts';
-import { getHealth, getMeta, getOverview, getReplay } from './lib/api';
+import { getHealth, getMeta, getOverview, getReplay, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact } from './lib/format';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
@@ -193,6 +193,7 @@ export function App() {
   const stateDescriptor = createMemo<{ label: string; tone: Tone }>(() => {
     if (syntheticActive() || benchmarkRunning()) return { label: 'SYNTHETIC BENCHMARK', tone: 'red' };
     if (usingReplay()) return { label: 'REPLAY BUFFER', tone: 'amber' };
+    if (STATIC_DEMO) return { label: 'SYNTHETIC DEMO', tone: 'amber' };
     if (gatewayError()) return { label: 'GATEWAY OFFLINE', tone: 'red' };
     const ov = liveOverview();
     if (!ov) return { label: 'CONNECTING', tone: 'dim' };
@@ -888,6 +889,7 @@ export function App() {
     document.addEventListener('fullscreenchange', onFullscreenChange);
 
     streamClient = new StreamClient({
+      enabled: !STATIC_DEMO,
       onEnvelope: (envelope, byteLength) => {
         setFramesReceived((count) => count + 1);
         const receivedAt = Date.now();
@@ -996,6 +998,18 @@ export function App() {
           <Show when={benchmarkRunning()}>
             <span class="synthetic-running">MEASURING…</span>
           </Show>
+        </div>
+      </Show>
+
+      <Show when={STATIC_DEMO}>
+        <div class="synthetic-rail" role="alert">
+          <span class="synthetic-warning" aria-hidden="true">
+            ▲
+          </span>
+          SYNTHETIC DEMO SNAPSHOT — NOT LIVE TELEMETRY
+          <span class="synthetic-rail-note">
+            CAPTURED FROM THE LABELLED FIXTURE PIPELINE · NO GATEWAY RUNS ON THIS STATIC SITE · TIMESTAMPS SHIFTED TO PAGE LOAD
+          </span>
         </div>
       </Show>
 

@@ -5,6 +5,91 @@ import type { GatewayMeta, Health, Overview, ReplayResponse } from './types';
 
 export const API_BASE = (import.meta.env.VITE_GATEWAY_BASE || '/api/v1').replace(/\/+$/, '');
 
+/**
+ * Static demo mode (GitHub Pages): there is no gateway behind a static
+ * site, so instead of polling a dead /api/v1 the client serves a frozen
+ * snapshot captured from the labelled synthetic-fixture pipeline (see
+ * docs/followups.md). Every row carries synthetic provenance and the UI
+ * banners it as SYNTHETIC DEMO — it is never presented as live telemetry.
+ * Enabled only by VITE_STATIC_DEMO=1 at build time (the Pages workflow).
+ */
+export const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === '1';
+const DEMO_SNAPSHOT_URL = `${import.meta.env.BASE_URL}data/demo-overview.json`;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function shiftedEpoch(value: unknown, delta: number): unknown {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value + delta : value;
+}
+
+/**
+ * Re-anchor a captured snapshot to page load: every epoch-ms field the UI
+ * age-checks (generated_at, series points/fetched/observed, anomalies,
+ * provenance) is shifted by the same delta, preserving intervals and
+ * values. ISO-string dates (outages/BGP events) are annotations and are
+ * left untouched. Pure: the input is deep-cloned, never mutated.
+ */
+export function shiftDemoTimestamps(raw: unknown, nowMs: number): unknown {
+  if (raw === null || typeof raw !== 'object') return raw;
+  const snapshot = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
+  const base = snapshot.generated_at;
+  if (typeof base !== 'number' || !Number.isFinite(base) || base <= 0) return snapshot;
+  const delta = nowMs - base;
+  if (delta === 0) return snapshot;
+  snapshot.generated_at = nowMs;
+  const feed = asRecord(snapshot.feed);
+  feed.last_fetched_at = shiftedEpoch(feed.last_fetched_at, delta);
+  feed.latest_observation_at = shiftedEpoch(feed.latest_observation_at, delta);
+  for (const item of Array.isArray(snapshot.series) ? snapshot.series : []) {
+    const series = asRecord(item);
+    series.observed_at = shiftedEpoch(series.observed_at, delta);
+    series.fetched_at = shiftedEpoch(series.fetched_at, delta);
+    series.last_updated = shiftedEpoch(series.last_updated, delta);
+    for (const point of Array.isArray(series.points) ? series.points : []) {
+      const p = asRecord(point);
+      p.ts = shiftedEpoch(p.ts, delta);
+    }
+  }
+  for (const item of Array.isArray(snapshot.anomalies) ? snapshot.anomalies : []) {
+    const anomaly = asRecord(item);
+    anomaly.ts = shiftedEpoch(anomaly.ts, delta);
+    anomaly.detected_at = shiftedEpoch(anomaly.detected_at, delta);
+  }
+  for (const item of Array.isArray(snapshot.provenance) ? snapshot.provenance : []) {
+    const provenance = asRecord(item);
+    provenance.fetched_at = shiftedEpoch(provenance.fetched_at, delta);
+    provenance.observed_at = shiftedEpoch(provenance.observed_at, delta);
+  }
+  return snapshot;
+}
+
+let demoRawPromise: Promise<unknown> | null = null;
+
+async function loadDemoSnapshotRaw(): Promise<unknown> {
+  if (!demoRawPromise) {
+    demoRawPromise = (async () => {
+      let response: Response;
+      try {
+        response = await fetch(DEMO_SNAPSHOT_URL, { cache: 'no-store' });
+      } catch (error) {
+        throw new ApiError(`static demo snapshot fetch failed: ${describeError(error)}`, 0);
+      }
+      if (!response.ok) {
+        throw new ApiError(`static demo snapshot HTTP ${response.status} (${DEMO_SNAPSHOT_URL})`, response.status);
+      }
+      return (await response.json()) as unknown;
+    })().catch((error: unknown) => {
+      demoRawPromise = null;
+      throw error;
+    });
+  }
+  return demoRawPromise;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status = 0) {
@@ -63,18 +148,53 @@ async function requestJson<T>(path: string, timeoutMs = 12_000): Promise<T> {
 }
 
 export async function getOverview(): Promise<Overview> {
+  if (STATIC_DEMO) {
+    return normalizeOverview(shiftDemoTimestamps(await loadDemoSnapshotRaw(), Date.now()));
+  }
   return normalizeOverview(await requestJson<unknown>('/overview'));
 }
 
 export async function getHealth(): Promise<Health> {
+  if (STATIC_DEMO) {
+    return {
+      status: 'ok',
+      service: 'nexus-gateway (static demo)',
+      version: '0.1.0',
+      schema_version: 1,
+      now_ms: Date.now(),
+      dependencies: { clickhouse: 'unconfigured', nats: 'unconfigured' },
+      cache: { entries: 0, hits: 0, misses: 0 },
+    };
+  }
   return requestJson<Health>('/health', 5000);
 }
 
 export async function getMeta(): Promise<GatewayMeta> {
+  if (STATIC_DEMO) {
+    return {
+      service: 'nexus-gateway (static demo)',
+      version: '0.1.0',
+      schema_version: 1,
+      protocol_version: 1,
+      now_ms: Date.now(),
+      data_source: {
+        name: 'synthetic_test_fixture',
+        documentation: 'https://github.com/hass-nation/nexus-threat-radar/blob/main/docs/data-provenance.md',
+        notice: 'SYNTHETIC DEMO SNAPSHOT — NOT LIVE TELEMETRY. Captured from the labelled fixture pipeline; no gateway runs on this static site.',
+      },
+      endpoints: [],
+      transport: 'static_snapshot',
+    };
+  }
   return requestJson<GatewayMeta>('/meta', 5000);
 }
 
 export async function getReplay(from: number, to: number, limit = 500): Promise<ReplayResponse> {
+  if (STATIC_DEMO) {
+    // A frozen snapshot has no stored history to replay; the panel says so.
+    void limit;
+    return { from, to, count: 0, rows: [] };
+  }
   const params = new URLSearchParams({
     from: String(Math.trunc(from)),
     to: String(Math.trunc(to)),

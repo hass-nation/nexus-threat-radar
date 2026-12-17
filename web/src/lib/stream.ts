@@ -130,6 +130,8 @@ export interface StreamControl {
 }
 
 export interface StreamClientOptions {
+  /** When false, connect() is a no-op (static demo mode: no socket to open). */
+  enabled?: boolean;
   /** Relative (default /api/v1/stream) or absolute ws:// / wss:// URL. */
   wsPath?: string;
   /** Optional WebTransport URL; empty disables the attempt. */
@@ -235,6 +237,10 @@ export class StreamClient {
 
   /** Start connecting. Tries WebTransport only when configured, then falls back. */
   async connect(): Promise<void> {
+    if (this.opts.enabled === false) {
+      this.log('stream disabled (static demo mode)');
+      return;
+    }
     if (this.destroyed || this.connecting || this.status.state === 'connected') return;
     this.connecting = true;
     this.setStatus({ state: 'connecting', attempt: this.attempt, lastError: undefined });

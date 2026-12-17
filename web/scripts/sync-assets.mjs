@@ -18,6 +18,15 @@ const assets = [
     to: resolve(publicDir, 'wasm', 'nexus_analytics.wasm'),
     required: false,
   },
+  {
+    // Static Pages demo snapshot (synthetic fixture capture; see
+    // docs/followups.md). Committed at web/data/demo-overview.json and
+    // only fetched when built with VITE_STATIC_DEMO=1.
+    label: 'Static demo snapshot',
+    from: resolve(webRoot, 'data', 'demo-overview.json'),
+    to: resolve(publicDir, 'data', 'demo-overview.json'),
+    required: false,
+  },
   // Note: data/country_centroids.json is intentionally not synced — the
   // Rust backend embeds it (nexus-core centroid.rs) and the web terminal
   // receives coordinates inside gateway geo rows; nothing fetched it.

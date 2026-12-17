@@ -3,6 +3,7 @@ import * as flatbuffers from 'flatbuffers';
 import { TelemetryEnvelope, TelemetryKind, TimePoint } from '../src/protocol/nexus/telemetry.js';
 import {
   ProtocolError,
+  StreamClient,
   backoffDelay,
   decodeEnvelope,
   kindName,
@@ -116,6 +117,14 @@ describe('stream transport helpers', () => {
     expect(resolveWebSocketUrl('wss://relay.example/stream', { protocol: 'http:', host: 'x' })).toBe(
       'wss://relay.example/stream',
     );
+  });
+
+  it('connect() is a no-op when disabled (static demo mode)', async () => {
+    const logs: string[] = [];
+    const client = new StreamClient({ enabled: false, onLog: (line) => logs.push(line) });
+    await client.connect();
+    expect(client.getStatus()).toMatchObject({ mode: 'NONE', state: 'disconnected' });
+    expect(logs.some((l) => l.includes('static demo'))).toBe(true);
   });
 
   it('reports the actual active transport label', () => {
