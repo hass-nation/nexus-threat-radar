@@ -152,10 +152,11 @@ jobs:
           NEXUS_CLICKHOUSE_PASSWORD: nexus_ci_password
         run: node scripts/prepare-fixture-db.mjs
       - name: Build processor, fixture publisher and gateway
+        working-directory: backend
         run: |
           set -euo pipefail
           cargo build --release --locked -p nexus-processor -p nexus-fixture
-          (cd backend/gateway && zig build -Doptimize=ReleaseSafe)
+          (cd gateway && zig build -Doptimize=ReleaseSafe)
       - name: Run labelled synthetic fixture through NATS, ClickHouse and gateway
         run: |
           set -euo pipefail
