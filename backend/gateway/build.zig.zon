@@ -1,0 +1,13 @@
+.{
+    .name = .nexus_gateway,
+    .version = "0.1.0",
+    .fingerprint = 0xd3ab6a65ca258851,
+    .minimum_zig_version = "0.14.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "README.md",
+    },
+}
