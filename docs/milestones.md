@@ -22,11 +22,13 @@ Docker daemon, no WebTransport server). Hosted CI results are recorded below.
 - `.github/workflows/ci.yml` defines Rust/WASM, Zig, web, schema-drift and
   synthetic-fixture integration jobs. Hosted run
   [50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777)
-  on commit `54d490e` passed all four original jobs. Hosted run
+  on commit `8cd4bea` passed all four original jobs. Hosted run
   [50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047)
-  on commit `11e7f86` passed all five jobs, including the new integration job
+  on commit `f39e94c` passed all five jobs, including the new integration job
   that runs NATS, ClickHouse, processor, fixture publisher, gateway, strict
-  verifier (28/28 checks twice) and WebSocket smoke. GitHub reports
+  verifier (28/28 checks twice) and WebSocket smoke. Hosted run
+  [50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097)
+  passed all five jobs on rewritten commit `11fc359`. GitHub reports
   non-failing Node 20 deprecation annotations for the pinned
   `actions/checkout@v4` and `actions/setup-node@v4` actions.
 
@@ -235,5 +237,6 @@ hosted CI tracked separately.
 - GitHub publication: pushed to
   <https://github.com/hass-nation/nexus-threat-radar> (`main`) in milestone
   commits; hosted CI run 50083837777 passed the four original jobs on
-  `54d490e`, and run 50088259047 passed all five jobs (including the labelled
-  fixture integration job) on `11e7f86`.
+  `8cd4bea`, and run 50088259047 passed all five jobs (including the labelled
+  fixture integration job) on `f39e94c`; run 50091551097 passed all five jobs
+  on rewritten commit `11fc359`.

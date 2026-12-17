@@ -20,7 +20,7 @@ software could not be exercised here and is documented as unverified.
 | OTel Collector contrib | `0.140.0` in Compose profile (**not pulled**) | `ops/otel/collector.yaml` is a minimal OTLP HTTP/gRPC → debug config; schema may need adjustment for the selected collector release. | <https://github.com/open-telemetry/opentelemetry-collector-contrib/releases> |
 | Nix | Not installed on build machine | `flake.nix` is written using `nixpkgs/nixos-unstable`, `rust-overlay` and `flake-utils`; **not evaluated**, `flake.lock` not generated. It prefers `zig_0_14` and falls back to `zig`; attribute availability depends on the locked nixpkgs revision. | <https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-flake>, <https://github.com/oxalica/rust-overlay> |
 | Docker / Compose | Docker daemon unavailable locally; CI starts containers with `docker run` | `compose.yaml` defines NATS 2.15.4-alpine, ClickHouse `26.11.23.9` and an optional `observability` profile OTel collector; Compose itself was **not started locally**. Hosted CI pulled and ran the NATS and ClickHouse images directly, with explicit ClickHouse user/password because the official image disables network access for `default` without them. Compose uses local dev credentials `nexus` / `nexus_local_dev`. | <https://docs.docker.com/compose/> |
-| GitHub Actions | Hosted **Ubuntu runner** (runs 50083837777 and 50088259047) | `.github/workflows/ci.yml` jobs: Rust+WASM (tests, release build, bench smoke), Zig 0.14.1 (direct download, tests + ReleaseSafe build), web (Node 24, `npm ci`, tests, production build), FlatBuffers schema drift, and the fixture integration job. Run 50083837777 passed the four original jobs on commit `54d490e`; run 50088259047 passed all five jobs on commit `11e7f86`, including the integration job (NATS 2.15.4, ClickHouse 26.11.23.9, 8 snapshots, 28/28 verifier checks before and after WebSocket smoke). Non-failing Node 20 deprecation annotations appear for pinned action versions. CI does not run Nix, Compose orchestration, OTLP, WebTransport or live Cloudflare ingestion. | <https://docs.github.com/actions> |
+| GitHub Actions | Hosted **Ubuntu runner** (runs 50083837777, 50088259047 and 50091551097) | `.github/workflows/ci.yml` jobs: Rust+WASM (tests, release build, bench smoke), Zig 0.14.1 (direct download, tests + ReleaseSafe build), web (Node 24, `npm ci`, tests, production build), FlatBuffers schema drift, and the fixture integration job. Run 50083837777 passed the four original jobs on commit `8cd4bea`; run 50088259047 passed all five jobs on commit `f39e94c`, including the integration job (NATS 2.15.4, ClickHouse 26.11.23.9, 8 snapshots, 28/28 verifier checks before and after WebSocket smoke); run 50091551097 passed all five jobs on rewritten commit `11fc359`. Non-failing Node 20 deprecation annotations appear for pinned action versions. CI does not run Nix, Compose orchestration, OTLP, WebTransport or live Cloudflare ingestion. | <https://docs.github.com/actions> |
 
 ## Browser / web stack
 
@@ -72,8 +72,8 @@ software could not be exercised here and is documented as unverified.
   runtime paths. Check them on the target host before relying on them; the
   Nix flake needs `nix flake lock` and evaluation, and Compose orchestration
   and the OTel collector image were not started. Hosted CI verified the NATS
-  and ClickHouse images and the full fixture pipeline (runs 50083837777 and
-  50088259047), but CI does not exercise Nix, Compose, OTLP, WebTransport or
+  and ClickHouse images and the full fixture pipeline (runs 50083837777,
+  50088259047 and 50091551097), but CI does not exercise Nix, Compose, OTLP, WebTransport or
   live Radar ingestion.
 
 ## Reference documentation checked during design
