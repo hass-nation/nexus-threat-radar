@@ -1,0 +1,316 @@
+# NEXUS // Global Cyber Threat Intelligence Terminal
+
+**NEXUS** is an experimental, single-operator threat-intelligence terminal built
+around **aggregate Cloudflare Radar telemetry**, with a Rust ingestion and
+analytics pipeline, a Zig API gateway, and a SolidJS operations console with a
+custom WebGPU globe and WGSL shaders.
+
+It is delivered as ten milestones; see
+[`docs/milestones.md`](docs/milestones.md) for what is complete and what
+remains blocked. The interface is modelled on a black CRT operations terminal:
+phosphor green, amber and crimson on near-black, a wireframe Earth with
+atmosphere, particle fields, H3 country overlays and flow arcs, dense charts,
+binary stream diagnostics, keyboard navigation, a command palette and a
+fullscreen operations mode.
+
+Repository: <https://github.com/hass-nation/nexus-threat-radar>
+
+![NEXUS terminal in the honest no-feed state](docs/screenshots/terminal-empty.jpg)
+
+*No-feed state with the real gateway and an empty database: the UI refuses to
+invent telemetry and tells the operator to set a Cloudflare Radar token.*
+
+![NEXUS labelled synthetic WebGPU benchmark](docs/screenshots/synthetic-webgpu-benchmark.jpg)
+
+*Labelled browser-only synthetic benchmark: 100,000 procedural GPU primitives
+at 157.4 FPS on the RTX 5070 Laptop in headless Edge. This is **not telemetry**;
+no Cloudflare data is shown or written during the benchmark.*
+
+## Current data status (read this first)
+
+- NEXUS uses only **genuine, documented Cloudflare Radar API** endpoints. It
+  never fabricates attack events, flows, coordinates or baselines.
+- **No `CLOUDFLARE_API_TOKEN` was available in the build environment.** Live
+  Cloudflare ingestion is therefore **implemented but not verified against the
+  live API**. `nexus-ingest` exits with code 2 and a clear token-required
+  message; the UI shows **NO FEED — CLOUDFLARE RADAR TOKEN REQUIRED**.
+- The pipeline was exercised end to end with a separate test utility
+  (`nexus-fixture`) that publishes **clearly labelled synthetic fixtures** into
+  a separate `nexus_it` database. That proves the real processor, JetStream,
+  ClickHouse and gateway paths work together; it is **not** Radar telemetry
+  and is never loaded into the production `nexus` database.
+- The only synthetic data path in the browser is an explicitly bannered
+  `SYNTHETIC BENCHMARK — NOT TELEMETRY` GPU overlay/benchmark. It does not call
+  the gateway or write anywhere.
+
+See [`docs/data-provenance.md`](docs/data-provenance.md) for endpoint-by-endpoint
+provenance and [`docs/benchmarks.md`](docs/benchmarks.md) for measured results
+and limitations.
+
+## What is in the box
+
+| Layer | Implementation |
+| --- | --- |
+| Ingestion | Rust 1.100.1 `nexus-ingest` + `nexus-core`: documented Radar fetch adapters, normalization, FlatBuffers `NXS1` encoding, token guard, bounded concurrency. |
+| Processing | Rust `nexus-processor`: durable JetStream pull consumer, bounded channel backpressure, bounded LRU dedupe, H3 via `h3o`, modified z-score/MAD anomaly detection, ClickHouse `JSONEachRow` inserts with retries. |
+| Streaming | NATS JetStream 2.15.4, stream `NEXUS_TELEMETRY`, durable consumer `nexus-processor`; no synthetic fallback. |
+| Storage | ClickHouse 27.1: `nexus.snapshots`, `nexus.series_points`, `nexus.anomalies` (`ReplacingMergeTree`, UTC `DateTime64(3)`). |
+| Gateway | Zig 0.14.1 `nexus-gateway`: JSON API, TTL cache with epoch invalidation, allowlisted series/replay queries, raw Apache Arrow IPC stream proxy, W3C trace context, WebSocket fallback with NATS binary forwarding. |
+| Web console | SolidJS 1.9 + Vite 8 + TypeScript 7: WebGPU globe (Canvas2D fallback), custom WGSL shaders, H3 overlays via `h3-js`, DuckDB-Wasm SQL console, FlatBuffers stream decode, WebTransport attempt with WebSocket fallback. |
+| Browser analytics | `analytics-wasm`: dependency-free Rust `cdylib` → `wasm32-unknown-unknown`, raw ABI v1 (modified z-score, baseline delta, anomaly count, Shannon entropy). |
+| Protocol | FlatBuffers schema `NXS1`, `schema_version = 1`, generated and drift-tested Rust + TypeScript bindings (flatc 26.12.11). |
+| Operations | `ops/clickhouse/init.sql`, `ops/nats/nats.conf`, `ops/otel/collector.yaml`, `compose.yaml`, `flake.nix`, GitHub Actions CI. |
+| Docs/evidence | Architecture contract, provenance, compatibility matrix, benchmark report with raw JSON, screenshots. |
+
+```text
+Cloudflare Radar API (documented, token required)
+        |
+        v
+nexus-ingest (Rust) -- FlatBuffers NXS1 --> NATS JetStream NEXUS_TELEMETRY
+        |
+        v
+nexus-processor (Rust) -- dedupe, H3, MAD anomaly, ClickHouse HTTP inserts
+        |
+        v
+ClickHouse 27.x (nexus) <-- HTTP/ArrowStream -- nexus-gateway (Zig)
+        |                                            |
+        | WebSocket fallback (/api/v1/stream)        | JSON API /api/v1/*
+        v                                            v
+SolidJS console (WebGPU globe + WGSL, DuckDB-Wasm SQL, WASM analytics,
+binary stream diagnostics, replay, alert rules, command palette, ops mode)
+```
+
+The frozen wire/API contract is in
+[`docs/architecture.md`](docs/architecture.md). Component guides:
+[`backend/gateway/README.md`](backend/gateway/README.md),
+[`web/README.md`](web/README.md),
+[`analytics-wasm/README.md`](analytics-wasm/README.md).
+
+## Quick start
+
+Verified tool versions are listed in [`docs/compatibility.md`](docs/compatibility.md).
+The repository commits `backend/Cargo.lock`, `analytics-wasm/Cargo.lock` and
+`web/package-lock.json`. `flake.nix` provides a pinned dev shell, but it has
+not been evaluated here because Nix is not installed on the build machine.
+
+```bash
+# 0. Optional on this machine: local toolchains installed under .tools/ (gitignored)
+source .tools/nexus-env.sh
+
+# 1. Infrastructure — Docker Compose (written but not run in the build environment)
+docker compose up -d nats clickhouse
+docker compose exec -T clickhouse clickhouse-client --multiquery < ops/clickhouse/init.sql
+
+# Alternative: use any local NATS JetStream on 127.0.0.1:4222 and ClickHouse on
+# 127.0.0.1:8123, then apply ops/clickhouse/init.sql with clickhouse-client.
+# The build machine used Windows NATS 2.15.4 and ClickHouse 27.1.1.437 in WSL2.
+
+# 2. Build
+bash analytics-wasm/build.sh
+(cd backend && cargo build --release --workspace)
+(cd backend/gateway && zig build -Doptimize=ReleaseSafe)
+(cd web && npm ci && npm run build)
+
+# 3. Configure (services read process environment; .env is not auto-loaded)
+cp .env.example .env
+# Edit .env: set CLOUDFLARE_API_TOKEN.
+# Cloudflare dashboard > My Profile > API Tokens > Create Custom Token:
+#   permission "Account" > "Radar" > "Read" (Account scope required).
+set -a; source .env; set +a
+
+# 4. Run — four terminals with the same environment
+backend/target/release/nexus-processor          # creates stream + durable consumer first
+backend/target/release/nexus-ingest             # continuous polling; add --once for one poll
+backend/gateway/zig-out/bin/nexus-gateway       # http://127.0.0.1:8080
+(cd web && npm run dev)                         # http://127.0.0.1:5173
+```
+
+Start `nexus-processor` before `nexus-ingest` so the `NEXUS_TELEMETRY` stream
+exists. Without `CLOUDFLARE_API_TOKEN`, `nexus-ingest --once` prints the
+token-required explanation and exits 2; leave processor/gateway/web running and
+the terminal stays in the explicit **NO FEED** state. The gateway returns an
+empty overview rather than an error.
+
+Environment variables are documented in [`.env.example`](.env.example) (all
+`NEXUS_*`, `CLOUDFLARE_API_TOKEN`, optional OTLP and Vite `VITE_*`). Defaults:
+NATS `nats://127.0.0.1:4222`, ClickHouse `http://127.0.0.1:8123`, database
+`nexus`, gateway `127.0.0.1:8080`, web dev server `127.0.0.1:5173`, cache TTL
+1000 ms, stale-after 1 h.
+
+### Testing the pipeline without a Cloudflare token
+
+The integration fixture publisher exists so the real pipeline can be tested
+without inventing "live" data. **Use a separate database and never point a
+production deployment at it:**
+
+```bash
+# Create an isolated shadow schema (replace nexus with nexus_it only in test DB)
+sed -e 's/CREATE DATABASE IF NOT EXISTS nexus;/CREATE DATABASE IF NOT EXISTS nexus_it;/' \
+    -e 's/nexus\./nexus_it./g' ops/clickhouse/init.sql \
+  | clickhouse-client --multiquery
+
+NEXUS_CLICKHOUSE_DATABASE=nexus_it backend/target/release/nexus-processor &
+NEXUS_GATEWAY_DATABASE=nexus_it backend/gateway/zig-out/bin/nexus-gateway &
+backend/target/release/nexus-fixture     # publishes 7 labelled SYNTHETIC fixtures + 1 duplicate
+```
+
+Every fixture envelope carries `source = synthetic_test_fixture`, a
+`fixture://` URL and a `SYNTHETIC FIXTURE — NOT CLOUDFLARE RADAR TELEMETRY`
+label; the derived anomaly envelope is attributed to `nexus_processor` with a
+fixture source URL. Expected result in `nexus_it`: 8 snapshots (3 series, geo,
+flows, outages, BGP events, 1 anomaly), 72 series points, 1 critical anomaly;
+the duplicate adds no row. The real `nexus` database is untouched. See
+[`benchmarks/results/2026-12-17/integration-summary.json`](benchmarks/results/2026-12-17/integration-summary.json).
+
+> Note: the gateway's top-level notice is a fixed “Aggregate Cloudflare Radar
+> telemetry” disclaimer. A fixture-filled test database still carries
+> per-row `provenance.source = synthetic_test_fixture`. Do not present fixture
+> screens as live intelligence.
+
+## API and operations
+
+Gateway endpoints (full contract in
+[`docs/architecture.md`](docs/architecture.md) §6 and
+[`backend/gateway/README.md`](backend/gateway/README.md)):
+
+| Method / path | Purpose |
+| --- | --- |
+| `GET /api/v1/health` | ClickHouse/NATS state, cache entries/hits/misses; 200 with `ok` or `degraded`. |
+| `GET /api/v1/meta` | Gateway metadata, endpoints, `transport: "websocket_fallback"`. |
+| `GET /api/v1/overview` | Cached overview: series, geo, flows, outages, BGP events, anomalies, provenance, `data_state` (`live`/`stale`/`empty`/`unavailable`). |
+| `GET /api/v1/series/{key}` | Allowlisted keys (`attacks.layer3.bytes.global`, `attacks.layer7.requests.global`, `bgp.updates.global`), optional `from`/`to` ms, `limit` 1–20000. |
+| `GET /api/v1/replay?from=&to=&limit=` | Stored snapshots oldest-first for the temporal replay engine. |
+| `GET /api/v1/export/series.arrow?key=` | Raw ClickHouse `ArrowStream` proxy with `application/vnd.apache.arrow.stream`. |
+| `GET /api/v1/stream` | RFC 6455 WebSocket fallback: hello/upstream text frames, binary NATS envelopes, ping/pong, heartbeats. |
+| `OPTIONS /api/v1/*` | 204 + CORS headers. |
+
+Operational notes:
+
+- The gateway is a **local/edge read-only service with no authentication or
+  TLS**; terminate TLS and add access control in front of it for any shared
+  deployment. It uses plain TCP and closes every non-WebSocket connection (no
+  keep-alive).
+- NATS and ClickHouse in the Compose file bind loopback and are for local
+  development only. The Compose OTel collector profile is optional:
+  `docker compose --profile observability up -d otel-collector`, then set
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`. Rust services own OTLP
+  export; the Zig gateway emits structured JSON logs plus `traceparent` and
+  response trace headers but does **not** export OTLP spans.
+- **WebTransport**: the web client optionally attempts WebTransport only when
+  `VITE_WEBTRANSPORT_URL` is set and times out quickly to the WebSocket
+  fallback. No WebTransport server is implemented in this release. The active
+  transport is always shown (`WEBSOCKET`, or `WEBTRANSPORT` if a relay exists).
+- CPU-friendly fallback: if WebGPU is unavailable the globe uses a Canvas2D
+  renderer; telemetry panels remain empty unless real data arrives.
+
+## Verification status
+
+Everything below was run on the build machine on 2026-12-17. Raw benchmark
+files are under [`benchmarks/results/2026-12-17/`](benchmarks/results/2026-12-17/).
+
+| Check | Result |
+| --- | --- |
+| `cargo test --manifest-path analytics-wasm/Cargo.toml --locked` | **14 passed** |
+| `analytics-wasm/build.sh` + `node analytics-wasm/verify.mjs` | artifact built; ABI verification exit 0 |
+| `cargo test --workspace --locked` (Rust backend) | **45 passed** (43 `nexus-core`, 2 `nexus-bench`; 0 failed) |
+| `cargo build --release --workspace` (Rust backend) | release binaries built: ingest, processor, bench, fixture |
+| `zig build test` (gateway) | **31 passed** |
+| `zig build -Doptimize=ReleaseSafe` | release gateway built |
+| `npm test` (web) | **27 passed** in 4 files |
+| `npm run build` (web) | production build passed (`tsc --noEmit` + Vite); DuckDB-Wasm chunks are large (~35–41 MB) and trigger Vite's chunk-size warning |
+| `flatc 26.12.11` regeneration (Rust + TS) | byte-identical to committed bindings |
+| Live NATS + ClickHouse integration using labelled fixture DB | **passed** (8 snapshots, 72 points, 1 anomaly; duplicate suppressed; real `nexus` DB 0 rows) |
+| Gateway against real ClickHouse/NATS | **16/16** contract checks passed |
+| WebSocket fallback + NATS binary forwarding | passed (101, accept key, hello, upstream connected, 30-byte binary forwarded, pong) |
+| Cached overview latency | 500 requests: p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**; 0/500 ≥ 100 ms (loopback, fixture DB, new TCP connection per request) |
+| Synthetic WebGPU benchmark, 100,000 primitives | **114.2 FPS** (Intel gen-12lp, default headless Edge), **157.4 FPS** (NVIDIA Blackwell RTX 5070 Laptop, `--force_high_performance_gpu`); Edge 159 headless, 1600×1000 |
+| UI review | empty-feed state and labelled synthetic benchmark screenshots captured and inspected; no console exception observed (only Chromium's Windows `powerPreference` warning and, before the inline favicon fix, a favicon 404) |
+
+### Not verified, blocked, or out of scope
+
+- **Live Cloudflare Radar data**: blocked by the missing `CLOUDFLARE_API_TOKEN`.
+  Parsers are tested against documented payload shapes in inline unit-test
+  fixtures, and `nexus-ingest` correctly refuses to run without a token. No
+  claim is made that the live API, schema evolution, rate limits or real-data
+  rendering were observed.
+- **Nix flake**: `flake.nix` was written, but Nix is not installed here; it was
+  not evaluated, and `flake.lock` was not generated. Package attribute names
+  may need adjustment on the target nixpkgs revision.
+- **Docker Compose**: the Docker daemon was not running here; `compose.yaml`
+  and the OTel collector config were not started. The image tags (NATS
+  2.15.4-alpine, ClickHouse 27.1, OTel collector contrib 0.140.0) were not
+  pulled. Local native/WSL binaries were used instead.
+- **GitHub Actions CI**: workflow is committed; it has not yet executed on
+  GitHub-hosted runners. Its individual commands were run locally where
+  possible (schema regeneration, tests, builds, bench smoke).
+- **OTLP collector integration**: Rust services initialise OTLP when
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set, but no collector was running during
+  verification. Gateway span export is not implemented.
+- **WebTransport**: client attempt/fallback code exists; no WebTransport server
+  exists, so only the WebSocket fallback was verified.
+- **Browser coverage**: WebGPU and the UI were checked in headless Edge 159 on
+  Windows only. Headed browsers, Firefox, Safari, mobile, the Canvas2D fallback
+  benchmark and voices/accessibility tooling were not tested. The 60 FPS target
+  was met in the two headless Edge adapter runs at 100,000 synthetic primitives.
+- **Live-data UI**: no real telemetry reached the UI because no token was
+  available. The dashboard, charts, alert rules, replay, SQL console and
+  country profile were exercised earlier with browser checks or unit tests, and
+  the final screenshots show the no-feed and synthetic benchmark states.
+- **Production hardening**: no TLS, gateway auth, NATS/ClickHouse auth secrets,
+  graceful gateway shutdown/drain, or multi-node ClickHouse/NATS was tested.
+
+## Measured results at a glance
+
+Full hardware, commands, methodology and caveats:
+[`docs/benchmarks.md`](docs/benchmarks.md).
+
+| Benchmark | Result | Scope / caveat |
+| --- | --- | --- |
+| FlatBuffers vs JSON, 96-point synthetic envelope | 6,968 B vs 8,263 B → **15.67% smaller**; encode 7.03 µs, decode 6.39 µs | Rust release, 5,000 iterations, synthetic payload |
+| Protocol throughput | **142,235 encodes/s**, **156,502 decodes/s** | single process, one run |
+| Bounded pipeline, 20,000 messages / 512 queue | **6,055 msg/s**, 69.46 MB/s serialized rows, 11.35 MB peak working set | in-memory only; no NATS/ClickHouse writes |
+| Bounded pipeline, 200,000 messages / 64 queue | **5,715 msg/s**, 65.56 MB/s, 2.41 GB serialized, 33.14 MB peak working set | LRU grows to 100k entries; not a hard RSS cap proof |
+| Gateway cached `/api/v1/overview` | p50 **0.907 ms**, p95 **1.382 ms**, p99 **2.226 ms**, 1,004.6 req/s | loopback, real gateway + real ClickHouse, small fixture DB, new TCP connection per request, TTL cache |
+| WebGPU globe, 100,000 synthetic primitives | **114.2 FPS** Intel gen-12lp; **157.4 FPS** NVIDIA Blackwell (RTX 5070 Laptop) | headless Edge 159, 1600×1000, 5 s measurement after 36 warmup frames; synthetic overlay, not telemetry |
+| End-to-end fixture pipeline | 7 envelopes → 8 snapshots, 72 points, 1 critical anomaly; 16/16 gateway checks; WS smoke passed | synthetic test fixtures in isolated `nexus_it`; not Cloudflare data |
+
+## Repository layout
+
+```text
+backend/                  Rust workspace: nexus-core, nexus-ingest, nexus-processor,
+                          nexus-bench, nexus-fixture; Cargo.lock
+backend/gateway/          Zig gateway (src/, build.zig, README, tools/)
+analytics-wasm/           Rust cdylib -> WASM ABI v1 + verify.mjs + pkg/
+web/                      SolidJS + Vite app, WebGPU/WGSL, DuckDB-Wasm, tests
+schemas/                  nexus_telemetry.fbs + generated/rust + generated/ts
+data/                     country_centroids.json (Natural Earth label points, 174 countries)
+scripts/                  generate-country-centroids.mjs
+ops/                      clickhouse/init.sql, nats/nats.conf, otel/collector.yaml
+benchmarks/               gateway_latency.mjs, README.md, results/2026-12-17/*.json
+docs/                     architecture.md, data-provenance.md, compatibility.md,
+                          benchmarks.md, milestones.md, screenshots/
+compose.yaml              NATS + ClickHouse (+ optional OTel collector profile)
+flake.nix                 reproducible dev shell (unevaluated here; see blockers)
+.github/workflows/ci.yml  Rust/WASM, Zig, web, schema drift jobs
+LICENSE                   Apache License 2.0
+```
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — frozen wire/API/storage contract and data-flow rules.
+- [`docs/data-provenance.md`](docs/data-provenance.md) — official feeds, normalization, semantics, provenance fields, fixture policy.
+- [`docs/compatibility.md`](docs/compatibility.md) — tested versions, platform matrix, official references.
+- [`docs/benchmarks.md`](docs/benchmarks.md) — hardware, methodology, actual results, limitations.
+- [`docs/milestones.md`](docs/milestones.md) — the ten milestones, status and evidence.
+- [`backend/gateway/README.md`](backend/gateway/README.md), [`web/README.md`](web/README.md), [`analytics-wasm/README.md`](analytics-wasm/README.md) — component guides.
+
+## Data credit and license
+
+Aggregate telemetry source: Cloudflare Radar (<https://developers.cloudflare.com/radar/>),
+subject to Cloudflare's API terms and token permissions. Country representative
+coordinates are Natural Earth 1:110m Admin 0 label points (public domain),
+generated by `scripts/generate-country-centroids.mjs`. H3 indexing via Uber H3
+(`h3o` / `h3-js`). Map geometry in the browser uses `world-atlas` / TopoJSON.
+
+Source code in this repository is licensed under the Apache License 2.0 — see
+[`LICENSE`](LICENSE).
