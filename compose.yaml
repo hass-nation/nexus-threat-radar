@@ -33,12 +33,12 @@ services:
     restart: unless-stopped
 
   clickhouse:
-    image: clickhouse/clickhouse-server:27.1
+    # Pinned to an existing official Docker Hub tag. The same image is used by
+    # the hosted CI synthetic-fixture integration job.
+    image: clickhouse/clickhouse-server:26.11.23.9
     container_name: nexus-clickhouse
     environment:
       CLICKHOUSE_DB: nexus
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports:
       - "127.0.0.1:8123:8123"
       - "127.0.0.1:9000:9000"

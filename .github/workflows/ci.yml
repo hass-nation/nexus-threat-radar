@@ -96,3 +96,109 @@ jobs:
           .flatc/flatc --ts --gen-object-api -o /tmp/nexus-regen/ts schemas/nexus_telemetry.fbs
           diff -u schemas/generated/rust/nexus_telemetry_generated.rs /tmp/nexus-regen/rust/nexus_telemetry_generated.rs
           diff -ru schemas/generated/ts/nexus /tmp/nexus-regen/ts/nexus
+
+  integration:
+    name: Synthetic fixture integration (NATS + ClickHouse + gateway)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> backend/target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Zig 0.14.1
+        run: |
+          curl -fsSL -o zig.tar.xz https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz
+          tar -xJf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+      - name: Start NATS JetStream and ClickHouse
+        run: |
+          set -euo pipefail
+          docker run -d --name nexus-nats -p 4222:4222 nats:2.15.4-alpine -js --store_dir /data/jetstream
+          docker run -d --name nexus-clickhouse -p 8123:8123 clickhouse/clickhouse-server:26.11.23.9
+          docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
+          ch_ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8123/ping >/dev/null 2>&1; then ch_ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ch_ready" != "1" ]; then
+            echo "ClickHouse did not become ready"
+            docker logs nexus-clickhouse 2>&1 | tail -n 80 || true
+            exit 1
+          fi
+          echo "ClickHouse ready: $(curl -fsS http://127.0.0.1:8123/ping)"
+          nats_ready=0
+          for i in $(seq 1 30); do
+            if timeout 1 bash -c '</dev/tcp/127.0.0.1/4222' 2>/dev/null; then nats_ready=1; break; fi
+            sleep 1
+          done
+          if [ "$nats_ready" != "1" ]; then
+            echo "NATS did not become ready"
+            docker logs nexus-nats 2>&1 | tail -n 60 || true
+            exit 1
+          fi
+          echo "NATS JetStream is listening on 4222"
+      - name: Prepare isolated nexus_it fixture schema
+        run: node scripts/prepare-fixture-db.mjs
+      - name: Build processor, fixture publisher and gateway
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p nexus-processor -p nexus-fixture
+          (cd backend/gateway && zig build -Doptimize=ReleaseSafe)
+      - name: Run labelled synthetic fixture through NATS, ClickHouse and gateway
+        run: |
+          set -euo pipefail
+          export NEXUS_NATS_URL=nats://127.0.0.1:4222
+          export NEXUS_CLICKHOUSE_URL=http://127.0.0.1:8123
+          export NEXUS_CLICKHOUSE_DATABASE=nexus_it
+          export NEXUS_GATEWAY_DATABASE=nexus_it
+          export NEXUS_GATEWAY_NATS_URL=nats://127.0.0.1:4222
+          export RUST_LOG=info
+          backend/target/release/nexus-processor > processor.log 2>&1 &
+          processor_pid=$!
+          backend/gateway/zig-out/bin/nexus-gateway > gateway.log 2>&1 &
+          gateway_pid=$!
+          cleanup() {
+            kill "$processor_pid" "$gateway_pid" 2>/dev/null || true
+            wait "$processor_pid" "$gateway_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          gateway_ready=0
+          for i in $(seq 1 30); do
+            health=$(curl -fsS http://127.0.0.1:8080/api/v1/health 2>/dev/null || true)
+            case "$health" in *'"status":"ok"'*) gateway_ready=1; break;; esac
+            sleep 1
+          done
+          if [ "$gateway_ready" != "1" ]; then
+            echo "Gateway did not become healthy"
+            exit 1
+          fi
+          backend/target/release/nexus-fixture --nats "$NEXUS_NATS_URL"
+          snapshot_count=""
+          for i in $(seq 1 40); do
+            snapshot_count=$(curl -fsS 'http://127.0.0.1:8123/?database=nexus_it' --data-binary 'SELECT count() FROM snapshots FINAL' 2>/dev/null || true)
+            if [ "$snapshot_count" = "8" ]; then break; fi
+            sleep 1
+          done
+          if [ "$snapshot_count" != "8" ]; then
+            echo "Unexpected snapshot count after fixture run: ${snapshot_count:-empty}"
+            exit 1
+          fi
+          echo "Fixtures processed: $snapshot_count snapshot rows"
+          node scripts/verify-integration.mjs
+          echo '--- WebSocket fallback and NATS bridge smoke'
+          GW_PORT=8080 NATS_PORT=4222 node backend/gateway/tools/smoke-ws.mjs
+          sleep 2
+          echo '--- Re-verify after non-NXS1 smoke frame (must not persist rows)'
+          node scripts/verify-integration.mjs
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          echo '--- processor.log'; tail -n 100 processor.log 2>/dev/null || true
+          echo '--- gateway.log'; tail -n 100 gateway.log 2>/dev/null || true
+          echo '--- NATS logs'; docker logs nexus-nats 2>&1 | tail -n 60 || true
+          echo '--- ClickHouse logs'; docker logs nexus-clickhouse 2>&1 | tail -n 80 || true
