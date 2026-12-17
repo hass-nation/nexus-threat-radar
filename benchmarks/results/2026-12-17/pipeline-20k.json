@@ -1,0 +1,21 @@
+{
+  "benchmark": "pipeline",
+  "synthetic": true,
+  "notice": "SYNTHETIC BENCHMARK PAYLOAD - NOT CLOUDFLARE RADAR TELEMETRY",
+  "methodology": "Producer builds synthetic 24-point envelopes; bounded tokio mpsc channel applies backpressure; consumer deduplicates with a bounded LRU and serializes ClickHouse snapshot + point rows in memory. No NATS publish and no ClickHouse write occurs.",
+  "messages": 20000,
+  "points_per_message": 24,
+  "channel_capacity": 512,
+  "elapsed_ms": 3302.9289999999996,
+  "messages_per_sec": 6055.2315838457325,
+  "serialized_bytes": 240580000,
+  "serialized_megabytes_per_sec": 69.46409294326813,
+  "dedupe_inserted": 20000,
+  "dedupe_evicted": 10000,
+  "peak_working_set_mb": 11.3515625,
+  "hardware": {
+    "os": "windows",
+    "arch": "x86_64",
+    "logical_cpus": 24
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "label": "webgpu_force_high_performance_gpu",
+  "timestamp_utc": "2026-12-17T14:56:05.869Z",
+  "browser": "Microsoft Edge 159.0.4402.55 headless (CDP)",
+  "os": "Windows 11 Home 10.0.26300",
+  "viewport": "1600x1000 @ DPR 1",
+  "extra_flags": [
+    "--force_high_performance_gpu"
+  ],
+  "synthetic": true,
+  "notice": "SYNTHETIC BENCHMARK — NOT TELEMETRY; procedural GPU primitives only; no Cloudflare Radar data",
+  "adapter_probe": {
+    "hasNavigatorGpu": true,
+    "adapter": {
+      "vendor": "nvidia",
+      "architecture": "blackwell",
+      "device": "",
+      "description": "",
+      "isFallbackAdapter": null
+    },
+    "error": null
+  },
+  "benchmark": {
+    "primitives": 100000,
+    "frames": 788,
+    "durationMs": 5005.900000000001,
+    "avgFps": 157.41425118360334,
+    "p95FrameMs": 6.600000000000364,
+    "maxFrameMs": 20.700000000000728,
+    "adapter": "nvidia blackwell",
+    "synthetic": true,
+    "backend": "webgpu"
+  },
+  "ui_banner": "▲SYNTHETIC BENCHMARK — NOT TELEMETRYPROCEDURAL GPU PRIMITIVES ONLY · NO CLOUDFLARE RADAR DATA · NEVER WRITTEN TO CLICKHOUSE OR NATS",
+  "ui_result_panel": "SYNTHETIC GPU BENCHMARKNOT TELEMETRYPRIMITIVES100,000AVG FPS157.4P95 FRAME6.60 msMAX FRAME20.70 msFRAMES788BACKENDWEBGPUnvidia blackwellEXIT SYNTHETIC MODE",
+  "command_palette_match": [
+    "BENCHMARKRun synthetic GPU benchmark (100,000 primitives, 5s)NOT TELEMETRY"
+  ]
+}

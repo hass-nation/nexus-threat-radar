@@ -1,0 +1,37 @@
+{
+  "label": "webgpu_default_headless_adapter",
+  "timestamp_utc": "2026-12-17T14:55:30.806Z",
+  "browser": "Microsoft Edge 159.0.4402.55 headless (CDP)",
+  "os": "Windows 11 Home 10.0.26300",
+  "viewport": "1600x1000 @ DPR 1",
+  "extra_flags": [],
+  "synthetic": true,
+  "notice": "SYNTHETIC BENCHMARK — NOT TELEMETRY; procedural GPU primitives only; no Cloudflare Radar data",
+  "adapter_probe": {
+    "hasNavigatorGpu": true,
+    "adapter": {
+      "vendor": "intel",
+      "architecture": "gen-12lp",
+      "device": "",
+      "description": "",
+      "isFallbackAdapter": null
+    },
+    "error": null
+  },
+  "benchmark": {
+    "primitives": 100000,
+    "frames": 571,
+    "durationMs": 5000.1,
+    "avgFps": 114.19771604567907,
+    "p95FrameMs": 12.600000000000364,
+    "maxFrameMs": 42.400000000001455,
+    "adapter": "intel gen-12lp",
+    "synthetic": true,
+    "backend": "webgpu"
+  },
+  "ui_banner": "▲SYNTHETIC BENCHMARK — NOT TELEMETRYPROCEDURAL GPU PRIMITIVES ONLY · NO CLOUDFLARE RADAR DATA · NEVER WRITTEN TO CLICKHOUSE OR NATS",
+  "ui_result_panel": "SYNTHETIC GPU BENCHMARKNOT TELEMETRYPRIMITIVES100,000AVG FPS114.2P95 FRAME12.60 msMAX FRAME42.40 msFRAMES571BACKENDWEBGPUintel gen-12lpEXIT SYNTHETIC MODE",
+  "command_palette_match": [
+    "BENCHMARKRun synthetic GPU benchmark (100,000 primitives, 5s)NOT TELEMETRY"
+  ]
+}

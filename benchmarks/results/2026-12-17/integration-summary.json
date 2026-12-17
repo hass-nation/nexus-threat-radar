@@ -1,0 +1,61 @@
+{
+  "label": "pipeline_integration_with_synthetic_fixtures",
+  "timestamp_utc": "2026-12-17T14:51:39Z",
+  "synthetic": true,
+  "notice": "SYNTHETIC TEST FIXTURE — NOT CLOUDFLARE RADAR TELEMETRY. These rows exercise the real processor, NATS JetStream, ClickHouse and Zig gateway in a separate nexus_it database.",
+  "environment": {
+    "os": "Windows 11 Home 10.0.26300 x86_64",
+    "clickhouse": "27.1.1.437 (WSL2 Ubuntu)",
+    "nats_server": "2.15.4 (Windows, JetStream file storage)",
+    "processor": "nexus-processor 0.1.0 release, NEXUS_CLICKHOUSE_DATABASE=nexus_it",
+    "gateway": "nexus-gateway 0.1.0 ReleaseSafe, NEXUS_GATEWAY_DATABASE=nexus_it"
+  },
+  "published_by_nexus_fixture": {
+    "envelopes": 7,
+    "kinds": ["attack_l3", "attack_l7", "bgp_updates", "geo", "flows", "outages", "bgp_events"],
+    "duplicate_republished": 1,
+    "fixture_rows_source": "synthetic_test_fixture",
+    "source_url_prefix": "fixture://synthetic/"
+  },
+  "clickhouse_nexus_it_after_run": {
+    "snapshots_total": 8,
+    "snapshots_by_kind": {"series": 3, "geo": 1, "flows": 1, "outages": 1, "bgp_events": 1, "anomalies": 1},
+    "snapshots_by_source": {"synthetic_test_fixture": 7, "nexus_processor": 1},
+    "series_points": 72,
+    "anomalies": 1,
+    "anomaly": {
+      "series_key": "attacks.layer7.requests.global",
+      "severity": "critical",
+      "modified_z": 268.45099999999996,
+      "derived_from": "injected synthetic outlier of 5000 against a 1000..1040 baseline"
+    },
+    "duplicate_persisted_extra_rows": 0,
+    "real_nexus_database_rows": {"snapshots": 0, "series_points": 0, "anomalies": 0}
+  },
+  "gateway_contract_checks": {
+    "passed": 16,
+    "failed": 0,
+    "overview_counts": {"data_state": "live", "series": 3, "geo": 5, "flows": 2, "outages": 1, "bgp_events": 1, "anomalies": 1, "provenance": 8},
+    "series_status": 200,
+    "replay_status": 200,
+    "arrow_stream": {"status": 200, "content_type": "application/vnd.apache.arrow.stream", "bytes": 2592, "first_8_bytes_hex": "ff ff ff ff 20 02 00 00"},
+    "unknown_series_key_status": 400,
+    "unknown_arrow_key_status": 400,
+    "unknown_route_status": 404,
+    "options_status": 204
+  },
+  "websocket_smoke": {
+    "handshake": "HTTP/1.1 101 Switching Protocols",
+    "accept_key_valid": true,
+    "hello": true,
+    "upstream_connected": true,
+    "binary_forwarded": true,
+    "forwarded_bytes": 30,
+    "pong": true
+  },
+  "notes": [
+    "Geo count is 5 rather than 6 because the fixture's SG row has no Natural Earth label point in data/country_centroids.json and was skipped by the same lookup production uses; no coordinates were invented.",
+    "The WebSocket smoke payload is not a valid NXS1 envelope; the processor correctly ignored and acknowledged it, and no row was written.",
+    "Live Cloudflare Radar ingestion was not exercised because CLOUDFLARE_API_TOKEN was unavailable."
+  ]
+}

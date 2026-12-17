@@ -1,0 +1,23 @@
+{
+  "label": "overview_live_clickhouse",
+  "endpoint": "http://127.0.0.1:8080/api/v1/overview",
+  "timestamp_utc": "2026-12-17T14:52:02.774Z",
+  "requests": 500,
+  "warmup": 40,
+  "concurrency": 1,
+  "methodology": "Sequential HTTP GET per request (new loopback TCP connection per request, Connection: close); latency = time from request start until response body fully received.",
+  "latency_ms": {
+    "min": 0.663,
+    "p50": 0.907,
+    "p90": 1.206,
+    "p95": 1.382,
+    "p99": 2.226,
+    "max": 3.844,
+    "mean": 0.984
+  },
+  "throughput_rps": 1004.6,
+  "wall_ms": 497.7,
+  "requests_over_100ms": 0,
+  "node_version": "v24.18.0",
+  "platform": "win32-x64"
+}

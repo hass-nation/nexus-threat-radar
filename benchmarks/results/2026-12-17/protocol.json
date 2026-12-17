@@ -1,0 +1,21 @@
+{
+  "benchmark": "protocol",
+  "synthetic": true,
+  "notice": "SYNTHETIC BENCHMARK PAYLOAD - NOT CLOUDFLARE RADAR TELEMETRY",
+  "points": 96,
+  "iterations": 5000,
+  "json_envelope_bytes": 8263,
+  "flatbuffer_bytes": 6968,
+  "flatbuffer_to_json_ratio": 0.8432772600750332,
+  "size_reduction_pct": 15.672273992496677,
+  "flatbuffer_encode_ops_per_sec": 142234.9664752184,
+  "flatbuffer_encode_us_per_op": 7.03062,
+  "flatbuffer_decode_ops_per_sec": 156501.87019734888,
+  "flatbuffer_decode_us_per_op": 6.3896999999999995,
+  "roundtrip_ok": true,
+  "hardware": {
+    "os": "windows",
+    "arch": "x86_64",
+    "logical_cpus": 24
+  }
+}
