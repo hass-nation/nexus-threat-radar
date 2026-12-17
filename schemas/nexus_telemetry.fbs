@@ -1,0 +1,44 @@
+// NEXUS binary telemetry protocol.
+// Wire format: FlatBuffers with file identifier "NXS1". schema_version is
+// carried in every envelope so readers can reject or migrate future versions.
+namespace nexus.telemetry;
+
+file_identifier "NXS1";
+
+enum TelemetryKind : ubyte {
+  AttackL3 = 0,
+  AttackL7 = 1,
+  BgpUpdates = 2,
+  Geo = 3,
+  Outages = 4,
+  BgpEvents = 5,
+  Anomalies = 6,
+  Status = 7,
+  Flows = 8
+}
+
+table TimePoint {
+  ts_ms: ulong;
+  value: double;
+}
+
+table TelemetryEnvelope {
+  schema_version: ushort = 1;
+  event_id: string;
+  kind: TelemetryKind;
+  observed_at_ms: ulong;
+  fetched_at_ms: ulong;
+  source: string;
+  source_url: string;
+  last_updated_ms: ulong;
+  confidence: ubyte;
+  series_key: string;
+  label: string;
+  unit: string;
+  /// Canonical JSON snapshot for this observation. Used for ClickHouse
+  /// snapshots and JSON API assembly; never contains individual attack claims.
+  payload_json: string;
+  points: [TimePoint];
+}
+
+root_type TelemetryEnvelope;
