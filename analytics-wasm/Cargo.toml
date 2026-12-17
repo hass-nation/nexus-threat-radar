@@ -1,0 +1,19 @@
+[package]
+name = "nexus_analytics"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "NEXUS browser-side WebAssembly analytics engine (statistics only, no I/O)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Intentionally empty: the analytics engine is dependency-free and deterministic.
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
