@@ -8,4 +8,5 @@ test {
     _ = @import("hub.zig");
     _ = @import("responses.zig");
     _ = @import("http.zig");
+    _ = @import("main.zig");
 }
