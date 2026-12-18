@@ -1066,6 +1066,7 @@ export function App() {
             benchmarkResult={benchmarkResult()}
             benchmarkError={benchmarkError()}
             gatewayError={gatewayError()}
+            selectedCountry={selectedCountry()}
             onSelectCountry={handleGlobeSelect}
             onReady={(renderer) => {
               rendererRef = renderer;

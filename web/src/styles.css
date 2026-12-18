@@ -3733,3 +3733,173 @@ kbd {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Flat world map (equirectangular Natural Earth 1:110m country polygons) */
+.world-map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 46%, rgba(8, 34, 26, 0.97) 0%, rgba(1, 6, 5, 0.99) 62%, #000 100%);
+}
+.world-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+.map-graticule {
+  fill: none;
+  stroke: rgba(92, 240, 214, 0.1);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.map-graticule.equator {
+  stroke: rgba(92, 240, 214, 0.24);
+}
+.map-country {
+  stroke: rgba(125, 255, 154, 0.34);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: stroke 120ms linear;
+}
+.map-country.has-data {
+  stroke: rgba(125, 255, 154, 0.5);
+}
+.map-country:hover {
+  stroke: var(--amber);
+  stroke-width: 1.3;
+}
+.map-country.is-selected {
+  stroke: var(--amber);
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 4px rgba(255, 184, 74, 0.55));
+}
+.map-flow {
+  fill: none;
+  stroke: rgba(255, 184, 74, 0.5);
+  stroke-width: 0.9;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.map-marker-ring {
+  fill: none;
+  stroke: rgba(255, 184, 74, 0.32);
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.map-marker-ring.active {
+  stroke: rgba(255, 59, 92, 0.45);
+}
+.map-marker {
+  fill: rgba(255, 184, 74, 0.32);
+  stroke: var(--amber);
+  stroke-width: 0.9;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+}
+.map-marker.active {
+  fill: rgba(255, 59, 92, 0.42);
+  stroke: var(--red);
+}
+.map-marker:hover {
+  stroke: var(--green-soft);
+}
+.map-tooltip {
+  position: absolute;
+  z-index: 8;
+  min-width: 120px;
+  max-width: 250px;
+  padding: 5px 8px;
+  border: 1px solid rgba(125, 255, 154, 0.5);
+  background: rgba(2, 10, 8, 0.96);
+  color: var(--text);
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  line-height: 1.55;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+  transform: translate(-50%, -115%);
+  box-shadow: 0 0 16px rgba(0, 0, 0, 0.65);
+}
+.map-tooltip-title {
+  color: var(--green);
+  font-weight: 600;
+}
+.map-tooltip-line {
+  color: var(--dim);
+}
+
+.globe-view-toggle {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: 2px;
+  pointer-events: auto;
+}
+.globe-view-toggle button {
+  padding: 2px 7px;
+  border: 1px solid rgba(125, 255, 154, 0.22);
+  background: rgba(2, 9, 7, 0.78);
+  color: var(--dim);
+  font-size: 7.5px;
+  letter-spacing: 0.14em;
+  line-height: 1.5;
+}
+.globe-view-toggle button:hover {
+  border-color: var(--line-strong);
+  color: var(--green-soft);
+}
+.globe-view-toggle button.active {
+  border-color: rgba(125, 255, 154, 0.7);
+  background: rgba(8, 35, 24, 0.92);
+  color: var(--green);
+  text-shadow: 0 0 8px rgba(125, 255, 154, 0.4);
+}
+
+/* Flat map zoom, pan and controls */
+.world-map-svg {
+  cursor: grab;
+  touch-action: none;
+}
+.world-map-svg.is-panning,
+.world-map-svg.is-panning .map-country,
+.world-map-svg.is-panning .map-marker {
+  cursor: grabbing;
+}
+.map-zoom-controls {
+  position: absolute;
+  right: 15px;
+  bottom: 44px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid rgba(125, 255, 154, 0.18);
+  background: rgba(2, 9, 7, 0.84);
+}
+.map-zoom-controls button {
+  padding: 2px 6px;
+  border: 1px solid rgba(125, 255, 154, 0.22);
+  background: rgba(2, 9, 7, 0.78);
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+}
+.map-zoom-controls button:hover {
+  border-color: var(--line-strong);
+  color: var(--green);
+}
+.map-zoom-level {
+  min-width: 34px;
+  color: var(--green-soft);
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+  text-align: center;
+}

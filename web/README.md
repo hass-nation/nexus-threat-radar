@@ -1,10 +1,10 @@
 # NEXUS web terminal
 
 SolidJS + Vite + TypeScript operations terminal for NEXUS. It renders an
-experimental black CRT interface over a custom WebGPU Earth (with a Canvas2D
-fallback) and live aggregate public threat telemetry (free feeds by default,
-optional Cloudflare Radar) delivered by the Zig gateway. It does not fabricate
-telemetry.
+experimental black CRT interface over a flat world map (Natural Earth 1:110m
+country polygons) and a custom WebGPU Earth (with a Canvas2D fallback), plus
+live aggregate public threat telemetry (free feeds by default, optional
+Cloudflare Radar) delivered by the Zig gateway. It does not fabricate telemetry.
 
 ## Run
 
@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (49 tests, 6 files)
+npm test               # Vitest unit tests (53 tests, 7 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -38,9 +38,10 @@ copies optional runtime assets into `web/public` (gitignored):
 
 - `../analytics-wasm/pkg/nexus_analytics.wasm` -> `public/wasm/nexus_analytics.wasm`
 
-(`../data/country_centroids.json` is embedded by the Rust backend, not
-the web terminal — gateway geo rows carry coordinates — so it is not
-synced into `web/public`.)
+`../data/country_centroids.json` is also synced to
+`public/data/country_centroids.json`. The flat world map uses these Natural
+Earth label points to place outage markers for countries that are not in the
+current geo rows; gateway geo rows still carry their own coordinates.
 
 Missing assets do not break the build; the UI shows the corresponding engine as
 offline.
@@ -51,8 +52,10 @@ offline.
   dependency state, stream transport, command palette, fullscreen ops mode, help.
 - **Left column**: configurable defensive alert rules (persisted to
   `localStorage`) and the temporal replay engine.
-- **Center**: WebGPU Earth / Canvas2D fallback, buffer metric strip, and three
-  dense SVG trend charts (DShield daily attack records, DShield unique sources,
+- **Center**: flat world map (default; countries shaded by live share, rings at
+  reported outage locations, hover details, click to select, wheel or button
+  zoom, drag to pan) with a MAP/GLOBE switch to the WebGPU Earth / Canvas2D
+  fallback, buffer metric strip, and three dense SVG trend charts (DShield daily attack records, DShield unique sources,
   RIPEstat BGP activity for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
   country profiles, provenance/freshness.

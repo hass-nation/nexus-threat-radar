@@ -3,9 +3,11 @@ import { createGlobeRenderer } from '../gpu';
 import type { BenchmarkResult, GlobeRenderer, GlobeStats } from '../gpu/public-types';
 import { LIVE_PUBLIC } from '../lib/api';
 import type { DataState, Overview } from '../lib/types';
+import { WorldMap } from './WorldMap';
 
 export interface GlobeViewportProps {
   overview: Overview | null;
+  selectedCountry: string | null;
   dataState: DataState | null;
   usingReplay: boolean;
   syntheticActive: boolean;
@@ -27,6 +29,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
   const [renderer, setRenderer] = createSignal<GlobeRenderer | null>(null);
   const [stats, setStats] = createSignal<GlobeStats | null>(null);
   const [gpuError, setGpuError] = createSignal<string | null>(null);
+  const [viewMode, setViewMode] = createSignal<'map' | 'globe'>('map');
+  // The synthetic benchmark draws on the WebGPU globe, so it forces the globe
+  // view; every other mode follows the MAP / GLOBE switch.
+  const activeView = () =>
+    props.syntheticActive || props.benchmarkRunning ? 'globe' : viewMode();
   let disposed = false;
 
   onMount(() => {
@@ -157,9 +164,16 @@ export function GlobeViewport(props: GlobeViewportProps) {
       class="globe-viewport"
       classList={{ 'is-synthetic': props.syntheticActive || props.benchmarkRunning, 'is-replay': props.usingReplay }}
       tabindex="0"
-      aria-label="Interactive 3D Earth with atmospheric scattering and aggregate telemetry overlays. Drag to rotate, scroll to zoom, click a country."
+      aria-label="Interactive world map and 3D Earth with aggregate telemetry overlays. Click a country on the map, or drag, zoom and click on the globe."
     >
       <canvas ref={canvas} class="globe-canvas" aria-label="WebGPU Earth renderer" />
+      <Show when={activeView() === 'map'}>
+        <WorldMap
+          overview={props.overview}
+          selectedCountry={props.selectedCountry}
+          onSelectCountry={props.onSelectCountry}
+        />
+      </Show>
       <div class="globe-scan" aria-hidden="true" />
       <div class="corner tl" aria-hidden="true" />
       <div class="corner tr" aria-hidden="true" />
@@ -175,6 +189,26 @@ export function GlobeViewport(props: GlobeViewportProps) {
       </div>
 
       <div class="globe-hud hud-top-right">
+        <Show when={!props.syntheticActive && !props.benchmarkRunning}>
+          <div class="globe-view-toggle" role="group" aria-label="Map view">
+            <button
+              type="button"
+              classList={{ active: activeView() === 'map' }}
+              aria-pressed={activeView() === 'map'}
+              onClick={() => setViewMode('map')}
+            >
+              MAP
+            </button>
+            <button
+              type="button"
+              classList={{ active: activeView() === 'globe' }}
+              aria-pressed={activeView() === 'globe'}
+              onClick={() => setViewMode('globe')}
+            >
+              GLOBE
+            </button>
+          </div>
+        </Show>
         <div class="gpu-line">
           <span class="gpu-key">GPU</span>
           <span class={`gpu-backend backend-${(stats()?.backend ?? 'none').replace(/[^a-z0-9]/g, '')}`}>{gpuLabel()}</span>
@@ -186,9 +220,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
         <div class="gpu-adapter" title={stats()?.adapter ?? 'Renderer adapter pending'}>
           {stats()?.adapter || 'ADAPTER PENDING'}
         </div>
-        <button type="button" class="globe-mini-button" onClick={() => renderer()?.resetView()} title="Reset globe camera">
-          ⟲ RESET VIEW
-        </button>
+        <Show when={activeView() === 'globe'}>
+          <button type="button" class="globe-mini-button" onClick={() => renderer()?.resetView()} title="Reset globe camera">
+            ⟲ RESET VIEW
+          </button>
+        </Show>
       </div>
 
       <div class="globe-hud hud-bottom-left">
@@ -197,7 +233,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
           <span class="legend-grad" aria-hidden="true" />
           <span class="legend-range">LOW → HIGH</span>
         </div>
-        <div class="globe-legend-note">H3 RES 3 HEX OVERLAY · NATURAL EARTH LABEL POINTS</div>
+        <div class="globe-legend-note">
+          {activeView() === 'map'
+            ? 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE'
+            : 'H3 RES 3 HEX OVERLAY · NATURAL EARTH LABEL POINTS'}
+        </div>
         <div class="globe-legend-row secondary">
           <span class="legend-line flow" aria-hidden="true" />
           <span class="legend-label">AGGREGATE FLOWS</span>
@@ -207,11 +247,26 @@ export function GlobeViewport(props: GlobeViewportProps) {
       </div>
 
       <div class="globe-hud hud-bottom-right">
-        <span>DRAG ORBIT</span>
-        <span class="hud-sep">·</span>
-        <span>WHEEL ZOOM</span>
-        <span class="hud-sep">·</span>
-        <span>CLICK COUNTRY</span>
+        <Show
+          when={activeView() === 'map'}
+          fallback={
+            <>
+              <span>DRAG ORBIT</span>
+              <span class="hud-sep">·</span>
+              <span>WHEEL ZOOM</span>
+              <span class="hud-sep">·</span>
+              <span>CLICK COUNTRY</span>
+            </>
+          }
+        >
+          <span>DRAG PAN</span>
+          <span class="hud-sep">·</span>
+          <span>WHEEL ZOOM</span>
+          <span class="hud-sep">·</span>
+          <span>CLICK COUNTRY</span>
+          <span class="hud-sep">·</span>
+          <span>RINGS = REPORTED OUTAGES</span>
+        </Show>
       </div>
 
       <Show when={props.syntheticActive || props.benchmarkRunning}>
@@ -323,7 +378,8 @@ export function GlobeViewport(props: GlobeViewportProps) {
       </Show>
 
       <div class="globe-frame-label" aria-hidden="true">
-        EARTH // ORBITAL VIEW <span>NXS-GEO-01</span>
+        {activeView() === 'map' ? 'ATLAS // EQUIRECTANGULAR MAP' : 'EARTH // ORBITAL VIEW'}{' '}
+        <span>{activeView() === 'map' ? 'NXS-MAP-01' : 'NXS-GEO-01'}</span>
       </div>
     </div>
   );
