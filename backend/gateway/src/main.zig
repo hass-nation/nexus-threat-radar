@@ -5,6 +5,7 @@
 //! NATS-to-WebSocket hub. Every response carries CORS, nosniff and W3C trace
 //! headers, and every routed request emits one structured JSON log line.
 const std = @import("std");
+const builtin = @import("builtin");
 const http = @import("http.zig");
 const config_mod = @import("config.zig");
 const cache_mod = @import("cache.zig");
@@ -22,6 +23,13 @@ const ARROW_CT = "application/vnd.apache.arrow.stream";
 const PROBE_TTL_MS: i64 = 2_000;
 const DAY_MS: i64 = 86_400_000;
 const THREAD_STACK_BYTES: usize = 1024 * 1024;
+/// Per-socket receive/send timeout. Bounds how long a slow or idle client can
+/// hold a connection thread while sending headers or a WebSocket frame, or
+/// while refusing to read what the gateway sends it.
+const SOCKET_TIMEOUT_MS: u32 = 10_000;
+/// Upper bound on concurrent connection threads (HTTP requests plus
+/// WebSocket sessions). Connections beyond it get an immediate 503.
+const MAX_CONNECTIONS: u32 = 512;
 
 const BODY_BAD_REQUEST = "{\"error\":\"bad_request\"}";
 const BODY_BAD_WS = "{\"error\":\"bad_websocket_upgrade\"}";
@@ -32,6 +40,10 @@ const BODY_CH_UNAVAILABLE = "{\"error\":\"clickhouse_unavailable\"}";
 const BODY_BAD_UPSTREAM = "{\"error\":\"invalid_upstream_payload\"}";
 const BODY_INTERNAL = "{\"error\":\"internal_error\"}";
 const BODY_HEADERS_TOO_LARGE = "{\"error\":\"headers_too_large\"}";
+const OVERLOADED_RESPONSE = "HTTP/1.1 503 Service Unavailable\r\n" ++
+    "Content-Type: application/json; charset=utf-8\r\n" ++
+    "Content-Length: 20\r\nConnection: close\r\nRetry-After: 1\r\n\r\n" ++
+    "{\"error\":\"overload\"}";
 const WS_HELLO = "{\"type\":\"hello\",\"schema_version\":1}";
 
 const Response = struct {
@@ -52,6 +64,7 @@ const AppState = struct {
     probe_at_ms: i64,
     probe_up: bool,
     log_mutex: std.Thread.Mutex,
+    active_connections: std.atomic.Value(u32),
 
     fn logLine(self: *AppState, comptime fmt: []const u8, args: anytype) void {
         self.log_mutex.lock();
@@ -556,7 +569,37 @@ fn handleConnection(state: *AppState, stream: std.net.Stream) !bool {
     return false;
 }
 
+/// Apply SO_RCVTIMEO and SO_SNDTIMEO so blocking reads and writes on this
+/// connection fail after `timeout_ms` instead of waiting forever.
+fn setSocketTimeouts(stream: std.net.Stream, timeout_ms: u32) void {
+    if (builtin.os.tag == .windows) {
+        const ws2 = std.os.windows.ws2_32;
+        const opt = std.mem.toBytes(@as(u32, timeout_ms));
+        std.posix.setsockopt(stream.handle, ws2.SOL.SOCKET, ws2.SO.RCVTIMEO, &opt) catch {};
+        std.posix.setsockopt(stream.handle, ws2.SOL.SOCKET, ws2.SO.SNDTIMEO, &opt) catch {};
+        return;
+    }
+    const tv = std.posix.timeval{
+        .sec = @intCast(timeout_ms / 1000),
+        .usec = @intCast((timeout_ms % 1000) * 1000),
+    };
+    const opt = std.mem.toBytes(tv);
+    std.posix.setsockopt(stream.handle, std.posix.SOL.SOCKET, std.posix.SO.RCVTIMEO, &opt) catch {};
+    std.posix.setsockopt(stream.handle, std.posix.SOL.SOCKET, std.posix.SO.SNDTIMEO, &opt) catch {};
+}
+
+/// Reserve a connection slot; false when `MAX_CONNECTIONS` are already active.
+fn tryAcquireConnection(counter: *std.atomic.Value(u32), max: u32) bool {
+    const previous = counter.fetchAdd(1, .acq_rel);
+    if (previous >= max) {
+        _ = counter.fetchSub(1, .acq_rel);
+        return false;
+    }
+    return true;
+}
+
 fn connectionThread(state: *AppState, stream: std.net.Stream) void {
+    defer _ = state.active_connections.fetchSub(1, .acq_rel);
     const closed_by_handler = handleConnection(state, stream) catch |err| blk: {
         state.logLine(
             "{{\"ts\":{d},\"level\":\"error\",\"msg\":\"connection_failed\",\"error\":\"{s}\"}}",
@@ -590,6 +633,7 @@ pub fn main() !void {
     state.probe_at_ms = 0;
     state.probe_up = false;
     state.log_mutex = .{};
+    state.active_connections = std.atomic.Value(u32).init(0);
 
     state.logLine(
         "[gateway] nexus-gateway {s} starting (schema={d}, clickhouse={s}, nats={s}, cache_ttl_ms={d}, stale_after_ms={d}, otlp={s})",
@@ -629,11 +673,33 @@ pub fn main() !void {
             std.Thread.sleep(2 * std.time.ns_per_ms);
             continue;
         };
+        setSocketTimeouts(conn.stream, SOCKET_TIMEOUT_MS);
+        if (!tryAcquireConnection(&state.active_connections, MAX_CONNECTIONS)) {
+            conn.stream.writeAll(OVERLOADED_RESPONSE) catch {};
+            conn.stream.close();
+            continue;
+        }
         const thread = std.Thread.spawn(.{ .stack_size = THREAD_STACK_BYTES }, connectionThread, .{ state, conn.stream }) catch |err| {
             state.logLine("[gateway] thread spawn failed: {s}", .{@errorName(err)});
+            _ = state.active_connections.fetchSub(1, .acq_rel);
             conn.stream.close();
             continue;
         };
         thread.detach();
     }
+}
+
+test "connection limiter refuses beyond max and frees slots" {
+    var counter = std.atomic.Value(u32).init(0);
+    try std.testing.expect(tryAcquireConnection(&counter, 2));
+    try std.testing.expect(tryAcquireConnection(&counter, 2));
+    try std.testing.expect(!tryAcquireConnection(&counter, 2));
+    try std.testing.expectEqual(@as(u32, 2), counter.load(.acquire));
+    _ = counter.fetchSub(1, .acq_rel);
+    try std.testing.expect(tryAcquireConnection(&counter, 2));
+}
+
+test "overload response declares its exact body length" {
+    const sep = std.mem.indexOf(u8, OVERLOADED_RESPONSE, "\r\n\r\n").?;
+    try std.testing.expectEqual(@as(usize, 20), OVERLOADED_RESPONSE.len - sep - 4);
 }
