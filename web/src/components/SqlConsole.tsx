@@ -8,6 +8,7 @@ import {
   type SqlQueryResult,
   type SqlTableLoad,
 } from '../lib/duckdb';
+import { animateOverlayPanel } from '../lib/motion';
 import { readOnlySqlError } from '../lib/sqlGuard';
 import type { DuckDbStatus, Overview } from '../lib/types';
 
@@ -140,6 +141,9 @@ export function SqlConsole(props: SqlConsoleProps) {
     <Show when={props.open}>
       <div class="modal-backdrop sql-backdrop" onClick={() => props.onClose()}>
         <section
+          ref={(el) => {
+            queueMicrotask(() => animateOverlayPanel(el));
+          }}
           class="sql-panel"
           role="dialog"
           aria-modal="true"

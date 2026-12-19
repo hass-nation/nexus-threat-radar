@@ -25,6 +25,7 @@ import {
 } from './lib/alerts';
 import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact } from './lib/format';
+import { animateBoot } from './lib/motion';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
 import { modifiedZScore } from './lib/stats';
@@ -48,6 +49,8 @@ import {
   type WasmState,
 } from './lib/types';
 import { loadAnalyticsWasm, type WasmAnalytics } from './lib/wasm';
+import { setupSmoothScroll } from './lib/smoothScroll';
+import { startVantaBackground } from './lib/vantaBackground';
 
 declare global {
   interface Window {
@@ -149,6 +152,10 @@ export function App() {
   const [toast, setToast] = createSignal<string | null>(null);
 
   /* Non-reactive handles */
+  let vantaHost!: HTMLDivElement;
+  let stopBoot: (() => void) | undefined;
+  let stopSmoothScroll: (() => void) | undefined;
+  let stopVanta: (() => void) | undefined;
   let rendererRef: GlobeRenderer | null = null;
   let wasmEngine: WasmAnalytics | null = null;
   let streamClient: StreamClient | null = null;
@@ -889,6 +896,10 @@ export function App() {
   /* Lifecycle                                                         */
   /* ---------------------------------------------------------------- */
   onMount(() => {
+    stopSmoothScroll = setupSmoothScroll();
+    stopVanta = startVantaBackground(vantaHost);
+    stopBoot = animateBoot(document.querySelector('.app') ?? document.body);
+
     void refreshAll();
     void initWasm();
 
@@ -953,6 +964,12 @@ export function App() {
   });
 
   onCleanup(() => {
+    stopBoot?.();
+    stopBoot = undefined;
+    stopSmoothScroll?.();
+    stopSmoothScroll = undefined;
+    stopVanta?.();
+    stopVanta = undefined;
     if (liveRefreshTimer !== undefined) window.clearInterval(liveRefreshTimer);
     if (pollTimer !== undefined) window.clearInterval(pollTimer);
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
@@ -979,6 +996,8 @@ export function App() {
         'is-synthetic': syntheticActive() || benchmarkRunning(),
       }}
     >
+      <div class="vanta-bg" ref={vantaHost} aria-hidden="true" />
+
       <div class="crt-overlay" aria-hidden="true" />
 
       <TopBar

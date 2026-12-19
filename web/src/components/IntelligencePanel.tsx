@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from 'solid-js';
+import { createEffect, createMemo, For, Show } from 'solid-js';
 import {
   fmtAge,
   fmtDurationSeconds,
@@ -12,6 +12,7 @@ import {
   summarizeBgpEvent,
 } from '../lib/format';
 import { LIVE_PUBLIC } from '../lib/api';
+import { animateTabPane } from '../lib/motion';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
 
 export type RightTab = 'ddos' | 'outages' | 'bgp' | 'country' | 'provenance';
@@ -108,6 +109,17 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
 
   const select = (cc: string | null) => props.onSelectCountry(cc);
 
+  let paneHost: HTMLDivElement | undefined;
+  let firstPane = true;
+  createEffect(() => {
+    props.tab;
+    if (firstPane) {
+      firstPane = false;
+      return;
+    }
+    queueMicrotask(() => animateTabPane(paneHost?.querySelector('.tab-pane')));
+  });
+
   return (
     <section class="intel-panel" aria-label="Intelligence feeds">
       <header class="intel-head">
@@ -179,7 +191,13 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
         </button>
       </nav>
 
-      <div class="tab-content" role="tabpanel">
+      <div
+        class="tab-content"
+        role="tabpanel"
+        ref={(el) => {
+          paneHost = el;
+        }}
+      >
         <Show when={props.tab === 'ddos'}>
           <div class="tab-pane">
             <div class="pane-label-row">

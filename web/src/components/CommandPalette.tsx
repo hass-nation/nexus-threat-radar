@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { animateOverlayPanel } from '../lib/motion';
 import { filterActions, type PaletteAction } from '../lib/palette';
 
 export interface CommandPaletteProps {
@@ -70,6 +71,9 @@ export function CommandPalette(props: CommandPaletteProps) {
     <Show when={props.open}>
       <div class="modal-backdrop palette-backdrop" onClick={() => props.onClose()}>
         <div
+          ref={(el) => {
+            queueMicrotask(() => animateOverlayPanel(el));
+          }}
           class="palette-panel"
           role="dialog"
           aria-modal="true"

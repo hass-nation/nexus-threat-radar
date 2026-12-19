@@ -216,7 +216,7 @@ kbd {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 1;
   pointer-events: none;
   background-image:
     linear-gradient(rgba(125, 255, 154, 0.034) 1px, transparent 1px),
@@ -3902,4 +3902,25 @@ kbd {
   font-size: 7.5px;
   letter-spacing: 0.08em;
   text-align: center;
+}
+
+/* Ambient network background (Vanta.js) and smooth scrolling (Lenis) */
+.vanta-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.42;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85), transparent 88%);
+  mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85), transparent 88%);
+}
+.vanta-bg canvas {
+  display: block;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
 }

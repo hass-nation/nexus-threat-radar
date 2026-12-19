@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (53 tests, 7 files)
+npm test               # Vitest unit tests (54 tests, 7 files)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -63,6 +63,10 @@ offline.
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
   console, toast notifications.
+- **Motion & background**: GSAP staggers the frame into view on load and
+  animates overlays and tab panes; Lenis smooths wheel scrolling in the
+  dashboard columns and on the responsive page; Vanta.js draws a subtle NET
+  layer behind the terminal. All three are skipped for reduced-motion users.
 
 Keyboard shortcuts are ignored while typing in inputs, textareas, selects or
 contenteditable fields:
@@ -145,7 +149,7 @@ benchmark harness.
   owns its DuckDB-Wasm session and reports status to the shell.
 - `src/lib/*` contains pure logic (formatting, normalization, stats, alerts,
   replay, palette matching, SQL guard) and thin browser adapters (api, stream,
-  wasm, duckdb).
+  wasm, duckdb, motion, smoothScroll, vantaBackground).
 - CSS is one hand-written stylesheet (`src/styles.css`), no Tailwind or UI kit,
   no remote fonts or assets. Palette: phosphor green `#7dff9a`, amber `#ffb84a`,
   crimson `#ff3b5c` on near-black `#020504`.
@@ -159,13 +163,16 @@ benchmark harness.
 DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 ~36–41 MB WASM each) plus workers; these are lazy-fetched only when the SQL
 console is first opened, so the initial terminal loads without them. The main
-application bundle is ~668 kB (~200 kB gzip) and the stylesheet ~53 kB
-(~11 kB gzip). Vite reports a chunk-size warning only for the DuckDB assets.
+application bundle is ~889 kB (~283 kB gzip), including GSAP and Lenis. Vanta.js
+(~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with dynamic imports in
+separate chunks after first paint, so they do not block the initial load. The
+stylesheet is ~57 kB (~12 kB gzip). Vite reports a chunk-size warning for the
+main bundle, the three.js chunk and the DuckDB assets.
 
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 6 files, 49 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 7 files, 54 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in

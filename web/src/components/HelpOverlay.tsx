@@ -1,4 +1,5 @@
 import { Show } from 'solid-js';
+import { animateOverlayPanel } from '../lib/motion';
 
 export interface HelpOverlayProps {
   open: boolean;
@@ -25,7 +26,16 @@ export function HelpOverlay(props: HelpOverlayProps) {
   return (
     <Show when={props.open}>
       <div class="modal-backdrop" onClick={() => props.onClose()}>
-        <div class="help-panel" role="dialog" aria-modal="true" aria-label="Help and data notes" onClick={(event) => event.stopPropagation()}>
+        <div
+          ref={(el) => {
+            queueMicrotask(() => animateOverlayPanel(el));
+          }}
+          class="help-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Help and data notes"
+          onClick={(event) => event.stopPropagation()}
+        >
           <header class="help-head">
             <div>
               <div class="panel-kicker">OPERATOR MANUAL // REV 0.1</div>
