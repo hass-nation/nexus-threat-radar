@@ -1,0 +1,785 @@
+// Backend-free market and maritime data for the static site.
+//
+// Sources verified to allow direct browser fetches (CORS) are requested
+// directly: IMF PortWatch chokepoint transits, Frankfurter (ECB) FX rates,
+// CoinGecko crypto quotes and USGS earthquakes. Sources that block browsers
+// (news, oil, macro) are served from a static JSON snapshot refreshed by the
+// scheduled GitHub Actions workflow `.github/workflows/market-snapshot.yml`.
+// Every result carries its real source and a freshness label; failures stay
+// visible and no missing value is filled in.
+
+import { fmtAge } from './format';
+import type { DataState } from './types';
+
+export const MARKET_NOTICE =
+  'Live public maritime and market data (IMF PortWatch, Frankfurter/ECB, CoinGecko, USGS) plus a scheduled static snapshot for news, oil and macro. Informational only — not investment advice.';
+
+const MARKET_SNAPSHOT_NOTICE =
+  'Scheduled static snapshot refreshed by GitHub Actions from public sources. Informational only — not investment advice.';
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** Age limit before a source is labelled STALE instead of LIVE. */
+export const MARKET_STALE_AFTER_MS = {
+  /** Daily AIS transits; PortWatch publishes weekly (Tuesdays) so allow a full cycle. */
+  portwatch: 14 * DAY_MS,
+  /** Daily ECB reference rates; allow holiday weekends. */
+  frankfurter: 5 * DAY_MS,
+  /** Spot crypto quotes; refresh every minute. */
+  coingecko: 5 * MINUTE_MS,
+  /** USGS all-day feed updates every minute. */
+  usgs: 30 * MINUTE_MS,
+  /** 30-minute snapshot job; allow delays and a failed run. */
+  snapshot: 2 * HOUR_MS,
+} as const;
+
+export const MARKET_SNAPSHOT_URL = `${import.meta.env.BASE_URL}data/market-snapshot.json`;
+
+export const PORTWATCH_SOURCE_URL =
+  'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query';
+export const PORTWATCH_DOCS_URL = 'https://portwatch.imf.org/';
+export const PORTWATCH_QUERY_URL =
+  `${PORTWATCH_SOURCE_URL}?where=1%3D1&outFields=date,portid,portname,n_tanker,n_cargo,n_total,capacity_tanker&orderByFields=date%20DESC&resultRecordCount=120&returnGeometry=false&f=json`;
+
+export const FRANKFURTER_SOURCE_URL = 'https://api.frankfurter.dev/v1/latest';
+export const FRANKFURTER_DOCS_URL = 'https://frankfurter.dev/';
+export const FX_BASE = 'USD';
+export const FX_QUOTE_CODES = [
+  'EUR',
+  'GBP',
+  'JPY',
+  'CNY',
+  'CHF',
+  'CAD',
+  'AUD',
+  'INR',
+  'KRW',
+  'BRL',
+  'MXN',
+  'ZAR',
+] as const;
+export const FRANKFURTER_URL = `${FRANKFURTER_SOURCE_URL}?base=${FX_BASE}&symbols=${FX_QUOTE_CODES.join(',')}`;
+
+export const COINGECKO_DOCS_URL = 'https://www.coingecko.com/en/api';
+export const CRYPTO_IDS = ['bitcoin', 'ethereum'] as const;
+const CRYPTO_META: Record<string, { symbol: string; name: string }> = {
+  bitcoin: { symbol: 'BTC', name: 'Bitcoin' },
+  ethereum: { symbol: 'ETH', name: 'Ethereum' },
+};
+export const COINGECKO_URL = `https://api.coingecko.com/api/v3/simple/price?ids=${CRYPTO_IDS.join(',')}&vs_currencies=usd&include_24hr_change=true`;
+
+export const USGS_URL =
+  'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson';
+export const USGS_DOCS_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php';
+export const USGS_MIN_MAGNITUDE = 4.5;
+
+/* ------------------------------------------------------------------------ */
+/* Freshness                                                                 */
+/* ------------------------------------------------------------------------ */
+
+export interface Freshness {
+  state: DataState;
+  age_ms: number | null;
+  stale_after_ms: number;
+  observed_at: number | null;
+  /** Short terminal label, e.g. `LIVE · T-42s`, `STALE · T-3h 00m`, `UNAVAILABLE`. */
+  label: string;
+}
+
+/**
+ * Classify one observation time against the source's staleness limit.
+ * A missing/invalid time is always UNAVAILABLE (never shown as live).
+ */
+export function assessFreshness(
+  observedAt: number | null | undefined,
+  nowMs: number,
+  staleAfterMs: number,
+): Freshness {
+  if (typeof observedAt !== 'number' || !Number.isFinite(observedAt) || observedAt <= 0) {
+    return {
+      state: 'unavailable',
+      age_ms: null,
+      stale_after_ms: staleAfterMs,
+      observed_at: null,
+      label: 'UNAVAILABLE',
+    };
+  }
+  const ageMs = Math.max(0, Math.trunc(nowMs - observedAt));
+  const state: DataState = ageMs <= staleAfterMs ? 'live' : 'stale';
+  return {
+    state,
+    age_ms: ageMs,
+    stale_after_ms: staleAfterMs,
+    observed_at: observedAt,
+    label: `${state.toUpperCase()} · ${fmtAge(observedAt, nowMs)}`,
+  };
+}
+
+function emptyFreshness(staleAfterMs: number): Freshness {
+  return {
+    state: 'empty',
+    age_ms: null,
+    stale_after_ms: staleAfterMs,
+    observed_at: null,
+    label: 'EMPTY',
+  };
+}
+
+function arrayFreshness(
+  observedAt: number | null,
+  nowMs: number,
+  staleAfterMs: number,
+  count: number,
+): Freshness {
+  if (count === 0) return emptyFreshness(staleAfterMs);
+  return assessFreshness(observedAt, nowMs, staleAfterMs);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Result envelope and fetch plumbing                                        */
+/* ------------------------------------------------------------------------ */
+
+export interface MarketSourceResult<T> {
+  status: 'ok' | 'error' | 'missing';
+  data: T | null;
+  error: string | null;
+  source: string;
+  source_name: string;
+  source_url: string;
+  /** Time this browser request succeeded (null on failure). */
+  fetched_at: number | null;
+  /** Time of the newest observation in the payload (null when unknown). */
+  observed_at: number | null;
+  freshness: Freshness;
+}
+
+export class MarketDataError extends Error {
+  status: number;
+  constructor(message: string, status = 0) {
+    super(message);
+    this.name = 'MarketDataError';
+    this.status = status;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function httpUrl(value: string): string | null {
+  return /^https?:\/\//i.test(value) ? value : null;
+}
+
+/** Parse a `YYYY-MM-DD` date as UTC midnight (NaN-free null when invalid). */
+function dateToUtcMs(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const ms = Date.parse(`${trimmed}T00:00:00Z`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof DOMException && error.name === 'AbortError') return 'request timed out';
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+async function requestJson(url: string, timeoutMs = 12_000): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+    } catch (error) {
+      throw new MarketDataError(`fetch failed: ${describeError(error)} (${url})`, 0);
+    }
+    if (!response.ok) {
+      throw new MarketDataError(`HTTP ${response.status} (${url})`, response.status);
+    }
+    try {
+      return (await response.json()) as unknown;
+    } catch {
+      throw new MarketDataError(`invalid JSON response (${url})`, response.status);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function errorResult<T>(
+  source: string,
+  sourceName: string,
+  sourceUrl: string,
+  staleAfterMs: number,
+  error: unknown,
+): MarketSourceResult<T> {
+  return {
+    status: 'error',
+    data: null,
+    error: describeError(error),
+    source,
+    source_name: sourceName,
+    source_url: sourceUrl,
+    fetched_at: null,
+    observed_at: null,
+    freshness: assessFreshness(null, 0, staleAfterMs),
+  };
+}
+
+/* ------------------------------------------------------------------------ */
+/* IMF PortWatch chokepoint transits                                         */
+/* ------------------------------------------------------------------------ */
+
+export interface ChokepointTransit {
+  portid: string;
+  portname: string;
+  date: string;
+  observed_at: number;
+  tanker_transits: number;
+  cargo_transits: number | null;
+  total_transits: number;
+  tanker_capacity: number | null;
+}
+
+/**
+ * Map an ArcGIS Daily_Chokepoints_Data response to one row per chokepoint,
+ * keeping the newest date per portid. Rows without id, name, valid date or
+ * tanker/total counts are dropped; zero counts are real values and are kept.
+ */
+export function mapPortWatchChokepoints(raw: unknown): ChokepointTransit[] {
+  const features = asRecord(raw).features;
+  if (!Array.isArray(features)) return [];
+  const byPort = new Map<string, ChokepointTransit>();
+  for (const feature of features) {
+    const attrs = asRecord(asRecord(feature).attributes);
+    const portid = text(attrs.portid);
+    const portname = text(attrs.portname);
+    const date = text(attrs.date);
+    const observedAt = dateToUtcMs(date);
+    const tanker = finiteNumber(attrs.n_tanker);
+    const total = finiteNumber(attrs.n_total);
+    if (!portid || !portname || observedAt === null || tanker === null || total === null) continue;
+    const row: ChokepointTransit = {
+      portid,
+      portname,
+      date,
+      observed_at: observedAt,
+      tanker_transits: tanker,
+      cargo_transits: finiteNumber(attrs.n_cargo),
+      total_transits: total,
+      tanker_capacity: finiteNumber(attrs.capacity_tanker),
+    };
+    const existing = byPort.get(portid);
+    if (!existing || row.observed_at > existing.observed_at) byPort.set(portid, row);
+  }
+  return [...byPort.values()].sort(
+    (a, b) => b.tanker_transits - a.tanker_transits || a.portname.localeCompare(b.portname),
+  );
+}
+
+export async function fetchPortWatchChokepoints(
+  nowMs = Date.now(),
+): Promise<MarketSourceResult<ChokepointTransit[]>> {
+  try {
+    const raw = await requestJson(PORTWATCH_QUERY_URL, 15_000);
+    const apiError = asRecord(asRecord(raw).error);
+    if (Object.keys(apiError).length > 0) {
+      throw new MarketDataError(
+        `PortWatch error: ${text(apiError.message) || 'unknown response'}`,
+        0,
+      );
+    }
+    const data = mapPortWatchChokepoints(raw);
+    const observedAt = data.reduce<number | null>(
+      (max, row) => (max === null || row.observed_at > max ? row.observed_at : max),
+      null,
+    );
+    return {
+      status: 'ok',
+      data,
+      error: null,
+      source: 'portwatch',
+      source_name: 'IMF PortWatch',
+      source_url: PORTWATCH_DOCS_URL,
+      fetched_at: nowMs,
+      observed_at: observedAt,
+      freshness: arrayFreshness(
+        observedAt,
+        nowMs,
+        MARKET_STALE_AFTER_MS.portwatch,
+        data.length,
+      ),
+    };
+  } catch (error) {
+    return errorResult(
+      'portwatch',
+      'IMF PortWatch',
+      PORTWATCH_DOCS_URL,
+      MARKET_STALE_AFTER_MS.portwatch,
+      error,
+    );
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Frankfurter FX rates                                                      */
+/* ------------------------------------------------------------------------ */
+
+export interface FxRate {
+  base: string;
+  code: string;
+  rate: number;
+  date: string;
+  observed_at: number | null;
+}
+
+/** Map a Frankfurter `/v1/latest` response; non-positive or non-numeric rates are dropped. */
+export function mapFrankfurterRates(raw: unknown): FxRate[] {
+  const rec = asRecord(raw);
+  const base = text(rec.base).toUpperCase();
+  const date = text(rec.date);
+  const observedAt = dateToUtcMs(date);
+  const rates = asRecord(rec.rates);
+  const rows: FxRate[] = [];
+  if (!/^[A-Z]{3}$/.test(base)) return rows;
+  for (const [code, value] of Object.entries(rates)) {
+    const upper = code.trim().toUpperCase();
+    const rate = finiteNumber(value);
+    if (!/^[A-Z]{3}$/.test(upper) || rate === null || rate <= 0) continue;
+    rows.push({ base, code: upper, rate, date, observed_at: observedAt });
+  }
+  return rows.sort((a, b) => a.code.localeCompare(b.code));
+}
+
+export async function fetchFrankfurterRates(
+  nowMs = Date.now(),
+): Promise<MarketSourceResult<FxRate[]>> {
+  try {
+    const raw = await requestJson(FRANKFURTER_URL, 12_000);
+    const data = mapFrankfurterRates(raw);
+    const observedAt = data.reduce<number | null>(
+      (max, row) =>
+        row.observed_at !== null && (max === null || row.observed_at > max)
+          ? row.observed_at
+          : max,
+      null,
+    );
+    return {
+      status: 'ok',
+      data,
+      error: null,
+      source: 'frankfurter',
+      source_name: 'Frankfurter (ECB reference rates)',
+      source_url: FRANKFURTER_DOCS_URL,
+      fetched_at: nowMs,
+      observed_at: observedAt,
+      freshness: arrayFreshness(
+        observedAt,
+        nowMs,
+        MARKET_STALE_AFTER_MS.frankfurter,
+        data.length,
+      ),
+    };
+  } catch (error) {
+    return errorResult(
+      'frankfurter',
+      'Frankfurter (ECB reference rates)',
+      FRANKFURTER_DOCS_URL,
+      MARKET_STALE_AFTER_MS.frankfurter,
+      error,
+    );
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* CoinGecko crypto quotes                                                   */
+/* ------------------------------------------------------------------------ */
+
+export interface CryptoQuote {
+  id: string;
+  symbol: string;
+  name: string;
+  usd: number;
+  change_24h_pct: number | null;
+  observed_at: number;
+}
+
+export function mapCoinGeckoQuotes(raw: unknown, fetchedAt: number): CryptoQuote[] {
+  const rec = asRecord(raw);
+  const rows: CryptoQuote[] = [];
+  for (const id of CRYPTO_IDS) {
+    const entry = asRecord(rec[id]);
+    const usd = finiteNumber(entry.usd);
+    if (usd === null || usd <= 0) continue;
+    const meta = CRYPTO_META[id];
+    rows.push({
+      id,
+      symbol: meta.symbol,
+      name: meta.name,
+      usd,
+      change_24h_pct: finiteNumber(entry.usd_24h_change),
+      observed_at: fetchedAt,
+    });
+  }
+  return rows;
+}
+
+export async function fetchCoinGeckoQuotes(
+  nowMs = Date.now(),
+): Promise<MarketSourceResult<CryptoQuote[]>> {
+  try {
+    const raw = await requestJson(COINGECKO_URL, 12_000);
+    const data = mapCoinGeckoQuotes(raw, nowMs);
+    return {
+      status: 'ok',
+      data,
+      error: null,
+      source: 'coingecko',
+      source_name: 'CoinGecko',
+      source_url: COINGECKO_DOCS_URL,
+      fetched_at: nowMs,
+      observed_at: data.length > 0 ? nowMs : null,
+      freshness: arrayFreshness(
+        data.length > 0 ? nowMs : null,
+        nowMs,
+        MARKET_STALE_AFTER_MS.coingecko,
+        data.length,
+      ),
+    };
+  } catch (error) {
+    return errorResult(
+      'coingecko',
+      'CoinGecko',
+      COINGECKO_DOCS_URL,
+      MARKET_STALE_AFTER_MS.coingecko,
+      error,
+    );
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* USGS earthquakes                                                          */
+/* ------------------------------------------------------------------------ */
+
+export interface EarthquakeEvent {
+  id: string;
+  magnitude: number;
+  place: string;
+  time: number;
+  lat: number;
+  lon: number;
+  depth_km: number | null;
+  tsunami: boolean;
+  url: string | null;
+}
+
+/** Map the USGS GeoJSON feed, keeping quakes at or above `minMagnitude`. */
+export function mapUsgsEarthquakes(
+  raw: unknown,
+  minMagnitude = USGS_MIN_MAGNITUDE,
+): EarthquakeEvent[] {
+  const features = asRecord(raw).features;
+  if (!Array.isArray(features)) return [];
+  const rows: EarthquakeEvent[] = [];
+  for (const feature of features) {
+    const f = asRecord(feature);
+    const props = asRecord(f.properties);
+    const geometry = asRecord(f.geometry);
+    const coords = Array.isArray(geometry.coordinates) ? geometry.coordinates : [];
+    const mag = finiteNumber(props.mag);
+    const time = finiteNumber(props.time);
+    const lon = finiteNumber(coords[0]);
+    const lat = finiteNumber(coords[1]);
+    if (mag === null || time === null || lon === null || lat === null) continue;
+    if (mag < minMagnitude) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    const id = text(f.id) || `${time}-${mag}`;
+    rows.push({
+      id,
+      magnitude: mag,
+      place: text(props.place) || 'unknown location',
+      time,
+      lat,
+      lon,
+      depth_km: finiteNumber(coords[2]),
+      tsunami: props.tsunami === 1 || props.tsunami === true,
+      url: httpUrl(text(props.url)),
+    });
+  }
+  return rows.sort((a, b) => b.time - a.time);
+}
+
+/** Feed generation time from `metadata.generated` (epoch ms), if present. */
+export function mapUsgsGeneratedAt(raw: unknown): number | null {
+  return finiteNumber(asRecord(asRecord(raw).metadata).generated);
+}
+
+export async function fetchUsgsEarthquakes(
+  nowMs = Date.now(),
+): Promise<MarketSourceResult<EarthquakeEvent[]>> {
+  try {
+    const raw = await requestJson(USGS_URL, 15_000);
+    const data = mapUsgsEarthquakes(raw);
+    const generated = mapUsgsGeneratedAt(raw);
+    const observedAt = generated ?? (data.length > 0 ? data[0].time : null);
+    return {
+      status: 'ok',
+      data,
+      error: null,
+      source: 'usgs',
+      source_name: 'USGS earthquakes',
+      source_url: USGS_DOCS_URL,
+      fetched_at: nowMs,
+      observed_at: observedAt,
+      freshness: arrayFreshness(observedAt, nowMs, MARKET_STALE_AFTER_MS.usgs, data.length),
+    };
+  } catch (error) {
+    return errorResult(
+      'usgs',
+      'USGS earthquakes',
+      USGS_DOCS_URL,
+      MARKET_STALE_AFTER_MS.usgs,
+      error,
+    );
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Static snapshot (news, oil, macro) from GitHub Actions                    */
+/* ------------------------------------------------------------------------ */
+
+export interface SnapshotNewsItem {
+  id: string;
+  source_id: string;
+  source: string;
+  title: string;
+  url: string | null;
+  domain: string | null;
+  published_at: number | null;
+  country: string | null;
+  language: string | null;
+}
+
+export interface SnapshotQuote {
+  symbol: string;
+  source_id: string;
+  label: string;
+  value: number;
+  unit: string;
+  date: string | null;
+  observed_at: number | null;
+  source: string | null;
+}
+
+export interface SnapshotSourceStatus {
+  status: 'ok' | 'error';
+  fetched_at: number | null;
+  observed_at: number | null;
+  error: string | null;
+}
+
+export interface MarketSnapshot {
+  schema_version: number;
+  /** Newest successful source fetch (epoch ms); freshness anchor. */
+  fetched_at: number;
+  /** Time the Actions job wrote this file (epoch ms), if present. */
+  checked_at: number | null;
+  notice: string;
+  news: SnapshotNewsItem[];
+  quotes: SnapshotQuote[];
+  sources: Record<string, SnapshotSourceStatus>;
+}
+
+function positiveOrNull(value: unknown): number | null {
+  const n = finiteNumber(value);
+  return n !== null && n > 0 ? n : null;
+}
+
+/** Normalize the Actions-written snapshot at the runtime boundary. */
+export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
+  const rec = asRecord(raw);
+  const fetchedAt = positiveOrNull(rec.fetched_at);
+  if (fetchedAt === null) return null;
+
+  const news: SnapshotNewsItem[] = [];
+  if (Array.isArray(rec.news)) {
+    for (const entry of rec.news) {
+      const item = asRecord(entry);
+      const title = text(item.title);
+      if (!title) continue;
+      const url = httpUrl(text(item.url));
+      const sourceId = text(item.source_id) || 'snapshot';
+      const source = text(item.source) || sourceId;
+      news.push({
+        id: text(item.id) || `${sourceId}:${url ?? title}`,
+        source_id: sourceId,
+        source,
+        title,
+        url,
+        domain: text(item.domain) || null,
+        published_at: positiveOrNull(item.published_at),
+        country: text(item.country) || null,
+        language: text(item.language) || null,
+      });
+    }
+  }
+  news.sort((a, b) => (b.published_at ?? 0) - (a.published_at ?? 0));
+
+  const quotes: SnapshotQuote[] = [];
+  if (Array.isArray(rec.quotes)) {
+    for (const entry of rec.quotes) {
+      const q = asRecord(entry);
+      const symbol = text(q.symbol).toUpperCase();
+      const value = finiteNumber(q.value);
+      if (!symbol || value === null) continue;
+      const date = text(q.date);
+      const observedAt = positiveOrNull(q.observed_at) ?? dateToUtcMs(date);
+      quotes.push({
+        symbol,
+        source_id: text(q.source_id) || 'snapshot',
+        label: text(q.label) || symbol,
+        value,
+        unit: text(q.unit),
+        date: date || null,
+        observed_at: observedAt,
+        source: text(q.source) || null,
+      });
+    }
+  }
+
+  const sources: Record<string, SnapshotSourceStatus> = {};
+  for (const [key, entry] of Object.entries(asRecord(rec.sources))) {
+    const s = asRecord(entry);
+    sources[key] = {
+      status: s.status === 'ok' ? 'ok' : 'error',
+      fetched_at: positiveOrNull(s.fetched_at),
+      observed_at: positiveOrNull(s.observed_at),
+      error: text(s.error) || null,
+    };
+  }
+
+  return {
+    schema_version: finiteNumber(rec.schema_version) ?? 1,
+    fetched_at: fetchedAt,
+    checked_at: positiveOrNull(rec.checked_at),
+    notice: text(rec.notice) || MARKET_SNAPSHOT_NOTICE,
+    news,
+    quotes,
+    sources,
+  };
+}
+
+export async function loadMarketSnapshot(
+  nowMs = Date.now(),
+): Promise<MarketSourceResult<MarketSnapshot>> {
+  const source = 'market_snapshot';
+  const sourceName = 'Scheduled market snapshot (GitHub Actions)';
+  const staleAfter = MARKET_STALE_AFTER_MS.snapshot;
+  try {
+    const raw = await requestJson(MARKET_SNAPSHOT_URL, 10_000);
+    const snapshot = normalizeMarketSnapshot(raw);
+    if (!snapshot) throw new MarketDataError('snapshot has no valid fetched_at', 0);
+    return {
+      status: 'ok',
+      data: snapshot,
+      error: null,
+      source,
+      source_name: sourceName,
+      source_url: MARKET_SNAPSHOT_URL,
+      fetched_at: snapshot.checked_at ?? snapshot.fetched_at,
+      observed_at: snapshot.fetched_at,
+      freshness: assessFreshness(snapshot.fetched_at, nowMs, staleAfter),
+    };
+  } catch (error) {
+    if (error instanceof MarketDataError && error.status === 404) {
+      return {
+        status: 'missing',
+        data: null,
+        error: 'snapshot file is not published yet',
+        source,
+        source_name: sourceName,
+        source_url: MARKET_SNAPSHOT_URL,
+        fetched_at: null,
+        observed_at: null,
+        freshness: assessFreshness(null, nowMs, staleAfter),
+      };
+    }
+    return errorResult(source, sourceName, MARKET_SNAPSHOT_URL, staleAfter, error);
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Combined overview                                                         */
+/* ------------------------------------------------------------------------ */
+
+export interface MarketOverview {
+  generated_at: number;
+  notice: string;
+  portwatch: MarketSourceResult<ChokepointTransit[]>;
+  frankfurter: MarketSourceResult<FxRate[]>;
+  coingecko: MarketSourceResult<CryptoQuote[]>;
+  usgs: MarketSourceResult<EarthquakeEvent[]>;
+  snapshot: MarketSourceResult<MarketSnapshot>;
+}
+
+export async function fetchMarketOverviewUncached(
+  nowMs = Date.now(),
+): Promise<MarketOverview> {
+  const [portwatch, frankfurter, coingecko, usgs, snapshot] = await Promise.all([
+    fetchPortWatchChokepoints(nowMs),
+    fetchFrankfurterRates(nowMs),
+    fetchCoinGeckoQuotes(nowMs),
+    fetchUsgsEarthquakes(nowMs),
+    loadMarketSnapshot(nowMs),
+  ]);
+  return {
+    generated_at: nowMs,
+    notice: MARKET_NOTICE,
+    portwatch,
+    frankfurter,
+    coingecko,
+    usgs,
+    snapshot,
+  };
+}
+
+export const MARKET_CACHE_MS = 60_000;
+
+let marketCache: { at: number; promise: Promise<MarketOverview> } | null = null;
+
+/** Cached overview; one failing source never drops the others. */
+export function fetchMarketOverview(nowMs = Date.now()): Promise<MarketOverview> {
+  if (marketCache && nowMs - marketCache.at < MARKET_CACHE_MS) return marketCache.promise;
+  const promise = fetchMarketOverviewUncached(nowMs).catch((error: unknown) => {
+    if (marketCache?.promise === promise) marketCache = null;
+    throw error;
+  });
+  marketCache = { at: nowMs, promise };
+  return promise;
+}
+
+export function clearMarketCache(): void {
+  marketCache = null;
+}
+
+// Re-exported so UI code can show the same age format as the freshness label.
+export { fmtAge };

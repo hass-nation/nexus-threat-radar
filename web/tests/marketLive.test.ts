@@ -1,0 +1,574 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  MARKET_CACHE_MS,
+  MARKET_STALE_AFTER_MS,
+  assessFreshness,
+  clearMarketCache,
+  fetchCoinGeckoQuotes,
+  fetchFrankfurterRates,
+  fetchMarketOverview,
+  fetchMarketOverviewUncached,
+  fetchPortWatchChokepoints,
+  fetchUsgsEarthquakes,
+  loadMarketSnapshot,
+  mapCoinGeckoQuotes,
+  mapFrankfurterRates,
+  mapPortWatchChokepoints,
+  mapUsgsEarthquakes,
+  mapUsgsGeneratedAt,
+  normalizeMarketSnapshot,
+} from '../src/lib/marketLive';
+
+const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+
+function response(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function stubRoutes(routes: Record<string, Response | (() => Response)>) {
+  const fetchMock = vi.fn(async (input: unknown) => {
+    const url = String(input);
+    for (const [needle, value] of Object.entries(routes)) {
+      if (url.includes(needle)) {
+        return typeof value === 'function' ? value() : value;
+      }
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  clearMarketCache();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('freshness labels', () => {
+  it('labels fresh data LIVE with its age', () => {
+    const f = assessFreshness(NOW - 42_000, NOW, 5 * 60_000);
+    expect(f.state).toBe('live');
+    expect(f.age_ms).toBe(42_000);
+    expect(f.label).toBe('LIVE · T-42s');
+  });
+
+  it('labels old data STALE once it passes the limit', () => {
+    const f = assessFreshness(NOW - 3 * HOUR, NOW, 2 * HOUR);
+    expect(f.state).toBe('stale');
+    expect(f.age_ms).toBe(3 * HOUR);
+    expect(f.label).toBe('STALE · T-3h 00m');
+  });
+
+  it('never labels a missing or invalid observation time as live', () => {
+    for (const bad of [null, undefined, 0, -1, Number.NaN]) {
+      const f = assessFreshness(bad, NOW, HOUR);
+      expect(f.state).toBe('unavailable');
+      expect(f.age_ms).toBeNull();
+      expect(f.label).toBe('UNAVAILABLE');
+    }
+  });
+
+  it('clamps small clock skew to zero age', () => {
+    const f = assessFreshness(NOW + 5_000, NOW, HOUR);
+    expect(f.age_ms).toBe(0);
+    expect(f.state).toBe('live');
+  });
+});
+
+function portwatchPayload() {
+  return {
+    features: [
+      {
+        attributes: {
+          portid: 'chokepoint1',
+          portname: 'Suez Canal',
+          date: '2026-12-13',
+          n_tanker: 11,
+          n_cargo: 26,
+          n_total: 37,
+          capacity_tanker: 566528,
+        },
+      },
+      {
+        attributes: {
+          portid: 'chokepoint6',
+          portname: 'Strait of Hormuz',
+          date: '2026-12-13',
+          n_tanker: 0,
+          n_cargo: 1,
+          n_total: 1,
+          capacity_tanker: 0,
+        },
+      },
+      {
+        attributes: {
+          portid: 'chokepoint2',
+          portname: 'Panama Canal',
+          date: '2026-12-12',
+          n_tanker: 4,
+          n_cargo: 5,
+          n_total: 9,
+        },
+      },
+      {
+        attributes: {
+          portid: 'chokepoint2',
+          portname: 'Panama Canal',
+          date: '2026-12-13',
+          n_tanker: 6,
+          n_cargo: 8,
+          n_total: 14,
+          capacity_tanker: 100000,
+        },
+      },
+      { attributes: { portid: 'bad-date', portname: 'Bad', date: 'not-a-date', n_tanker: 1, n_total: 1 } },
+      { attributes: { portid: 'bad-nums', portname: 'Bad', date: '2026-12-13' } },
+      { attributes: { date: '2026-12-13', n_tanker: 3, n_total: 3 } },
+    ],
+  };
+}
+
+describe('PortWatch chokepoint mapping', () => {
+  it('keeps the newest row per chokepoint, keeps real zeros, and sorts by tanker transits', () => {
+    const rows = mapPortWatchChokepoints(portwatchPayload());
+    expect(rows.map((r) => r.portid)).toEqual(['chokepoint1', 'chokepoint2', 'chokepoint6']);
+    const suez = rows[0];
+    expect(suez).toMatchObject({
+      portname: 'Suez Canal',
+      date: '2026-12-13',
+      observed_at: Date.UTC(2026, 11, 13),
+      tanker_transits: 11,
+      cargo_transits: 26,
+      total_transits: 37,
+      tanker_capacity: 566528,
+    });
+    // Panama: the newer 2026-12-13 row wins over the 2026-12-12 row.
+    expect(rows[1].tanker_transits).toBe(6);
+    expect(rows[1].tanker_capacity).toBe(100000);
+    // Hormuz: zero tankers is a real reported value and must be kept.
+    expect(rows[2]).toMatchObject({
+      portid: 'chokepoint6',
+      tanker_transits: 0,
+      total_transits: 1,
+      tanker_capacity: 0,
+    });
+    expect(mapPortWatchChokepoints({ features: 'nope' })).toEqual([]);
+  });
+
+  it('fetches PortWatch directly and labels the result with its observation date', async () => {
+    stubRoutes({ 'services9.arcgis.com': response(200, portwatchPayload()) });
+    const result = await fetchPortWatchChokepoints(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.source).toBe('portwatch');
+    expect(result.fetched_at).toBe(NOW);
+    expect(result.observed_at).toBe(Date.UTC(2026, 11, 13));
+    expect(result.data).toHaveLength(3);
+    // Latest PortWatch date (2026-12-13) is 6.5 days before NOW: within the weekly-update limit.
+    expect(result.freshness.state).toBe('live');
+    expect(result.freshness.label).toBe('LIVE · T-6d 12h');
+  });
+
+  it('returns an honest error result on HTTP failure and ArcGIS error payloads', async () => {
+    stubRoutes({ 'services9.arcgis.com': () => response(503, {}) });
+    const failed = await fetchPortWatchChokepoints(NOW);
+    expect(failed.status).toBe('error');
+    expect(failed.data).toBeNull();
+    expect(failed.error).toContain('HTTP 503');
+    expect(failed.freshness.state).toBe('unavailable');
+    expect(failed.freshness.label).toBe('UNAVAILABLE');
+
+    stubRoutes({
+      'services9.arcgis.com': response(200, { error: { code: 400, message: 'Invalid query' } }),
+    });
+    const apiError = await fetchPortWatchChokepoints(NOW);
+    expect(apiError.status).toBe('error');
+    expect(apiError.error).toContain('Invalid query');
+  });
+
+  it('marks an empty PortWatch response as EMPTY, not live', async () => {
+    stubRoutes({ 'services9.arcgis.com': response(200, { features: [] }) });
+    const result = await fetchPortWatchChokepoints(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.data).toEqual([]);
+    expect(result.freshness.state).toBe('empty');
+    expect(result.freshness.label).toBe('EMPTY');
+  });
+});
+
+describe('Frankfurter FX mapping', () => {
+  it('maps positive rates and drops invalid entries', () => {
+    const rows = mapFrankfurterRates({
+      amount: 1.0,
+      base: 'usd',
+      date: '2026-12-18',
+      rates: { USD: 1, EUR: 0.85, JPY: 150.2, BAD: 'x', ZERO: 0 },
+    });
+    expect(rows.map((r) => r.code)).toEqual(['EUR', 'JPY', 'USD']);
+    expect(rows[0]).toMatchObject({
+      base: 'USD',
+      code: 'EUR',
+      rate: 0.85,
+      date: '2026-12-18',
+      observed_at: Date.UTC(2026, 11, 18),
+    });
+    // Unsupported base or bad date never becomes a live rate.
+    expect(mapFrankfurterRates({ base: 'US', date: '2026-12-18', rates: { EUR: 1 } })).toEqual([]);
+    expect(
+      mapFrankfurterRates({ base: 'USD', date: 'bad', rates: { EUR: 1 } })[0].observed_at,
+    ).toBeNull();
+  });
+
+  it('fetches Frankfurter directly with the USD base and expected symbols', async () => {
+    const fetchMock = stubRoutes({
+      'api.frankfurter.dev': response(200, {
+        amount: 1.0,
+        base: 'USD',
+        date: '2026-12-18',
+        rates: { EUR: 0.85, GBP: 0.75, JPY: 150.2 },
+      }),
+    });
+    const result = await fetchFrankfurterRates(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.data).toHaveLength(3);
+    expect(result.freshness.state).toBe('live');
+    expect(result.freshness.label).toBe('LIVE · T-1d 12h');
+    const calledUrl = String(fetchMock.mock.calls[0][0]);
+    expect(calledUrl).toContain('base=USD');
+    expect(calledUrl).toContain('symbols=EUR,GBP,JPY');
+  });
+
+  it('marks old FX dates stale', async () => {
+    stubRoutes({
+      'api.frankfurter.dev': response(200, {
+        base: 'USD',
+        date: '2026-12-01',
+        rates: { EUR: 0.85 },
+      }),
+    });
+    const result = await fetchFrankfurterRates(NOW);
+    expect(result.freshness.state).toBe('stale');
+    expect(result.freshness.stale_after_ms).toBe(MARKET_STALE_AFTER_MS.frankfurter);
+  });
+});
+
+describe('CoinGecko mapping', () => {
+  it('maps known coins, keeps null 24h change, and ignores unknown ids', () => {
+    const rows = mapCoinGeckoQuotes(
+      {
+        bitcoin: { usd: 47164, usd_24h_change: 3.7668 },
+        ethereum: { usd: 1562.66 },
+        dogecoin: { usd: 0.12 },
+        broken: { usd: 'nope' },
+      },
+      NOW,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      id: 'bitcoin',
+      symbol: 'BTC',
+      name: 'Bitcoin',
+      usd: 47164,
+      change_24h_pct: 3.7668,
+      observed_at: NOW,
+    });
+    expect(rows[1].change_24h_pct).toBeNull();
+  });
+
+  it('fetches quotes directly and reports HTTP errors without throwing', async () => {
+    stubRoutes({
+      'api.coingecko.com': response(200, {
+        bitcoin: { usd: 47164, usd_24h_change: 3.77 },
+        ethereum: { usd: 1562.66, usd_24h_change: 4.75 },
+      }),
+    });
+    const ok = await fetchCoinGeckoQuotes(NOW);
+    expect(ok.status).toBe('ok');
+    expect(ok.freshness.state).toBe('live');
+    expect(ok.freshness.label).toBe('LIVE · T-0s');
+
+    stubRoutes({ 'api.coingecko.com': () => response(429, {}) });
+    const limited = await fetchCoinGeckoQuotes(NOW);
+    expect(limited.status).toBe('error');
+    expect(limited.error).toContain('HTTP 429');
+    expect(limited.freshness.label).toBe('UNAVAILABLE');
+  });
+});
+
+describe('USGS earthquake mapping', () => {
+  function usgsPayload() {
+    return {
+      metadata: { generated: NOW - 120_000, title: 'USGS All Earthquakes, Past Day' },
+      features: [
+        {
+          id: 'us1',
+          properties: {
+            mag: 5.2,
+            place: '45 km ESE of Knik River, Alaska',
+            time: NOW - HOUR,
+            tsunami: 0,
+            url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1',
+          },
+          geometry: { coordinates: [-148.5, 61.4, 25.3] },
+        },
+        {
+          id: 'us2',
+          properties: {
+            mag: 4.5,
+            place: 'South of the Fiji Islands',
+            time: NOW - 2 * HOUR,
+            tsunami: 1,
+            url: 'javascript:alert(1)',
+          },
+          geometry: { coordinates: [178.2, -25.1, 500] },
+        },
+        {
+          id: 'us3',
+          properties: { mag: 2.1, place: 'Too small', time: NOW - HOUR, tsunami: 0, url: '' },
+          geometry: { coordinates: [10, 10, 5] },
+        },
+        {
+          id: 'us4',
+          properties: { mag: 6.0, place: 'No coords', time: NOW - HOUR },
+          geometry: { coordinates: [] },
+        },
+      ],
+    };
+  }
+
+  it('keeps quakes at or above the threshold, validates coordinates and sorts newest first', () => {
+    const rows = mapUsgsEarthquakes(usgsPayload());
+    expect(rows.map((r) => r.id)).toEqual(['us1', 'us2']);
+    expect(rows[0]).toMatchObject({
+      magnitude: 5.2,
+      lat: 61.4,
+      lon: -148.5,
+      depth_km: 25.3,
+      tsunami: false,
+      url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1',
+    });
+    expect(rows[1].tsunami).toBe(true);
+    expect(rows[1].url).toBeNull();
+    expect(mapUsgsGeneratedAt(usgsPayload())).toBe(NOW - 120_000);
+    expect(mapUsgsGeneratedAt({})).toBeNull();
+    // A custom threshold admits smaller quakes; ties keep feed order (us1 before us3).
+    expect(mapUsgsEarthquakes(usgsPayload(), 2).map((r) => r.id)).toEqual(['us1', 'us3', 'us2']);
+  });
+
+  it('fetches the USGS feed and labels freshness from metadata.generated', async () => {
+    stubRoutes({ 'earthquake.usgs.gov': response(200, usgsPayload()) });
+    const result = await fetchUsgsEarthquakes(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.data).toHaveLength(2);
+    expect(result.observed_at).toBe(NOW - 120_000);
+    expect(result.freshness.state).toBe('live');
+    expect(result.freshness.label).toBe('LIVE · T-2m');
+  });
+
+  it('labels a USGS feed older than 30 minutes stale', async () => {
+    const old = usgsPayload();
+    old.metadata.generated = NOW - HOUR;
+    stubRoutes({ 'earthquake.usgs.gov': response(200, old) });
+    const result = await fetchUsgsEarthquakes(NOW);
+    expect(result.freshness.state).toBe('stale');
+    expect(result.freshness.label).toBe('STALE · T-1h 00m');
+  });
+});
+
+function snapshotPayload(fetchedAt: number) {
+  return {
+    schema_version: 1,
+    fetched_at: fetchedAt,
+    checked_at: fetchedAt + 5_000,
+    notice: 'Scheduled test snapshot',
+    sources: {
+      fed: { status: 'ok', fetched_at: fetchedAt, observed_at: fetchedAt - HOUR, error: null },
+      gdelt: { status: 'error', fetched_at: null, observed_at: null, error: 'HTTP 429' },
+    },
+    news: [
+      {
+        id: 'fed:1',
+        source_id: 'fed',
+        source: 'Federal Reserve',
+        title: 'Federal Reserve issues FOMC statement',
+        url: 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20261218a.htm',
+        domain: 'federalreserve.gov',
+        published_at: fetchedAt - HOUR,
+        country: 'United States',
+        language: 'English',
+      },
+      {
+        source_id: 'gdelt',
+        source: 'GDELT',
+        title: 'Bad link item',
+        url: 'javascript:alert(1)',
+        published_at: 'nope',
+      },
+      { title: '' },
+    ],
+    quotes: [
+      {
+        symbol: 'BRENT',
+        source_id: 'oil',
+        label: 'Brent crude spot (Europe)',
+        value: 83.33,
+        unit: 'USD/bbl',
+        date: '2026-12-17',
+        observed_at: Date.UTC(2026, 11, 17),
+        source: 'U.S. EIA',
+      },
+      {
+        symbol: 'us10y',
+        source_id: 'macro',
+        label: 'US 10Y Treasury yield',
+        value: 4.98,
+        unit: '%',
+        date: '2026-12-18',
+        observed_at: Date.UTC(2026, 11, 18),
+        source: 'U.S. Treasury',
+      },
+      { symbol: 'BAD', value: 'nope' },
+    ],
+  };
+}
+
+describe('static market snapshot', () => {
+  it('normalizes news, quotes and per-source status', () => {
+    const snapshot = normalizeMarketSnapshot(snapshotPayload(NOW - 60_000));
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.notice).toBe('Scheduled test snapshot');
+    expect(snapshot?.news).toHaveLength(2);
+    expect(snapshot?.news[1]).toMatchObject({
+      source: 'GDELT',
+      source_id: 'gdelt',
+      url: null,
+      published_at: null,
+      domain: null,
+      language: null,
+    });
+    expect(snapshot?.news[1].id).toBe('gdelt:Bad link item');
+    expect(snapshot?.quotes).toHaveLength(2);
+    expect(snapshot?.quotes[1]).toMatchObject({
+      symbol: 'US10Y',
+      value: 4.98,
+      unit: '%',
+      observed_at: Date.UTC(2026, 11, 18),
+    });
+    expect(snapshot?.sources.gdelt).toEqual({
+      status: 'error',
+      fetched_at: null,
+      observed_at: null,
+      error: 'HTTP 429',
+    });
+    expect(snapshot?.checked_at).toBe(NOW - 55_000);
+  });
+
+  it('rejects snapshots without a valid fetched_at', () => {
+    expect(normalizeMarketSnapshot({})).toBeNull();
+    expect(normalizeMarketSnapshot({ fetched_at: 'bad' })).toBeNull();
+    expect(normalizeMarketSnapshot(null)).toBeNull();
+  });
+
+  it('loads the snapshot from the same-origin data path and labels its freshness', async () => {
+    const fetchMock = stubRoutes({
+      'data/market-snapshot.json': response(200, snapshotPayload(NOW - 60_000)),
+    });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.data?.news).toHaveLength(2);
+    expect(result.fetched_at).toBe(NOW - 55_000);
+    expect(result.observed_at).toBe(NOW - 60_000);
+    expect(result.freshness.state).toBe('live');
+    expect(result.freshness.label).toBe('LIVE · T-1m');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/data/market-snapshot.json');
+  });
+
+  it('labels an old snapshot stale', async () => {
+    stubRoutes({
+      'data/market-snapshot.json': response(200, snapshotPayload(NOW - 3 * HOUR)),
+    });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.status).toBe('ok');
+    expect(result.freshness.state).toBe('stale');
+    expect(result.freshness.label).toBe('STALE · T-3h 00m');
+  });
+
+  it('reports a missing snapshot as missing, not as an empty live feed', async () => {
+    stubRoutes({ 'data/market-snapshot.json': () => response(404, {}) });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.status).toBe('missing');
+    expect(result.data).toBeNull();
+    expect(result.freshness.state).toBe('unavailable');
+    expect(result.freshness.label).toBe('UNAVAILABLE');
+  });
+
+  it('reports an invalid snapshot file as an error', async () => {
+    stubRoutes({ 'data/market-snapshot.json': response(200, { hello: 'world' }) });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('fetched_at');
+  });
+});
+
+describe('market overview', () => {
+  const routes = () => ({
+    'services9.arcgis.com': response(200, portwatchPayload()),
+    'api.frankfurter.dev': response(200, {
+      base: 'USD',
+      date: '2026-12-18',
+      rates: { EUR: 0.85 },
+    }),
+    'api.coingecko.com': response(200, {
+      bitcoin: { usd: 47164, usd_24h_change: 3.77 },
+      ethereum: { usd: 1562.66, usd_24h_change: 4.75 },
+    }),
+    'earthquake.usgs.gov': response(200, {
+      metadata: { generated: NOW - 60_000 },
+      features: [],
+    }),
+    'data/market-snapshot.json': response(200, snapshotPayload(NOW - 60_000)),
+  });
+
+  it('combines all five sources and keeps failures isolated', async () => {
+    const isolated = routes();
+    stubRoutes({ ...isolated, 'api.coingecko.com': () => response(429, {}) });
+    const overview = await fetchMarketOverviewUncached(NOW);
+    expect(overview.generated_at).toBe(NOW);
+    expect(overview.notice).toContain('not investment advice');
+    expect(overview.portwatch.status).toBe('ok');
+    expect(overview.frankfurter.status).toBe('ok');
+    expect(overview.usgs.status).toBe('ok');
+    expect(overview.snapshot.status).toBe('ok');
+    expect(overview.coingecko.status).toBe('error');
+    expect(overview.coingecko.error).toContain('HTTP 429');
+    expect(overview.coingecko.freshness.state).toBe('unavailable');
+  });
+
+  it('caches the overview for MARKET_CACHE_MS and fetches again after clearing', async () => {
+    const fetchMock = stubRoutes(routes());
+    const first = await fetchMarketOverview(NOW);
+    const second = await fetchMarketOverview(NOW + 1_000);
+    expect(second).toBe(first);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    await fetchMarketOverview(NOW + MARKET_CACHE_MS + 1);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    clearMarketCache();
+    await fetchMarketOverview(NOW + 10);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
+  });
+
+  it('records a missing snapshot without breaking other sources', async () => {
+    const isolated = routes();
+    stubRoutes({ ...isolated, 'data/market-snapshot.json': () => response(404, {}) });
+    const overview = await fetchMarketOverviewUncached(NOW);
+    expect(overview.snapshot.status).toBe('missing');
+    expect(overview.portwatch.status).toBe('ok');
+    expect(overview.frankfurter.status).toBe('ok');
+  });
+});

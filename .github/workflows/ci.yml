@@ -3,6 +3,10 @@ name: ci
 on:
   push:
     branches: [main]
+    # Scheduled market snapshot commits are data-only; pages.yml deploys them
+    # and the full Rust/Zig/fixture CI does not need to run for each refresh.
+    paths-ignore:
+      - 'web/data/market-snapshot.json'
   pull_request:
 
 permissions:

@@ -1,0 +1,49 @@
+name: market-snapshot
+
+# Backend-free static snapshot for news, oil and macro data. The browser cannot
+# fetch these sources directly (no CORS or rate limits), so this scheduled job
+# writes web/data/market-snapshot.json and commits it to main. The push
+# triggers pages.yml, which rebuilds (sync-assets copies the snapshot into public)
+# and deploys the static site. No server runs.
+# A failed source keeps its last good data and is marked status "error".
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Refresh static market snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install XLS reader for EIA oil files
+        run: pip install xlrd==2.0.1
+      - name: Fetch snapshot (news, oil, macro)
+        run: python scripts/fetch-market-snapshot.py
+      - name: Commit snapshot when it changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/market-snapshot.json
+          if git diff --cached --quiet; then
+            echo "Snapshot unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore(market): refresh static market snapshot"
+          git pull --rebase origin main
+          git push

@@ -28,6 +28,15 @@ const assets = [
     required: false,
   },
   {
+    // Scheduled static market snapshot (news, oil, macro) written by
+    // .github/workflows/market-snapshot.yml. Optional: the UI shows an honest
+    // snapshot-unavailable state until the first snapshot exists.
+    label: 'Static market snapshot',
+    from: resolve(webRoot, 'data', 'market-snapshot.json'),
+    to: resolve(publicDir, 'data', 'market-snapshot.json'),
+    required: false,
+  },
+  {
     // Country label points for the live public-API mode, which maps IODA
     // country codes to globe coordinates in the browser. (Gateway mode
     // receives coordinates inside geo rows and does not fetch this.)
