@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: market-snapshot
@@ -34,7 +35,9 @@ jobs:
         run: pip install xlrd==2.0.1
       - name: Fetch snapshot (news, oil, macro)
         run: python scripts/fetch-market-snapshot.py
-      - name: Commit snapshot when it changed
+      - name: Commit snapshot when it changed and redeploy Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -47,3 +50,7 @@ jobs:
           git commit -m "chore(market): refresh static market snapshot"
           git pull --rebase origin main
           git push
+          # A push made with the built-in GITHUB_TOKEN does not start other
+          # workflows (pages.yml), so dispatch the Pages build explicitly.
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          echo "Dispatched pages.yml to rebuild and deploy the static site."
