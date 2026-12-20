@@ -27,6 +27,11 @@ const NEWS_SOURCE_TAGS: Record<string, string> = {
   fed: 'FED',
   ecb: 'ECB',
   eia: 'EIA',
+  bbc: 'BBC',
+  guardian: 'GUARDIAN',
+  aljazeera: 'AL JAZEERA',
+  un: 'UN NEWS',
+  cnbc: 'CNBC',
   gdelt: 'GDELT',
 };
 
@@ -97,8 +102,9 @@ export function NewsPane(props: MarketPaneProps) {
         <Badge label={view().label} tone={view().tone} title={view().title} />
       </div>
       <p class="pane-note">
-        Scheduled snapshot refreshed by GitHub Actions: Federal Reserve, ECB and U.S. EIA press
-        feeds plus GDELT. Headline and link only — no summaries or images.
+        Scheduled snapshot refreshed by GitHub Actions from Federal Reserve, ECB, U.S. EIA, BBC
+        News, The Guardian, Al Jazeera, UN News and CNBC RSS feeds plus GDELT. Headline and link
+        only — no summaries or images.
       </p>
       <Show when={props.usingReplay}>
         <div class="inline-warn">

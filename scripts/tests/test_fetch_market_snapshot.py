@@ -57,6 +57,11 @@ def news_item(source_id: str, index: int = 1, **overrides) -> dict:
         "fed": "Federal Reserve",
         "ecb": "ECB",
         "eia": "U.S. EIA",
+        "bbc": "BBC News",
+        "guardian": "The Guardian",
+        "aljazeera": "Al Jazeera",
+        "un": "UN News",
+        "cnbc": "CNBC",
         "gdelt": "GDELT",
     }[source_id]
     item = {
@@ -155,6 +160,14 @@ class RssTests(unittest.TestCase):
     def test_parse_rss_rejects_broken_xml(self):
         with self.assertRaises(Exception):
             mod.parse_rss_xml(b"<rss><channel><item>", "fed", "Federal Reserve")
+
+    def test_world_rss_feeds_are_declared_news_sources(self):
+        ids = [feed[0] for feed in mod.WORLD_RSS_FEEDS]
+        self.assertEqual(ids, ["bbc", "guardian", "aljazeera", "un", "cnbc"])
+        for source_id, source_name, url in mod.WORLD_RSS_FEEDS:
+            self.assertIn(source_id, mod.NEWS_SOURCE_IDS)
+            self.assertTrue(source_name)
+            self.assertTrue(url.startswith("https://"))
 
     def test_fetch_eia_news_merges_feeds_and_keeps_the_other_on_failure(self):
         calls: list[str] = []
@@ -464,12 +477,25 @@ class MainTests(unittest.TestCase):
             mod.validate_snapshot(snapshot)
             self.assertEqual(
                 list(snapshot["sources"]),
-                ["fed", "ecb", "eia", "gdelt", "oil", "macro", "vol"],
+                [
+                    "fed",
+                    "ecb",
+                    "eia",
+                    "bbc",
+                    "guardian",
+                    "aljazeera",
+                    "un",
+                    "cnbc",
+                    "gdelt",
+                    "oil",
+                    "macro",
+                    "vol",
+                ],
             )
             self.assertEqual([q["symbol"] for q in snapshot["quotes"]], ["BRENT", "WTI", "US10Y", "US2Y", "VIX"])
             self.assertEqual(snapshot["fetched_at"], NOW)
             self.assertEqual(snapshot["checked_at"], NOW)
-            self.assertEqual(len(snapshot["news"]), 6)
+            self.assertEqual(len(snapshot["news"]), 16)
             self.assertTrue(all(s["status"] == "ok" for s in snapshot["sources"].values()))
 
             # Same content ten minutes later: no rewrite.

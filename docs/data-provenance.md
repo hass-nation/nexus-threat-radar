@@ -89,7 +89,7 @@ fetches (CORS); the rest come from a static JSON snapshot refreshed every
 | Frankfurter `/v1/latest?base=USD` (ECB reference rates) | Browser | 12 FX rates with their daily reference date. | 5 days |
 | CoinGecko `/simple/price` (BTC, ETH in USD + 24 h change) | Browser | Spot crypto values; observation time is the browser fetch time. | 5 minutes |
 | USGS `all_day.geojson` | Browser | Earthquakes with `mag >= 4.5`; freshness from `metadata.generated`; rows link to the USGS event page. | 30 minutes |
-| Federal Reserve, ECB and U.S. EIA RSS | Snapshot job | Headlines + links only (never summaries or images), max 10 per source, newest first. | source fetch within 3 h |
+| Federal Reserve, ECB, U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News and CNBC RSS | Snapshot job | Headlines + links only (never summaries or images), max 10 per source, newest first. | source fetch within 3 h |
 | GDELT DOC API | Snapshot job | Best-effort English headlines, `timespan=24h`, max 15. GDELT rate-limits aggressively (HTTP 429 was observed from both a home IP and a GitHub runner); failures keep the last good items and set `sources.gdelt.status = "error"`. | source fetch within 3 h |
 | U.S. EIA spot prices Brent/WTI (`RBRTEd.xls`, `RWTCd.xls`) | Snapshot job | Daily spot prints from the latest numeric row; date kept. | 5 days (quote date shown) |
 | U.S. Treasury daily par yield curve (10Y, 2Y CSV) | Snapshot job | Latest dated row with a yield; falls back to the previous UTC year around 1 January. | 5 days (quote date shown) |
@@ -98,9 +98,10 @@ fetches (CORS); the rest come from a static JSON snapshot refreshed every
 Snapshot contract: `schema_version: 1`, `checked_at` (job write time),
 `fetched_at` (newest successful source fetch; anchor for the snapshot badge),
 `notice`, `sources { status, fetched_at, observed_at, error }` for `fed`, `ecb`,
-`eia`, `gdelt`, `oil`, `macro`, `vol`, flat `news[]` (max 40, newest first) and
-`quotes[]` ordered `BRENT, WTI, US10Y, US2Y, VIX`. Errors are capped at 240
-characters; only `http(s)` URLs are kept.
+`eia`, `bbc`, `guardian`, `aljazeera`, `un`, `cnbc`, `gdelt`, `oil`, `macro`,
+`vol`, flat `news[]` (max 90, newest first) and `quotes[]` ordered
+`BRENT, WTI, US10Y, US2Y, VIX`. Errors are capped at 240 characters; only
+`http(s)` URLs are kept.
 
 Failure behaviour:
 

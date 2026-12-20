@@ -7,9 +7,9 @@ Sources that block browser fetches are fetched here, in CI, and written to
 `web/scripts/sync-assets.mjs` copies it into `web/public/data/` so the static
 site serves it from its own origin:
 
-  fed    Federal Reserve press releases RSS
-  ecb    ECB press releases RSS
+  fed, ecb  Federal Reserve and ECB press releases RSS
   eia    U.S. EIA Today in Energy + press releases RSS
+  bbc, guardian, aljazeera, un, cnbc  world and business news RSS
   gdelt  GDELT DOC 2.0 API (best effort; slow and rate-limited)
   oil    U.S. EIA daily spot prices, Brent + WTI (legacy .xls, keyless)
   macro  U.S. Treasury daily par yield curve, 10Y + 2Y (CSV, keyless)
@@ -58,12 +58,20 @@ SCHEMA_VERSION = 1
 
 SNAPSHOT_NOTICE = (
     "Scheduled static snapshot refreshed by GitHub Actions from public sources "
-    "(Federal Reserve, ECB and U.S. EIA RSS, GDELT, U.S. EIA spot prices, "
-    "U.S. Treasury yields, Cboe VIX). Informational only — not investment advice."
+    "(Federal Reserve, ECB and U.S. EIA RSS, BBC News, The Guardian, Al Jazeera, "
+    "UN News and CNBC headlines, GDELT, U.S. EIA spot prices, U.S. Treasury "
+    "yields, Cboe VIX). Informational only — not investment advice."
 )
 
 FED_RSS_URL = "https://www.federalreserve.gov/feeds/press_all.xml"
 ECB_RSS_URL = "https://www.ecb.europa.eu/rss/press.html"
+WORLD_RSS_FEEDS = (
+    ("bbc", "BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+    ("guardian", "The Guardian", "https://www.theguardian.com/world/rss"),
+    ("aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+    ("un", "UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml"),
+    ("cnbc", "CNBC", "https://www.cnbc.com/id/20910258/device/rss/rss.html"),
+)
 EIA_RSS_FEEDS = (
     ("Today in Energy", "https://www.eia.gov/rss/todayinenergy.xml"),
     ("Press releases", "https://www.eia.gov/rss/press_rss.xml"),
@@ -86,7 +94,7 @@ TREASURY_CSV = (
 )
 VIX_CSV_URL = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 
-NEWS_SOURCE_IDS = ("fed", "ecb", "eia", "gdelt")
+NEWS_SOURCE_IDS = ("fed", "ecb", "eia", "bbc", "guardian", "aljazeera", "un", "cnbc", "gdelt")
 QUOTE_SOURCE_IDS = ("oil", "macro", "vol")
 QUOTE_ORDER = ("BRENT", "WTI", "US10Y", "US2Y", "VIX")
 QUOTE_SOURCE_BY_SYMBOL = {
@@ -96,7 +104,7 @@ QUOTE_SOURCE_BY_SYMBOL = {
     "US2Y": "macro",
     "VIX": "vol",
 }
-MAX_NEWS_ITEMS = 40
+MAX_NEWS_ITEMS = 90
 MAX_NEWS_PER_SOURCE = 10
 MAX_GDELT_ITEMS = 15
 MAX_ERROR_CHARS = 240
@@ -734,11 +742,29 @@ def main() -> int:
         except Exception as exc:  # keep the previous items for this source
             record(source_id, False, None, f"{type(exc).__name__}: {exc}")
 
-    feed = lambda: fetch_rss("fed", "Federal Reserve", FED_RSS_URL)
-    ecb = lambda: fetch_rss("ecb", "ECB", ECB_RSS_URL)
-    run_source("fed", feed, news_by_source, is_valid_news_item, "published_at")
-    run_source("ecb", ecb, news_by_source, is_valid_news_item, "published_at")
+    run_source(
+        "fed",
+        lambda: fetch_rss("fed", "Federal Reserve", FED_RSS_URL),
+        news_by_source,
+        is_valid_news_item,
+        "published_at",
+    )
+    run_source(
+        "ecb",
+        lambda: fetch_rss("ecb", "ECB", ECB_RSS_URL),
+        news_by_source,
+        is_valid_news_item,
+        "published_at",
+    )
     run_source("eia", fetch_eia_news, news_by_source, is_valid_news_item, "published_at")
+    for source_id, source_name, url in WORLD_RSS_FEEDS:
+        run_source(
+            source_id,
+            lambda sid=source_id, sname=source_name, feed_url=url: fetch_rss(sid, sname, feed_url),
+            news_by_source,
+            is_valid_news_item,
+            "published_at",
+        )
     run_source("gdelt", fetch_gdelt, news_by_source, is_valid_news_item, "published_at")
     run_source("oil", fetch_eia_oil, quotes_by_source, is_valid_quote_item, "observed_at")
     run_source("macro", fetch_treasury_macro, quotes_by_source, is_valid_quote_item, "observed_at")

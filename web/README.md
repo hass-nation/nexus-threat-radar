@@ -117,7 +117,8 @@ contenteditable fields:
 7. `lib/marketLive.ts` fetches IMF PortWatch chokepoint transits, Frankfurter
    (ECB) FX rates, CoinGecko crypto and USGS M≥4.5 earthquakes directly in the
    browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
-   EIA RSS, GDELT, EIA oil, U.S. Treasury yields, Cboe VIX) written by
+   U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC and GDELT
+   headlines, EIA oil, U.S. Treasury yields, Cboe VIX) written by
    `.github/workflows/market-snapshot.yml`. Each result carries its real source
    URL and freshness labels (`LIVE`, `STALE`, `AS OF <date>`, `ERROR`, `EMPTY`,
    `UNAVAILABLE`, `MISSING`); `lib/marketView.ts` holds the pure view helpers.
@@ -196,7 +197,7 @@ main bundle, the three.js chunk and the DuckDB assets.
   summarisation, SQL read-only guard, fuzzy palette matching, market data
   fetchers/mappers, snapshot normalization and freshness, market view helpers,
   and the committed market snapshot file.
-- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 23
+- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 24
   tests (parsers, GDELT retry rules, validation, content-change detection,
   failure retention); the same command runs in CI and in the snapshot job.
 - `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.

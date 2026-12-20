@@ -12,7 +12,7 @@ import { fmtAge, fmtUtcDateShort } from './format';
 import type { DataState } from './types';
 
 export const MARKET_NOTICE =
-  'Live public maritime and market data (IMF PortWatch, Frankfurter/ECB, CoinGecko, USGS) plus a scheduled static snapshot for news, oil and macro. Informational only — not investment advice.';
+  'Live public maritime and market data (IMF PortWatch, Frankfurter/ECB, CoinGecko, USGS) plus a scheduled static snapshot for news, oil, rates and VIX. Informational only — not investment advice.';
 
 const MARKET_SNAPSHOT_NOTICE =
   'Scheduled static snapshot refreshed by GitHub Actions from public sources. Informational only — not investment advice.';
@@ -660,7 +660,17 @@ export interface MarketSnapshot {
   sources: Record<string, SnapshotSourceStatus>;
 }
 
-export const SNAPSHOT_NEWS_SOURCE_IDS = ['fed', 'ecb', 'eia', 'gdelt'] as const;
+export const SNAPSHOT_NEWS_SOURCE_IDS = [
+  'fed',
+  'ecb',
+  'eia',
+  'bbc',
+  'guardian',
+  'aljazeera',
+  'un',
+  'cnbc',
+  'gdelt',
+] as const;
 export const SNAPSHOT_QUOTE_SOURCE_IDS = ['oil', 'macro', 'vol'] as const;
 export const SNAPSHOT_SOURCE_ORDER = [
   ...SNAPSHOT_NEWS_SOURCE_IDS,
@@ -685,6 +695,11 @@ const SNAPSHOT_SOURCE_LABELS: Record<string, string> = {
   fed: 'Federal Reserve',
   ecb: 'ECB',
   eia: 'U.S. EIA',
+  bbc: 'BBC News',
+  guardian: 'The Guardian',
+  aljazeera: 'Al Jazeera',
+  un: 'UN News',
+  cnbc: 'CNBC',
   gdelt: 'GDELT',
   oil: 'U.S. EIA oil',
   macro: 'U.S. Treasury',
