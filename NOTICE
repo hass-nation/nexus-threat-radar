@@ -5,6 +5,14 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Third-party data and components:
 
+- Public market, maritime and news data on the static site: IMF PortWatch
+  (https://portwatch.imf.org/), Frankfurter / ECB reference rates
+  (https://frankfurter.dev/), CoinGecko (https://www.coingecko.com/en/api),
+  USGS earthquakes (https://earthquake.usgs.gov/), Federal Reserve and ECB
+  press RSS, U.S. EIA RSS and spot price files (https://www.eia.gov/),
+  GDELT (https://www.gdeltproject.org/), U.S. Treasury yield curve
+  (https://home.treasury.gov/), Cboe VIX history (https://www.cboe.com/).
+  Informational only — not investment advice.
 - Aggregate telemetry: Cloudflare Radar API
   (https://developers.cloudflare.com/radar/), subject to Cloudflare's
   API terms and the permissions of the operator's API token. No

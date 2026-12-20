@@ -13,6 +13,9 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: '2', action: 'Open IODA outage alerts feed' },
   { keys: '3', action: 'Open BGP routing events feed' },
   { keys: '4', action: 'Open DuckDB-Wasm SQL console' },
+  { keys: '5', action: 'Open news headlines (scheduled snapshot)' },
+  { keys: '6', action: 'Open maritime chokepoints & USGS earthquakes' },
+  { keys: '7', action: 'Open markets, crypto & FX' },
   { keys: 'R', action: 'Load or exit historical replay' },
   { keys: '[  /  ]', action: 'Step replay backward / forward' },
   { keys: 'Space', action: 'Play or pause replay while active' },
@@ -83,6 +86,13 @@ export function HelpOverlay(props: HelpOverlayProps) {
                 <li>
                   <b>Outages & BGP:</b> IODA outage alerts are shown as published. BGP series uses RIPEstat update activity; no free
                   BGP hijack/leak event feed is configured. NEXUS does not independently verify source reports.
+                </li>
+                <li>
+                  <b>Markets, maritime & news:</b> IMF PortWatch chokepoint transits, Frankfurter (ECB) rates, CoinGecko
+                  crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Fed, ECB and U.S. EIA RSS, GDELT,
+                  EIA oil spot, U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by
+                  GitHub Actions. A failed source keeps its last good rows and is marked ERROR. Dated daily prints show
+                  their quote date. Informational only — not investment advice.
                 </li>
                 <li>
                   <b>Anomalies:</b> the Rust processor and local baseline rules use a modified z-score (median/MAD). Zero-MAD

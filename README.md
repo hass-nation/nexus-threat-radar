@@ -120,7 +120,13 @@ public-API mode (`VITE_LIVE_PUBLIC=1`): the browser fetches genuinely
 live, keyless feeds directly — IODA outage events and BGP visibility
 signals (Georgia Tech) plus RIPE RIS Live BGP announcements over
 WebSocket — labelled **LIVE PUBLIC FEED** with per-source provenance
-throughout. No synthetic snapshot is used on Pages. (A static demo
+throughout. No synthetic snapshot is used on Pages. It also shows a
+backend-free market layer: browser fetches of IMF PortWatch chokepoint
+transits, Frankfurter (ECB) rates, CoinGecko crypto and USGS M≥4.5
+earthquakes, plus a static snapshot committed by the scheduled
+`market-snapshot` workflow (Fed/ECB/EIA RSS, GDELT, EIA oil, U.S.
+Treasury yields, Cboe VIX) with per-source freshness labels; see
+[`docs/data-provenance.md`](docs/data-provenance.md) §2.3. (A static demo
 snapshot mode remains available locally via `VITE_STATIC_DEMO=1`.) For
 Cloudflare Radar data specifically, host `nexus-gateway` yourself
 (behind TLS + access control — it is a loopback-only service by

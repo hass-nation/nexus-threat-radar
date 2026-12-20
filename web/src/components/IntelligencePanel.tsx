@@ -12,10 +12,20 @@ import {
   summarizeBgpEvent,
 } from '../lib/format';
 import { LIVE_PUBLIC } from '../lib/api';
+import type { MarketOverview } from '../lib/marketLive';
 import { animateTabPane } from '../lib/motion';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
+import { MaritimePane, MarketsPane, NewsPane } from './MarketPanes';
 
-export type RightTab = 'ddos' | 'outages' | 'bgp' | 'country' | 'provenance';
+export type RightTab =
+  | 'ddos'
+  | 'outages'
+  | 'bgp'
+  | 'country'
+  | 'provenance'
+  | 'news'
+  | 'maritime'
+  | 'markets';
 export type DdosDirection = 'origin' | 'target';
 export type DdosLayer = 'L3' | 'L7';
 
@@ -31,6 +41,19 @@ export interface IntelligencePanelProps {
   onDdosLayer: (layer: DdosLayer) => void;
   ddosDirection: DdosDirection;
   onDdosDirection: (direction: DdosDirection) => void;
+  market: MarketOverview | null;
+  marketLoading: boolean;
+  marketError: string | null;
+  onMarketRetry: () => void;
+  selectedChokepoint: string | null;
+  onSelectChokepoint: (portid: string | null) => void;
+}
+
+interface TabDef {
+  id: RightTab;
+  label: string;
+  count?: number;
+  accent?: string;
 }
 
 interface CountryProfile {
@@ -109,6 +132,64 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
 
   const select = (cc: string | null) => props.onSelectCountry(cc);
 
+  const newsCount = () =>
+    props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.news.length ?? 0 : 0;
+  const chokepointCount = () =>
+    props.market?.portwatch.status === 'ok' ? props.market.portwatch.data?.length ?? 0 : 0;
+  const marketQuoteCount = () =>
+    props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.quotes.length ?? 0 : 0;
+
+  const tabs = createMemo<TabDef[]>(() => [
+    { id: 'ddos', label: 'DDOS/GEO' },
+    { id: 'outages', label: 'OUTAGES', count: outages().length },
+    { id: 'bgp', label: 'BGP', count: bgpEvents().length },
+    { id: 'country', label: 'COUNTRY', accent: props.selectedCountry ?? undefined },
+    { id: 'provenance', label: 'SOURCE', count: provenance().length },
+    { id: 'news', label: 'NEWS', count: newsCount() },
+    { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
+    { id: 'markets', label: 'MARKETS', count: marketQuoteCount() },
+  ]);
+
+  const isMarketTab = () =>
+    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'markets';
+  const headerChip = () => {
+    if (isMarketTab()) {
+      if (props.market) return { label: 'PUBLIC APIS · LIVE', tone: 'green' };
+      if (props.marketLoading) return { label: 'PUBLIC APIS · LOADING', tone: 'amber' };
+      return { label: 'PUBLIC APIS · OFFLINE', tone: 'red' };
+    }
+    return props.usingReplay
+      ? { label: 'REPLAY BUFFER', tone: 'amber' }
+      : { label: 'GATEWAY BUFFER', tone: 'green' };
+  };
+
+  function onTabKeyDown(event: KeyboardEvent, index: number): void {
+    const list = tabs();
+    let next = -1;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        next = (index + 1) % list.length;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        next = (index - 1 + list.length) % list.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = list.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const target = list[next];
+    props.onTab(target.id);
+    queueMicrotask(() => document.getElementById(`intel-tab-${target.id}`)?.focus());
+  }
+
   let paneHost: HTMLDivElement | undefined;
   let firstPane = true;
   createEffect(() => {
@@ -127,73 +208,47 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           <div class="panel-kicker">OBSERVATORY FEEDS</div>
           <h2 class="panel-title">INTELLIGENCE</h2>
         </div>
-        <span class="mini-chip" classList={{ 'tone-amber': props.usingReplay, 'tone-green': !props.usingReplay }}>
-          {props.usingReplay ? 'REPLAY BUFFER' : 'GATEWAY BUFFER'}
-        </span>
+        <span class={`mini-chip tone-${headerChip().tone}`}>{headerChip().label}</span>
       </header>
 
       <nav class="tab-bar" role="tablist" aria-label="Intelligence tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={props.tab === 'ddos'}
-          class="tab-button"
-          classList={{ active: props.tab === 'ddos' }}
-          onClick={() => props.onTab('ddos')}
-        >
-          DDOS/GEO
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={props.tab === 'outages'}
-          class="tab-button"
-          classList={{ active: props.tab === 'outages' }}
-          onClick={() => props.onTab('outages')}
-        >
-          OUTAGES
-          <span class="tab-count">{outages().length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={props.tab === 'bgp'}
-          class="tab-button"
-          classList={{ active: props.tab === 'bgp' }}
-          onClick={() => props.onTab('bgp')}
-        >
-          BGP
-          <span class="tab-count">{bgpEvents().length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={props.tab === 'country'}
-          class="tab-button"
-          classList={{ active: props.tab === 'country' }}
-          onClick={() => props.onTab('country')}
-        >
-          COUNTRY
-          <Show when={props.selectedCountry}>
-            <span class="tab-count accent">{props.selectedCountry}</span>
-          </Show>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={props.tab === 'provenance'}
-          class="tab-button"
-          classList={{ active: props.tab === 'provenance' }}
-          onClick={() => props.onTab('provenance')}
-        >
-          SOURCE
-          <span class="tab-count">{provenance().length}</span>
-        </button>
+        <For each={tabs()}>
+          {(tab, index) => (
+            <button
+              id={`intel-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={props.tab === tab.id}
+              aria-controls="intel-tabpanel"
+              aria-label={`${tab.label}${tab.count !== undefined ? `, ${tab.count} items` : ''}${tab.accent ? `, ${tab.accent} selected` : ''}`}
+              tabindex={props.tab === tab.id ? 0 : -1}
+              class="tab-button"
+              classList={{ active: props.tab === tab.id }}
+              onClick={() => props.onTab(tab.id)}
+              onKeyDown={(event) => onTabKeyDown(event, index())}
+            >
+              {tab.label}
+              <Show when={tab.count !== undefined}>
+                <span class="tab-count" aria-hidden="true">
+                  {tab.count}
+                </span>
+              </Show>
+              <Show when={tab.accent}>
+                <span class="tab-count accent" aria-hidden="true">
+                  {tab.accent}
+                </span>
+              </Show>
+            </button>
+          )}
+        </For>
       </nav>
 
       <div
+        id="intel-tabpanel"
         class="tab-content"
         role="tabpanel"
+        aria-labelledby={`intel-tab-${props.tab}`}
+        tabindex="0"
         ref={(el) => {
           paneHost = el;
         }}
@@ -741,6 +796,45 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
               </p>
             </div>
           </div>
+        </Show>
+
+        <Show when={props.tab === 'news'}>
+          <NewsPane
+            market={props.market}
+            loading={props.marketLoading}
+            error={props.marketError}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onMarketRetry}
+            selectedChokepoint={props.selectedChokepoint}
+            onSelectChokepoint={props.onSelectChokepoint}
+          />
+        </Show>
+
+        <Show when={props.tab === 'maritime'}>
+          <MaritimePane
+            market={props.market}
+            loading={props.marketLoading}
+            error={props.marketError}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onMarketRetry}
+            selectedChokepoint={props.selectedChokepoint}
+            onSelectChokepoint={props.onSelectChokepoint}
+          />
+        </Show>
+
+        <Show when={props.tab === 'markets'}>
+          <MarketsPane
+            market={props.market}
+            loading={props.marketLoading}
+            error={props.marketError}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onMarketRetry}
+            selectedChokepoint={props.selectedChokepoint}
+            onSelectChokepoint={props.onSelectChokepoint}
+          />
         </Show>
       </div>
     </section>

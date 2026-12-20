@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { formatValue } from '../lib/format';
+import { formatNumber, formatValue } from '../lib/format';
+import type { ChokepointTransit } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import {
   baseMapView,
@@ -19,6 +20,10 @@ export interface WorldMapProps {
   overview: Overview | null;
   selectedCountry: string | null;
   onSelectCountry: (cc: string | null) => void;
+  chokepoints: ChokepointTransit[];
+  showChokepoints: boolean;
+  selectedChokepoint: string | null;
+  onSelectChokepoint: (portid: string | null) => void;
 }
 
 interface CountryShare {
@@ -198,6 +203,20 @@ export function WorldMap(props: WorldMapProps) {
     return out;
   });
 
+  const chokepointMarkers = createMemo(() => {
+    if (!props.showChokepoints) return [];
+    const rows = props.chokepoints.filter(
+      (row): row is ChokepointTransit & { lat: number; lon: number } =>
+        row.lat !== null && row.lon !== null,
+    );
+    const max = rows.reduce((value, row) => Math.max(value, row.tanker_transits), 0);
+    return rows.map((row) => ({
+      ...row,
+      // Screen-size radius (px at zoom 1): square-root scale from 3 to 9 px.
+      radius: 3 + (max > 0 ? Math.sqrt(Math.max(0, row.tanker_transits) / max) : 0) * 6,
+    }));
+  });
+
   function screenToView(clientX: number, clientY: number): { vx: number; vy: number } {
     const rect = svgEl.getBoundingClientRect();
     const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
@@ -305,6 +324,23 @@ export function WorldMap(props: WorldMapProps) {
     });
   }
 
+  function hoverChokepoint(ev: MouseEvent, marker: ChokepointTransit): void {
+    if (drag) return;
+    setHover({
+      title: marker.portname,
+      lines: [
+        `${formatNumber(marker.tanker_transits, 0)} tanker transits (daily)`,
+        `${formatNumber(marker.total_transits, 0)} total transits${
+          marker.cargo_transits !== null
+            ? ` · ${formatNumber(marker.cargo_transits, 0)} cargo`
+            : ''
+        }`,
+        `DATE ${marker.date} · IMF PortWatch`,
+      ],
+      ...cardPosition(ev),
+    });
+  }
+
   return (
     <div class="world-map" ref={host}>
       <svg
@@ -314,7 +350,7 @@ export function WorldMap(props: WorldMapProps) {
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Flat world map with countries shaded by live country share and rings at reported outage locations. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile."
+        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -322,6 +358,7 @@ export function WorldMap(props: WorldMapProps) {
         onClick={() => {
           if (suppressClick) return;
           props.onSelectCountry(null);
+          props.onSelectChokepoint(null);
         }}
       >
         <For each={graticule}>
@@ -396,6 +433,36 @@ export function WorldMap(props: WorldMapProps) {
             }}
           </For>
         </g>
+
+        <Show when={chokepointMarkers().length > 0}>
+          <g class="map-chokepoints">
+            <For each={chokepointMarkers()}>
+              {(marker) => {
+                const [x, y] = projectLonLat(marker.lon, marker.lat);
+                const markerScale = view().w / MAP_WIDTH;
+                return (
+                  <circle
+                    class="map-chokepoint"
+                    classList={{
+                      selected: props.selectedChokepoint === marker.portid,
+                      zero: marker.tanker_transits <= 0,
+                    }}
+                    cx={x}
+                    cy={y}
+                    r={marker.radius * markerScale}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      if (suppressClick) return;
+                      props.onSelectChokepoint(marker.portid);
+                    }}
+                    onPointerMove={(ev) => hoverChokepoint(ev, marker)}
+                    onPointerLeave={() => setHover(null)}
+                  />
+                );
+              }}
+            </For>
+          </g>
+        </Show>
       </svg>
 
       <div class="map-zoom-controls" role="group" aria-label="Map zoom">

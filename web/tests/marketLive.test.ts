@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MARKET_CACHE_MS,
+  MARKET_SNAPSHOT_PROVENANCE_URL,
   MARKET_STALE_AFTER_MS,
+  MAX_SNAPSHOT_NEWS,
+  MAX_SNAPSHOT_QUOTES,
+  QUOTE_STALE_AFTER_MS,
+  SNAPSHOT_SOURCE_ORDER,
+  SNAPSHOT_SOURCE_STALE_AFTER_MS,
   assessFreshness,
   clearMarketCache,
   fetchCoinGeckoQuotes,
@@ -13,10 +19,15 @@ import {
   loadMarketSnapshot,
   mapCoinGeckoQuotes,
   mapFrankfurterRates,
+  mapPortWatchChokepointCoords,
   mapPortWatchChokepoints,
   mapUsgsEarthquakes,
   mapUsgsGeneratedAt,
   normalizeMarketSnapshot,
+  quoteFreshness,
+  snapshotSourceHealth,
+  snapshotSourceHealthList,
+  type SnapshotQuote,
 } from '../src/lib/marketLive';
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -160,6 +171,39 @@ describe('PortWatch chokepoint mapping', () => {
       tanker_capacity: 0,
     });
     expect(mapPortWatchChokepoints({ features: 'nope' })).toEqual([]);
+  });
+
+  it('joins reference coordinates from the PortWatch chokepoints layer', () => {
+    const coords = mapPortWatchChokepointCoords({
+      features: [
+        { attributes: { portid: 'chokepoint1', lat: 30.59, lon: 32.44 } },
+        { attributes: { portid: 'chokepoint2', lat: 999, lon: 0 } },
+        { attributes: { portid: 'chokepoint6', lat: 'nope', lon: 56.86 } },
+      ],
+    });
+    expect([...coords.keys()]).toEqual(['chokepoint1']);
+    const rows = mapPortWatchChokepoints(portwatchPayload(), coords);
+    expect(rows[0]).toMatchObject({ portid: 'chokepoint1', lat: 30.59, lon: 32.44 });
+    expect(rows[1]).toMatchObject({ portid: 'chokepoint2', lat: null, lon: null });
+  });
+
+  it('keeps transits when the chokepoint coordinate layer fails', async () => {
+    stubRoutes({
+      PortWatch_chokepoints_database: response(200, {
+        features: [{ attributes: { portid: 'chokepoint1', lat: 30.59, lon: 32.44 } }],
+      }),
+      'services9.arcgis.com': response(200, portwatchPayload()),
+    });
+    const withCoords = await fetchPortWatchChokepoints(NOW);
+    expect(withCoords.data?.[0]).toMatchObject({ portid: 'chokepoint1', lat: 30.59, lon: 32.44 });
+
+    stubRoutes({
+      PortWatch_chokepoints_database: () => response(503, {}),
+      'services9.arcgis.com': response(200, portwatchPayload()),
+    });
+    const noCoords = await fetchPortWatchChokepoints(NOW);
+    expect(noCoords.status).toBe('ok');
+    expect(noCoords.data?.[0]).toMatchObject({ portid: 'chokepoint1', lat: null, lon: null });
   });
 
   it('fetches PortWatch directly and labels the result with its observation date', async () => {
@@ -555,12 +599,13 @@ describe('market overview', () => {
     const first = await fetchMarketOverview(NOW);
     const second = await fetchMarketOverview(NOW + 1_000);
     expect(second).toBe(first);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    // Five sources; PortWatch makes two requests (transits and coordinates).
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     await fetchMarketOverview(NOW + MARKET_CACHE_MS + 1);
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(12);
     clearMarketCache();
     await fetchMarketOverview(NOW + 10);
-    expect(fetchMock).toHaveBeenCalledTimes(15);
+    expect(fetchMock).toHaveBeenCalledTimes(18);
   });
 
   it('records a missing snapshot without breaking other sources', async () => {
@@ -570,5 +615,128 @@ describe('market overview', () => {
     expect(overview.snapshot.status).toBe('missing');
     expect(overview.portwatch.status).toBe('ok');
     expect(overview.frankfurter.status).toBe('ok');
+  });
+});
+
+describe('snapshot contract and per-source freshness', () => {
+  it('rejects unknown or missing schema versions', () => {
+    const base = snapshotPayload(NOW);
+    expect(normalizeMarketSnapshot({ ...base, schema_version: 2 })).toBeNull();
+    expect(normalizeMarketSnapshot({ ...base, schema_version: undefined })).toBeNull();
+    expect(normalizeMarketSnapshot({ ...base, schema_version: '1' })).toBeNull();
+  });
+
+  it('caps over-long news and quote arrays at the runtime boundary', () => {
+    const base = snapshotPayload(NOW);
+    const manyNews = Array.from({ length: MAX_SNAPSHOT_NEWS + 5 }, (_, i) => ({
+      id: `fed:${i}`,
+      source_id: 'fed',
+      source: 'Federal Reserve',
+      title: `Headline ${i}`,
+      url: `https://example.com/${i}`,
+      published_at: NOW - i * 1000,
+    }));
+    const manyQuotes = Array.from({ length: MAX_SNAPSHOT_QUOTES + 3 }, (_, i) => ({
+      symbol: `S${i}`,
+      source_id: 'snapshot',
+      value: 1,
+    }));
+    const snapshot = normalizeMarketSnapshot({ ...base, news: manyNews, quotes: manyQuotes });
+    expect(snapshot?.news).toHaveLength(MAX_SNAPSHOT_NEWS);
+    expect(snapshot?.quotes).toHaveLength(MAX_SNAPSHOT_QUOTES);
+  });
+
+  it('points provenance at the GitHub snapshot file, not a relative asset path', async () => {
+    stubRoutes({
+      'data/market-snapshot.json': response(200, snapshotPayload(NOW - 60_000)),
+    });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.source_url).toBe(MARKET_SNAPSHOT_PROVENANCE_URL);
+    expect(result.source_url).toMatch(/^https:\/\//);
+  });
+
+  it('reports an unsupported schema_version as an error result', async () => {
+    stubRoutes({
+      'data/market-snapshot.json': response(200, { ...snapshotPayload(NOW), schema_version: 2 }),
+    });
+    const result = await loadMarketSnapshot(NOW);
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('schema_version');
+  });
+
+  it('reports per-source health honestly when one source failed', () => {
+    const snapshot = normalizeMarketSnapshot(snapshotPayload(NOW - 60_000))!;
+    const fed = snapshotSourceHealth(snapshot, 'fed', NOW);
+    expect(fed.status).toBe('ok');
+    expect(fed.freshness.state).toBe('live');
+    expect(fed.freshness.label).toBe('LIVE · T-1m');
+
+    const gdelt = snapshotSourceHealth(snapshot, 'gdelt', NOW);
+    expect(gdelt.status).toBe('error');
+    expect(gdelt.freshness.state).toBe('unavailable');
+    expect(gdelt.freshness.label).toBe('ERROR');
+    expect(gdelt.error).toBe('HTTP 429');
+
+    const missing = snapshotSourceHealth(snapshot, 'eia', NOW);
+    expect(missing.status).toBe('missing');
+    expect(missing.freshness.label).toBe('MISSING');
+  });
+
+  it('marks a snapshot source stale after three hours and keeps the last OK time on errors', () => {
+    const old = normalizeMarketSnapshot({
+      ...snapshotPayload(NOW - 60_000),
+      sources: {
+        fed: { status: 'ok', fetched_at: NOW - 4 * HOUR, observed_at: NOW - 4 * HOUR, error: null },
+        gdelt: {
+          status: 'error',
+          fetched_at: NOW - 30 * 60_000,
+          observed_at: NOW - 2 * HOUR,
+          error: 'HTTP 429',
+        },
+      },
+    })!;
+    const stale = snapshotSourceHealth(old, 'fed', NOW);
+    expect(stale.freshness.state).toBe('stale');
+    expect(stale.freshness.stale_after_ms).toBe(SNAPSHOT_SOURCE_STALE_AFTER_MS);
+
+    const failed = snapshotSourceHealth(old, 'gdelt', NOW);
+    expect(failed.status).toBe('error');
+    expect(failed.freshness.state).toBe('unavailable');
+    expect(failed.freshness.label).toBe('ERROR · last OK T-30m');
+    expect(failed.fetched_at).toBe(NOW - 30 * 60_000);
+  });
+
+  it('lists every known snapshot source in a fixed order, including missing ones', () => {
+    const snapshot = normalizeMarketSnapshot(snapshotPayload(NOW - 60_000))!;
+    const list = snapshotSourceHealthList(snapshot, NOW);
+    expect(list.map((entry) => entry.id)).toEqual([...SNAPSHOT_SOURCE_ORDER]);
+    expect(list.find((entry) => entry.id === 'eia')?.status).toBe('missing');
+    expect(list.find((entry) => entry.id === 'vol')?.status).toBe('missing');
+  });
+
+  it('labels daily quotes with their real as-of date, not LIVE', () => {
+    const friday = Date.UTC(2026, 11, 18);
+    const quote: SnapshotQuote = {
+      symbol: 'US10Y',
+      source_id: 'macro',
+      label: 'US 10Y Treasury yield',
+      value: 4.98,
+      unit: '%',
+      date: '2026-12-18',
+      observed_at: friday,
+      source: 'U.S. Treasury',
+    };
+    const sunday = Date.UTC(2026, 11, 20, 12, 0, 0);
+    const sundayFresh = quoteFreshness(quote, sunday);
+    expect(sundayFresh.state).toBe('live');
+    expect(sundayFresh.label).toBe('AS OF 18 DEC 2026');
+
+    const nextFriday = Date.UTC(2026, 11, 25, 12, 0, 0);
+    const stale = quoteFreshness(quote, nextFriday);
+    expect(stale.state).toBe('stale');
+    expect(stale.label).toBe('STALE · AS OF 18 DEC 2026');
+    expect(stale.stale_after_ms).toBe(QUOTE_STALE_AFTER_MS);
+
+    expect(quoteFreshness({ ...quote, observed_at: null }, sunday).label).toBe('UNAVAILABLE');
   });
 });

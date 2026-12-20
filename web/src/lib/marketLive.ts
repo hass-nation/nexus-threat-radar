@@ -3,12 +3,12 @@
 // Sources verified to allow direct browser fetches (CORS) are requested
 // directly: IMF PortWatch chokepoint transits, Frankfurter (ECB) FX rates,
 // CoinGecko crypto quotes and USGS earthquakes. Sources that block browsers
-// (news, oil, macro) are served from a static JSON snapshot refreshed by the
-// scheduled GitHub Actions workflow `.github/workflows/market-snapshot.yml`.
+// (news, oil, macro, VIX) are served from a static JSON snapshot refreshed by
+// the scheduled GitHub Actions workflow `.github/workflows/market-snapshot.yml`.
 // Every result carries its real source and a freshness label; failures stay
 // visible and no missing value is filled in.
 
-import { fmtAge } from './format';
+import { fmtAge, fmtUtcDateShort } from './format';
 import type { DataState } from './types';
 
 export const MARKET_NOTICE =
@@ -35,13 +35,30 @@ export const MARKET_STALE_AFTER_MS = {
   snapshot: 2 * HOUR_MS,
 } as const;
 
+/** Age limit before a source inside the snapshot is labelled STALE. */
+export const SNAPSHOT_SOURCE_STALE_AFTER_MS = 3 * HOUR_MS;
+
+/**
+ * Age limit for a dated daily quote (oil spot, Treasury yields, VIX). Five
+ * calendar days cover a weekend plus a Monday holiday; the label always shows
+ * the real quote date, never a fabricated intraday time.
+ */
+export const QUOTE_STALE_AFTER_MS = 5 * DAY_MS;
+
 export const MARKET_SNAPSHOT_URL = `${import.meta.env.BASE_URL}data/market-snapshot.json`;
+/** Human-readable source for snapshot provenance links (http, not a relative asset path). */
+export const MARKET_SNAPSHOT_PROVENANCE_URL =
+  'https://github.com/hass-nation/nexus-threat-radar/blob/main/web/data/market-snapshot.json';
+export const SUPPORTED_SNAPSHOT_SCHEMA_VERSION = 1;
 
 export const PORTWATCH_SOURCE_URL =
   'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query';
 export const PORTWATCH_DOCS_URL = 'https://portwatch.imf.org/';
 export const PORTWATCH_QUERY_URL =
-  `${PORTWATCH_SOURCE_URL}?where=1%3D1&outFields=date,portid,portname,n_tanker,n_cargo,n_total,capacity_tanker&orderByFields=date%20DESC&resultRecordCount=120&returnGeometry=false&f=json`;
+  `${PORTWATCH_SOURCE_URL}?where=1%3D1&outFields=date,portid,portname,n_tanker,n_cargo,n_total,capacity_tanker&orderByFields=date%20DESC&resultRecordCount=1000&returnGeometry=false&f=json`;
+/** Point layer with one reference coordinate per chokepoint (portid, lat, lon). */
+export const PORTWATCH_CHOKEPOINTS_URL =
+  'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/PortWatch_chokepoints_database/FeatureServer/0/query?where=1%3D1&outFields=portid,lat,lon&returnGeometry=false&f=json';
 
 export const FRANKFURTER_SOURCE_URL = 'https://api.frankfurter.dev/v1/latest';
 export const FRANKFURTER_DOCS_URL = 'https://frankfurter.dev/';
@@ -258,6 +275,31 @@ export interface ChokepointTransit {
   cargo_transits: number | null;
   total_transits: number;
   tanker_capacity: number | null;
+  /** Reference point from PortWatch_chokepoints_database; null when unavailable. */
+  lat: number | null;
+  lon: number | null;
+}
+
+export interface ChokepointCoord {
+  lat: number;
+  lon: number;
+}
+
+/** Map PortWatch_chokepoints_database rows to portid -> reference coordinate. */
+export function mapPortWatchChokepointCoords(raw: unknown): Map<string, ChokepointCoord> {
+  const coords = new Map<string, ChokepointCoord>();
+  const features = asRecord(raw).features;
+  if (!Array.isArray(features)) return coords;
+  for (const feature of features) {
+    const attrs = asRecord(asRecord(feature).attributes);
+    const portid = text(attrs.portid);
+    const lat = finiteNumber(attrs.lat);
+    const lon = finiteNumber(attrs.lon);
+    if (!portid || lat === null || lon === null) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    coords.set(portid, { lat, lon });
+  }
+  return coords;
 }
 
 /**
@@ -265,7 +307,10 @@ export interface ChokepointTransit {
  * keeping the newest date per portid. Rows without id, name, valid date or
  * tanker/total counts are dropped; zero counts are real values and are kept.
  */
-export function mapPortWatchChokepoints(raw: unknown): ChokepointTransit[] {
+export function mapPortWatchChokepoints(
+  raw: unknown,
+  coords: Map<string, ChokepointCoord> = new Map(),
+): ChokepointTransit[] {
   const features = asRecord(raw).features;
   if (!Array.isArray(features)) return [];
   const byPort = new Map<string, ChokepointTransit>();
@@ -278,6 +323,7 @@ export function mapPortWatchChokepoints(raw: unknown): ChokepointTransit[] {
     const tanker = finiteNumber(attrs.n_tanker);
     const total = finiteNumber(attrs.n_total);
     if (!portid || !portname || observedAt === null || tanker === null || total === null) continue;
+    const coord = coords.get(portid);
     const row: ChokepointTransit = {
       portid,
       portname,
@@ -287,6 +333,8 @@ export function mapPortWatchChokepoints(raw: unknown): ChokepointTransit[] {
       cargo_transits: finiteNumber(attrs.n_cargo),
       total_transits: total,
       tanker_capacity: finiteNumber(attrs.capacity_tanker),
+      lat: coord?.lat ?? null,
+      lon: coord?.lon ?? null,
     };
     const existing = byPort.get(portid);
     if (!existing || row.observed_at > existing.observed_at) byPort.set(portid, row);
@@ -300,7 +348,10 @@ export async function fetchPortWatchChokepoints(
   nowMs = Date.now(),
 ): Promise<MarketSourceResult<ChokepointTransit[]>> {
   try {
-    const raw = await requestJson(PORTWATCH_QUERY_URL, 15_000);
+    const [raw, coordRaw] = await Promise.all([
+      requestJson(PORTWATCH_QUERY_URL, 15_000),
+      requestJson(PORTWATCH_CHOKEPOINTS_URL, 12_000).catch(() => null),
+    ]);
     const apiError = asRecord(asRecord(raw).error);
     if (Object.keys(apiError).length > 0) {
       throw new MarketDataError(
@@ -308,7 +359,7 @@ export async function fetchPortWatchChokepoints(
         0,
       );
     }
-    const data = mapPortWatchChokepoints(raw);
+    const data = mapPortWatchChokepoints(raw, mapPortWatchChokepointCoords(coordRaw));
     const observedAt = data.reduce<number | null>(
       (max, row) => (max === null || row.observed_at > max ? row.observed_at : max),
       null,
@@ -609,6 +660,129 @@ export interface MarketSnapshot {
   sources: Record<string, SnapshotSourceStatus>;
 }
 
+export const SNAPSHOT_NEWS_SOURCE_IDS = ['fed', 'ecb', 'eia', 'gdelt'] as const;
+export const SNAPSHOT_QUOTE_SOURCE_IDS = ['oil', 'macro', 'vol'] as const;
+export const SNAPSHOT_SOURCE_ORDER = [
+  ...SNAPSHOT_NEWS_SOURCE_IDS,
+  ...SNAPSHOT_QUOTE_SOURCE_IDS,
+] as const;
+
+/** Caps applied at the runtime boundary; the script enforces larger limits. */
+export const MAX_SNAPSHOT_NEWS = 100;
+export const MAX_SNAPSHOT_QUOTES = 50;
+
+export interface SnapshotSourceHealth {
+  id: string;
+  label: string;
+  status: 'ok' | 'error' | 'missing';
+  fetched_at: number | null;
+  observed_at: number | null;
+  error: string | null;
+  freshness: Freshness;
+}
+
+const SNAPSHOT_SOURCE_LABELS: Record<string, string> = {
+  fed: 'Federal Reserve',
+  ecb: 'ECB',
+  eia: 'U.S. EIA',
+  gdelt: 'GDELT',
+  oil: 'U.S. EIA oil',
+  macro: 'U.S. Treasury',
+  vol: 'Cboe VIX',
+};
+
+function snapshotSourceLabel(sourceId: string): string {
+  return SNAPSHOT_SOURCE_LABELS[sourceId] ?? sourceId.toUpperCase();
+}
+
+/**
+ * Per-source truth inside the snapshot. A failed source is never shown as
+ * live, even when the snapshot-level fetched_at is recent because another
+ * source succeeded.
+ */
+export function snapshotSourceHealth(
+  snapshot: MarketSnapshot,
+  sourceId: string,
+  nowMs: number,
+): SnapshotSourceHealth {
+  const entry = snapshot.sources[sourceId];
+  const label = snapshotSourceLabel(sourceId);
+  if (!entry) {
+    return {
+      id: sourceId,
+      label,
+      status: 'missing',
+      fetched_at: null,
+      observed_at: null,
+      error: null,
+      freshness: {
+        state: 'unavailable',
+        age_ms: null,
+        stale_after_ms: SNAPSHOT_SOURCE_STALE_AFTER_MS,
+        observed_at: null,
+        label: 'MISSING',
+      },
+    };
+  }
+  if (entry.status === 'error') {
+    const lastOk = entry.fetched_at;
+    const ageMs = lastOk !== null ? Math.max(0, Math.trunc(nowMs - lastOk)) : null;
+    return {
+      id: sourceId,
+      label,
+      status: 'error',
+      fetched_at: lastOk,
+      observed_at: entry.observed_at,
+      error: entry.error,
+      freshness: {
+        state: 'unavailable',
+        age_ms: ageMs,
+        stale_after_ms: SNAPSHOT_SOURCE_STALE_AFTER_MS,
+        observed_at: lastOk,
+        label: lastOk !== null ? `ERROR · last OK ${fmtAge(lastOk, nowMs)}` : 'ERROR',
+      },
+    };
+  }
+  return {
+    id: sourceId,
+    label,
+    status: 'ok',
+    fetched_at: entry.fetched_at,
+    observed_at: entry.observed_at,
+    error: null,
+    freshness: assessFreshness(entry.fetched_at, nowMs, SNAPSHOT_SOURCE_STALE_AFTER_MS),
+  };
+}
+
+/** Health for every known snapshot source in fixed order; missing ones stay visible. */
+export function snapshotSourceHealthList(
+  snapshot: MarketSnapshot,
+  nowMs: number,
+): SnapshotSourceHealth[] {
+  return SNAPSHOT_SOURCE_ORDER.map((id) => snapshotSourceHealth(snapshot, id, nowMs));
+}
+
+/**
+ * Freshness label for a dated daily quote. It shows the real quote date and
+ * never says LIVE; market-closed days stay valid for five calendar days.
+ */
+export function quoteFreshness(quote: SnapshotQuote, nowMs: number): Freshness {
+  const observedAt = quote.observed_at;
+  if (typeof observedAt !== 'number' || !Number.isFinite(observedAt) || observedAt <= 0) {
+    return assessFreshness(null, nowMs, QUOTE_STALE_AFTER_MS);
+  }
+  const ageMs = Math.max(0, Math.trunc(nowMs - observedAt));
+  const fresh = ageMs <= QUOTE_STALE_AFTER_MS;
+  const dateLabel = fmtUtcDateShort(observedAt);
+  return {
+    state: fresh ? 'live' : 'stale',
+    age_ms: ageMs,
+    stale_after_ms: QUOTE_STALE_AFTER_MS,
+    observed_at: observedAt,
+    label: fresh ? `AS OF ${dateLabel}` : `STALE · AS OF ${dateLabel}`,
+  };
+}
+
 function positiveOrNull(value: unknown): number | null {
   const n = finiteNumber(value);
   return n !== null && n > 0 ? n : null;
@@ -617,6 +791,7 @@ function positiveOrNull(value: unknown): number | null {
 /** Normalize the Actions-written snapshot at the runtime boundary. */
 export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
   const rec = asRecord(raw);
+  if (rec.schema_version !== SUPPORTED_SNAPSHOT_SCHEMA_VERSION) return null;
   const fetchedAt = positiveOrNull(rec.fetched_at);
   if (fetchedAt === null) return null;
 
@@ -643,6 +818,7 @@ export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
     }
   }
   news.sort((a, b) => (b.published_at ?? 0) - (a.published_at ?? 0));
+  const cappedNews = news.slice(0, MAX_SNAPSHOT_NEWS);
 
   const quotes: SnapshotQuote[] = [];
   if (Array.isArray(rec.quotes)) {
@@ -678,12 +854,12 @@ export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
   }
 
   return {
-    schema_version: finiteNumber(rec.schema_version) ?? 1,
+    schema_version: SUPPORTED_SNAPSHOT_SCHEMA_VERSION,
     fetched_at: fetchedAt,
     checked_at: positiveOrNull(rec.checked_at),
     notice: text(rec.notice) || MARKET_SNAPSHOT_NOTICE,
-    news,
-    quotes,
+    news: cappedNews,
+    quotes: quotes.slice(0, MAX_SNAPSHOT_QUOTES),
     sources,
   };
 }
@@ -696,15 +872,19 @@ export async function loadMarketSnapshot(
   const staleAfter = MARKET_STALE_AFTER_MS.snapshot;
   try {
     const raw = await requestJson(MARKET_SNAPSHOT_URL, 10_000);
+    const version = asRecord(raw).schema_version;
+    if (version !== undefined && version !== SUPPORTED_SNAPSHOT_SCHEMA_VERSION) {
+      throw new MarketDataError(`unsupported snapshot schema_version (${String(version)})`, 0);
+    }
     const snapshot = normalizeMarketSnapshot(raw);
-    if (!snapshot) throw new MarketDataError('snapshot has no valid fetched_at', 0);
+    if (!snapshot) throw new MarketDataError('snapshot has no valid schema_version or fetched_at', 0);
     return {
       status: 'ok',
       data: snapshot,
       error: null,
       source,
       source_name: sourceName,
-      source_url: MARKET_SNAPSHOT_URL,
+      source_url: MARKET_SNAPSHOT_PROVENANCE_URL,
       fetched_at: snapshot.checked_at ?? snapshot.fetched_at,
       observed_at: snapshot.fetched_at,
       freshness: assessFreshness(snapshot.fetched_at, nowMs, staleAfter),
@@ -717,13 +897,13 @@ export async function loadMarketSnapshot(
         error: 'snapshot file is not published yet',
         source,
         source_name: sourceName,
-        source_url: MARKET_SNAPSHOT_URL,
+        source_url: MARKET_SNAPSHOT_PROVENANCE_URL,
         fetched_at: null,
         observed_at: null,
         freshness: assessFreshness(null, nowMs, staleAfter),
       };
     }
-    return errorResult(source, sourceName, MARKET_SNAPSHOT_URL, staleAfter, error);
+    return errorResult(source, sourceName, MARKET_SNAPSHOT_PROVENANCE_URL, staleAfter, error);
   }
 }
 

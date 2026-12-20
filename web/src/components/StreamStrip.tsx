@@ -173,6 +173,7 @@ export function StreamStrip(props: StreamStripProps) {
           <span><kbd>G</kbd> GLOBE</span>
           <span><kbd>1-3</kbd> FEEDS</span>
           <span><kbd>4</kbd> SQL</span>
+          <span><kbd>5-7</kbd> MARKET</span>
           <span><kbd>R</kbd> REPLAY</span>
           <span><kbd>F</kbd> OPS</span>
           <span><kbd>?</kbd> HELP</span>

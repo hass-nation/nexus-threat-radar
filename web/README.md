@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (54 tests, 7 files)
+npm test               # Vitest unit tests (10 files, 98 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -53,12 +53,18 @@ offline.
 - **Left column**: configurable defensive alert rules (persisted to
   `localStorage`) and the temporal replay engine.
 - **Center**: flat world map (default; countries shaded by live share, rings at
-  reported outage locations, hover details, click to select, wheel or button
-  zoom, drag to pan) with a MAP/GLOBE switch to the WebGPU Earth / Canvas2D
-  fallback, buffer metric strip, and three dense SVG trend charts (DShield daily attack records, DShield unique sources,
-  RIPEstat BGP activity for AS13335; legacy Cloudflare keys still supported).
+  reported outage locations, cyan PortWatch chokepoint markers sized by daily
+  tanker transits with a CHOKEPOINTS layer toggle, hover details, click to
+  select, wheel or button zoom, drag to pan) with a MAP/GLOBE switch to the
+  WebGPU Earth / Canvas2D fallback, a five-cell market ticker (Brent, WTI,
+  US 10Y, US 2Y, BTC), buffer metric strip, and three dense SVG trend charts
+  (DShield daily attack records, DShield unique sources, RIPEstat BGP activity
+  for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
-  country profiles, provenance/freshness.
+  country profiles, provenance/freshness, news headlines, maritime chokepoints
+  and USGS earthquakes, markets (snapshot quotes, crypto, FX, source status,
+  "not investment advice"). Market tabs poll every 65 s and keep the last
+  good data on failure.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
@@ -77,6 +83,7 @@ contenteditable fields:
 | `G` | Focus globe viewport |
 | `1` / `2` / `3` | Open DDoS-geo / outages / BGP intelligence tab |
 | `4` | Open DuckDB-Wasm SQL console |
+| `5` / `6` / `7` | Open news / maritime / markets intelligence tab |
 | `R` | Load or exit 24 h historical replay |
 | `[` / `]` | Step replay backward / forward |
 | `Space` | Play / pause replay while active |
@@ -107,7 +114,16 @@ contenteditable fields:
    (`lib/sqlGuard.ts`); queries execute in a browser worker and never reach the
    backend.
 6. `lib/wasm.ts` instantiates the Rust analytics engine and calls its raw ABI.
-7. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
+7. `lib/marketLive.ts` fetches IMF PortWatch chokepoint transits, Frankfurter
+   (ECB) FX rates, CoinGecko crypto and USGS M≥4.5 earthquakes directly in the
+   browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
+   EIA RSS, GDELT, EIA oil, U.S. Treasury yields, Cboe VIX) written by
+   `.github/workflows/market-snapshot.yml`. Each result carries its real source
+   URL and freshness labels (`LIVE`, `STALE`, `AS OF <date>`, `ERROR`, `EMPTY`,
+   `UNAVAILABLE`, `MISSING`); `lib/marketView.ts` holds the pure view helpers.
+   Chokepoint marker coordinates come from the PortWatch `PortWatch_chokepoints_database`
+   point layer and are only a map reference point, not vessel telemetry.
+8. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
    calls `createGlobeRenderer(canvas, { onStats, onError, onSelect })`,
    `update()`, `setSyntheticBenchmark()`, `runSyntheticBenchmark()`,
    `resetView()`, `focusCountry()` and `destroy()`.
@@ -172,12 +188,17 @@ main bundle, the three.js chunk and the DuckDB assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 7 files, 54 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 10 files, 98 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
   `vitest.config.ts` since the follow-up pass), gateway-client error
-  summarisation, SQL read-only guard, fuzzy palette matching.
+  summarisation, SQL read-only guard, fuzzy palette matching, market data
+  fetchers/mappers, snapshot normalization and freshness, market view helpers,
+  and the committed market snapshot file.
+- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 23
+  tests (parsers, GDELT retry rules, validation, content-change detection,
+  failure retention); the same command runs in CI and in the snapshot job.
 - `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.
 - Headless Edge checks at 1440×900 (software 2D fallback; no GPU):
   - Offline gateway: gateway-offline callout, empty charts, alert/replay panels
@@ -222,7 +243,10 @@ outage list), IODA `/v2/signals/raw` BGP visibility for US/DE/JP
 (charts), and RIPE RIS Live `wss://ris-live.ripe.net/v1/ws/` UPDATE
 announcements from RRC21 (BGP events, accumulated in-page) — labelled
 LIVE PUBLIC FEED with per-source provenance; the gateway stream client
-is disabled and replay reports no stored history. DuckDB-Wasm falls
+is disabled and replay reports no stored history. The market layer adds
+browser fetches of IMF PortWatch, Frankfurter, CoinGecko and USGS plus the
+committed static snapshot `data/market-snapshot.json`; see
+`docs/data-provenance.md` §2.3 for the contract and freshness rules. DuckDB-Wasm falls
 back to its single-threaded MVP bundle where `SharedArrayBuffer`
 (COOP/COEP) is unavailable, as on Pages. Cloudflare Radar data still
 requires hosting the Zig gateway separately (with a Radar token)

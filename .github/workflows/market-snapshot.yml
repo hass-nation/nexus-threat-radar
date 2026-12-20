@@ -1,11 +1,13 @@
 name: market-snapshot
 
-# Backend-free static snapshot for news, oil and macro data. The browser cannot
-# fetch these sources directly (no CORS or rate limits), so this scheduled job
-# writes web/data/market-snapshot.json and commits it to main. The push
-# triggers pages.yml, which rebuilds (sync-assets copies the snapshot into public)
-# and deploys the static site. No server runs.
-# A failed source keeps its last good data and is marked status "error".
+# Backend-free static snapshot for news, oil, macro and volatility data. The
+# browser cannot fetch these sources directly (no CORS or rate limits), so this
+# scheduled job writes web/data/market-snapshot.json and commits it to main when
+# the content changed (or when the file is older than two hours). A push made
+# with the built-in GITHUB_TOKEN does not start other workflows, so the job
+# dispatches pages.yml explicitly to rebuild and deploy the static site.
+# A failed source keeps its last good data and is marked status "error"; when
+# every source fails the job exits non-zero and keeps the previous snapshot.
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -33,7 +35,9 @@ jobs:
           python-version: '3.12'
       - name: Install XLS reader for EIA oil files
         run: pip install xlrd==2.0.1
-      - name: Fetch snapshot (news, oil, macro)
+      - name: Run snapshot script tests
+        run: python -m unittest discover -s scripts/tests -v
+      - name: Fetch snapshot (news, oil, macro, volatility)
         run: python scripts/fetch-market-snapshot.py
       - name: Commit snapshot when it changed and redeploy Pages
         env:
@@ -48,8 +52,19 @@ jobs:
             exit 0
           fi
           git commit -m "chore(market): refresh static market snapshot"
-          git pull --rebase origin main
-          git push
+          pushed=0
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push; then
+              pushed=1
+              break
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          if [ "$pushed" != "1" ]; then
+            echo "::error::Could not push the snapshot after 3 attempts"
+            exit 1
+          fi
           # A push made with the built-in GITHUB_TOKEN does not start other
           # workflows (pages.yml), so dispatch the Pages build explicitly.
           gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

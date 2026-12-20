@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { createGlobeRenderer } from '../gpu';
 import type { BenchmarkResult, GlobeRenderer, GlobeStats } from '../gpu/public-types';
 import { LIVE_PUBLIC } from '../lib/api';
+import type { ChokepointTransit } from '../lib/marketLive';
 import type { DataState, Overview } from '../lib/types';
 import { WorldMap } from './WorldMap';
 
@@ -16,7 +17,12 @@ export interface GlobeViewportProps {
   benchmarkResult: BenchmarkResult | null;
   benchmarkError: string | null;
   gatewayError: string | null;
+  chokepoints: ChokepointTransit[];
+  showChokepoints: boolean;
+  onToggleChokepoints: () => void;
+  selectedChokepoint: string | null;
   onSelectCountry: (cc: string | null) => void;
+  onSelectChokepoint: (portid: string | null) => void;
   onReady: (renderer: GlobeRenderer | null) => void;
   onStats: (stats: GlobeStats | null) => void;
   onError: (message: string) => void;
@@ -172,6 +178,10 @@ export function GlobeViewport(props: GlobeViewportProps) {
           overview={props.overview}
           selectedCountry={props.selectedCountry}
           onSelectCountry={props.onSelectCountry}
+          chokepoints={props.chokepoints}
+          showChokepoints={props.showChokepoints}
+          selectedChokepoint={props.selectedChokepoint}
+          onSelectChokepoint={props.onSelectChokepoint}
         />
       </Show>
       <div class="globe-scan" aria-hidden="true" />
@@ -208,6 +218,19 @@ export function GlobeViewport(props: GlobeViewportProps) {
               GLOBE
             </button>
           </div>
+          <Show when={activeView() === 'map'}>
+            <div class="globe-view-toggle layer-toggle" role="group" aria-label="Map layers">
+              <button
+                type="button"
+                classList={{ active: props.showChokepoints }}
+                aria-pressed={props.showChokepoints}
+                onClick={() => props.onToggleChokepoints()}
+                title="Show or hide IMF PortWatch chokepoint transits (map view only)"
+              >
+                CHOKEPOINTS
+              </button>
+            </div>
+          </Show>
         </Show>
         <div class="gpu-line">
           <span class="gpu-key">GPU</span>
@@ -235,7 +258,9 @@ export function GlobeViewport(props: GlobeViewportProps) {
         </div>
         <div class="globe-legend-note">
           {activeView() === 'map'
-            ? 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE'
+            ? props.showChokepoints
+              ? 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE · CYAN = PORTWATCH CHOKEPOINT TRANSITS'
+              : 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE'
             : 'H3 RES 3 HEX OVERLAY · NATURAL EARTH LABEL POINTS'}
         </div>
         <div class="globe-legend-row secondary">
@@ -243,6 +268,10 @@ export function GlobeViewport(props: GlobeViewportProps) {
           <span class="legend-label">AGGREGATE FLOWS</span>
           <span class="legend-line hex" aria-hidden="true" />
           <span class="legend-label">OUTAGE MARKERS</span>
+          <Show when={activeView() === 'map' && props.showChokepoints}>
+            <span class="legend-dot chokepoint" aria-hidden="true" />
+            <span class="legend-label">CHOKEPOINT TRANSITS · SIZE = TANKERS</span>
+          </Show>
         </div>
       </div>
 

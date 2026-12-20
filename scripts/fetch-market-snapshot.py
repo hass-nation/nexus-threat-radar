@@ -9,12 +9,19 @@ site serves it from its own origin:
 
   fed    Federal Reserve press releases RSS
   ecb    ECB press releases RSS
+  eia    U.S. EIA Today in Energy + press releases RSS
   gdelt  GDELT DOC 2.0 API (best effort; slow and rate-limited)
   oil    U.S. EIA daily spot prices, Brent + WTI (legacy .xls, keyless)
   macro  U.S. Treasury daily par yield curve, 10Y + 2Y (CSV, keyless)
+  vol    Cboe VIX daily close history (CSV, keyless)
 
 A failed source keeps the last good data from the previous snapshot and is
-marked status "error" with its error text; nothing is invented. Usage:
+marked status "error" with its error text; nothing is invented. The script
+does not rewrite the file when the content is unchanged and the previous file
+was written less than two hours ago, so quiet runs do not create commits.
+When every source fails, the previous file is kept and the script exits 1.
+
+Usage:
 
   python scripts/fetch-market-snapshot.py [output-path]
 
@@ -27,6 +34,8 @@ import csv
 import hashlib
 import io
 import json
+import math
+import re
 import sys
 import time
 import urllib.error
@@ -45,19 +54,27 @@ UA = (
     "+https://github.com/hass-nation/nexus-threat-radar)"
 )
 
+SCHEMA_VERSION = 1
+
 SNAPSHOT_NOTICE = (
     "Scheduled static snapshot refreshed by GitHub Actions from public sources "
-    "(Federal Reserve and ECB RSS, GDELT, U.S. EIA, U.S. Treasury). "
-    "Informational only — not investment advice."
+    "(Federal Reserve, ECB and U.S. EIA RSS, GDELT, U.S. EIA spot prices, "
+    "U.S. Treasury yields, Cboe VIX). Informational only — not investment advice."
 )
 
 FED_RSS_URL = "https://www.federalreserve.gov/feeds/press_all.xml"
 ECB_RSS_URL = "https://www.ecb.europa.eu/rss/press.html"
+EIA_RSS_FEEDS = (
+    ("Today in Energy", "https://www.eia.gov/rss/todayinenergy.xml"),
+    ("Press releases", "https://www.eia.gov/rss/press_rss.xml"),
+)
 GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_QUERY = (
-    '(oil OR OPEC OR tanker OR "central bank" OR inflation OR tariffs '
-    'OR sanctions OR "interest rates") sourcelang:english'
+    '("oil prices" OR "crude oil" OR OPEC OR tanker OR "central bank" '
+    'OR "interest rates" OR inflation OR tariffs OR sanctions '
+    'OR "Federal Reserve") sourcelang:english'
 )
+GDELT_TIMESPAN = "24h"
 EIA_SERIES = (
     ("BRENT", "Brent crude spot (Europe)", "https://www.eia.gov/dnav/pet/hist_xls/RBRTEd.xls"),
     ("WTI", "WTI crude spot (Cushing)", "https://www.eia.gov/dnav/pet/hist_xls/RWTCd.xls"),
@@ -67,13 +84,27 @@ TREASURY_CSV = (
     "daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve"
     "&field_tdr_date_value={year}&page&_format=csv"
 )
+VIX_CSV_URL = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 
-NEWS_SOURCE_IDS = ("fed", "ecb", "gdelt")
-QUOTE_SOURCE_IDS = ("oil", "macro")
-QUOTE_ORDER = ("BRENT", "WTI", "US10Y", "US2Y")
+NEWS_SOURCE_IDS = ("fed", "ecb", "eia", "gdelt")
+QUOTE_SOURCE_IDS = ("oil", "macro", "vol")
+QUOTE_ORDER = ("BRENT", "WTI", "US10Y", "US2Y", "VIX")
+QUOTE_SOURCE_BY_SYMBOL = {
+    "BRENT": "oil",
+    "WTI": "oil",
+    "US10Y": "macro",
+    "US2Y": "macro",
+    "VIX": "vol",
+}
 MAX_NEWS_ITEMS = 40
 MAX_NEWS_PER_SOURCE = 10
 MAX_GDELT_ITEMS = 15
+MAX_ERROR_CHARS = 240
+# Rewrite the file at least this often so checked_at/fetched_at stay current
+# even when the source content did not change.
+MAX_SNAPSHOT_REFRESH_MS = 2 * 60 * 60 * 1000
+
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def now_ms() -> int:
@@ -130,13 +161,33 @@ def item_id(source_id: str, key: str) -> str:
     return f"{source_id}:{digest}"
 
 
+def is_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def is_http_url(value: object) -> bool:
+    return isinstance(value, str) and value.startswith(("http://", "https://"))
+
+
+def finite_float(value: object) -> float | None:
+    try:
+        number = float(str(value or "").strip())
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 # --------------------------------------------------------------------------
 # News sources
 # --------------------------------------------------------------------------
 
 
-def fetch_rss(source_id: str, source_name: str, url: str) -> list[dict]:
-    raw = http_get(url, timeout=30)
+def parse_rss_xml(
+    raw: bytes,
+    source_id: str,
+    source_name: str,
+    limit: int = MAX_NEWS_PER_SOURCE,
+) -> list[dict]:
     root = ET.fromstring(raw)
     items: list[dict] = []
     for elem in root.iter():
@@ -160,54 +211,43 @@ def fetch_rss(source_id: str, source_name: str, url: str) -> list[dict]:
                 "language": "English",
             }
         )
-        if len(items) >= MAX_NEWS_PER_SOURCE:
-            break
     items.sort(key=lambda i: i.get("published_at") or 0, reverse=True)
-    return items
+    return items[:limit]
 
 
-def fetch_gdelt() -> list[dict]:
-    params = urllib.parse.urlencode(
-        {
-            "query": GDELT_QUERY,
-            "mode": "artlist",
-            "maxrecords": str(MAX_GDELT_ITEMS),
-            "format": "json",
-            "sort": "datedesc",
-        }
-    )
-    url = f"{GDELT_URL}?{params}"
-    payload: dict | None = None
-    last_error = ""
-    # GDELT is slow (10-20 s) and rate-limits to roughly one request per 5 s.
-    # Retry on 429 or network errors with backoff; the workflow runs it alone.
-    for attempt, wait in enumerate((0, 25, 45)):
-        if wait:
-            time.sleep(wait)
-        try:
-            raw = http_get(url, timeout=60)
-            parsed = json.loads(raw.decode("utf-8", errors="replace"))
-            if not isinstance(parsed, dict):
-                raise ValueError("GDELT response is not a JSON object")
-            payload = parsed
-            break
-        except urllib.error.HTTPError as exc:
-            last_error = f"HTTP {exc.code}"
-            if exc.code == 429 and attempt < 2:
-                continue
-            raise RuntimeError(f"GDELT {last_error}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            last_error = str(exc)[:160]
-            if attempt < 2:
-                continue
-            raise RuntimeError(f"GDELT {last_error}") from exc
-    if payload is None:
-        raise RuntimeError(f"GDELT failed: {last_error or 'no response'}")
+def fetch_rss(source_id: str, source_name: str, url: str) -> list[dict]:
+    raw = http_get(url, timeout=30)
+    return parse_rss_xml(raw, source_id, source_name)
 
+
+def fetch_eia_news() -> list[dict]:
     items: list[dict] = []
+    errors: list[str] = []
+    for feed_name, url in EIA_RSS_FEEDS:
+        try:
+            items.extend(fetch_rss("eia", "U.S. EIA", url))
+        except Exception as exc:  # one EIA feed failing must not hide the other
+            errors.append(f"{feed_name}: {type(exc).__name__}: {exc}")
+    if not items:
+        raise RuntimeError("; ".join(errors) or "EIA RSS returned no items")
+    deduped: list[dict] = []
+    seen: set[str] = set()
+    for item in sorted(items, key=lambda i: i.get("published_at") or 0, reverse=True):
+        url = str(item.get("url") or "")
+        if url in seen:
+            continue
+        seen.add(url)
+        deduped.append(item)
+        if len(deduped) >= MAX_NEWS_PER_SOURCE:
+            break
+    return deduped
+
+
+def parse_gdelt_payload(payload: dict) -> list[dict]:
     articles = payload.get("articles")
     if not isinstance(articles, list):
         raise RuntimeError("GDELT response has no articles list")
+    items: list[dict] = []
     for article in articles:
         if not isinstance(article, dict):
             continue
@@ -229,14 +269,46 @@ def fetch_gdelt() -> list[dict]:
                 "language": str(article.get("language") or "").strip() or None,
             }
         )
-        if len(items) >= MAX_GDELT_ITEMS:
-            break
     items.sort(key=lambda i: i.get("published_at") or 0, reverse=True)
-    return items
+    return items[:MAX_GDELT_ITEMS]
+
+
+def fetch_gdelt() -> list[dict]:
+    params = urllib.parse.urlencode(
+        {
+            "query": GDELT_QUERY,
+            "mode": "artlist",
+            "maxrecords": str(MAX_GDELT_ITEMS),
+            "timespan": GDELT_TIMESPAN,
+            "format": "json",
+            "sort": "datedesc",
+        }
+    )
+    url = f"{GDELT_URL}?{params}"
+    last_error = ""
+    # GDELT is slow (10-20 s) and rate-limits aggressively. Retry only on 429,
+    # 5xx, network errors and bad JSON; other HTTP errors fail at once.
+    for attempt, wait in enumerate((0, 25, 45)):
+        if wait:
+            time.sleep(wait)
+        try:
+            raw = http_get(url, timeout=60)
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+            if not isinstance(parsed, dict):
+                raise ValueError("GDELT response is not a JSON object")
+            return parse_gdelt_payload(parsed)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 and exc.code < 500:
+                raise RuntimeError(f"GDELT HTTP {exc.code}") from exc
+            last_error = f"HTTP {exc.code}"
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            last_error = str(exc)[:160]
+        if attempt == 2:
+            raise RuntimeError(f"GDELT {last_error}")
 
 
 # --------------------------------------------------------------------------
-# Oil (U.S. EIA legacy .xls) and macro (U.S. Treasury CSV)
+# Oil (U.S. EIA legacy .xls), macro (U.S. Treasury CSV, Cboe VIX CSV)
 # --------------------------------------------------------------------------
 
 
@@ -298,10 +370,7 @@ def fetch_eia_oil() -> list[dict]:
     return quotes
 
 
-def fetch_treasury_macro() -> list[dict]:
-    year = datetime.now(timezone.utc).year
-    url = TREASURY_CSV.format(year=year)
-    raw = http_get(url, timeout=45).decode("utf-8-sig", errors="replace")
+def parse_treasury_quotes(raw: str) -> list[dict]:
     reader = csv.DictReader(io.StringIO(raw))
     if not reader.fieldnames:
         raise RuntimeError("Treasury CSV has no header")
@@ -319,6 +388,10 @@ def fetch_treasury_macro() -> list[dict]:
             dt = datetime.strptime(date_text, "%m/%d/%Y")
         except ValueError:
             continue
+        # Skip rows without any yield value (for example a header-only date
+        # row before the first published print).
+        if finite_float(row.get(ten_key)) is None and finite_float(row.get(two_key)) is None:
+            continue
         if latest is None or dt > latest[0]:
             latest = (dt, row)
     if latest is None:
@@ -331,9 +404,8 @@ def fetch_treasury_macro() -> list[dict]:
         ("US10Y", ten_key, "US 10Y Treasury yield"),
         ("US2Y", two_key, "US 2Y Treasury yield"),
     ):
-        try:
-            value = float(str(row.get(column) or "").strip())
-        except ValueError:
+        value = finite_float(row.get(column))
+        if value is None:
             continue
         quotes.append(
             {
@@ -352,9 +424,233 @@ def fetch_treasury_macro() -> list[dict]:
     return quotes
 
 
+def fetch_treasury_macro() -> list[dict]:
+    year = datetime.now(timezone.utc).year
+    errors: list[str] = []
+    # Around 1 January the current-year file can still be empty; fall back to
+    # the previous year's file instead of failing the source.
+    for candidate in (year, year - 1):
+        url = TREASURY_CSV.format(year=candidate)
+        try:
+            raw = http_get(url, timeout=45).decode("utf-8-sig", errors="replace")
+            return parse_treasury_quotes(raw)
+        except Exception as exc:
+            errors.append(f"{candidate}: {type(exc).__name__}: {exc}")
+    raise RuntimeError("Treasury CSV unavailable: " + "; ".join(errors)[:180])
+
+
+def parse_vix_csv(raw: str) -> tuple[str, float]:
+    reader = csv.DictReader(io.StringIO(raw))
+    if not reader.fieldnames:
+        raise RuntimeError("VIX CSV has no header")
+    fields = {name.strip().upper(): name for name in reader.fieldnames if name}
+    date_key = fields.get("DATE")
+    close_key = fields.get("CLOSE")
+    if not date_key or not close_key:
+        raise RuntimeError("VIX CSV header changed")
+
+    latest: tuple[datetime, float] | None = None
+    for row in reader:
+        date_text = str(row.get(date_key) or "").strip()
+        try:
+            dt = datetime.strptime(date_text, "%m/%d/%Y")
+        except ValueError:
+            continue
+        value = finite_float(row.get(close_key))
+        if value is None:
+            continue
+        if latest is None or dt > latest[0]:
+            latest = (dt, value)
+    if latest is None:
+        raise RuntimeError("VIX CSV has no valid rows")
+    dt, value = latest
+    return dt.strftime("%Y-%m-%d"), value
+
+
+def fetch_cboe_vix() -> list[dict]:
+    raw = http_get(VIX_CSV_URL, timeout=45).decode("utf-8-sig", errors="replace")
+    date_str, close = parse_vix_csv(raw)
+    return [
+        {
+            "symbol": "VIX",
+            "source_id": "vol",
+            "label": "Cboe volatility index (VIX)",
+            "value": round(close, 3),
+            "unit": "points",
+            "date": date_str,
+            "observed_at": date_str_to_ms(date_str),
+            "source": "Cboe",
+        }
+    ]
+
+
 # --------------------------------------------------------------------------
-# Snapshot assembly
+# Snapshot validation, retention and change detection
 # --------------------------------------------------------------------------
+
+
+def is_valid_news_item(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    if item.get("source_id") not in NEWS_SOURCE_IDS:
+        return False
+    for key in ("id", "source", "title"):
+        if not isinstance(item.get(key), str) or not item[key].strip():
+            return False
+    if not is_http_url(item.get("url")):
+        return False
+    published = item.get("published_at")
+    if published is not None and not is_positive_int(published):
+        return False
+    for key in ("domain", "country", "language"):
+        if item.get(key) is not None and not isinstance(item.get(key), str):
+            return False
+    return True
+
+
+def is_valid_quote_item(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    symbol = item.get("symbol")
+    if symbol not in QUOTE_ORDER:
+        return False
+    if item.get("source_id") != QUOTE_SOURCE_BY_SYMBOL[str(symbol)]:
+        return False
+    for key in ("label", "unit", "source", "date"):
+        if not isinstance(item.get(key), str) or not item[key].strip():
+            return False
+    if not DATE_RE.match(str(item.get("date"))):
+        return False
+    value = item.get("value")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return False
+    return is_positive_int(item.get("observed_at"))
+
+
+def valid_source_entry(source_id: str, entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("status") not in ("ok", "error"):
+        return False
+    fetched = entry.get("fetched_at")
+    if fetched is not None and not is_positive_int(fetched):
+        return False
+    observed = entry.get("observed_at")
+    if observed is not None and not is_positive_int(observed):
+        return False
+    error = entry.get("error")
+    if error is not None and (not isinstance(error, str) or len(error) > MAX_ERROR_CHARS):
+        return False
+    if entry["status"] == "ok" and fetched is None:
+        return False
+    return source_id in NEWS_SOURCE_IDS or source_id in QUOTE_SOURCE_IDS
+
+
+def validate_snapshot(snapshot: object) -> None:
+    """Raise ValueError when the snapshot breaks the published contract."""
+    if not isinstance(snapshot, dict):
+        raise ValueError("snapshot must be a JSON object")
+    if snapshot.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"schema_version must be {SCHEMA_VERSION}")
+    for key in ("fetched_at", "checked_at"):
+        if not is_positive_int(snapshot.get(key)):
+            raise ValueError(f"{key} must be a positive epoch ms integer")
+    if not isinstance(snapshot.get("notice"), str) or not snapshot["notice"].strip():
+        raise ValueError("notice must be a non-empty string")
+
+    sources = snapshot.get("sources")
+    if not isinstance(sources, dict):
+        raise ValueError("sources must be an object")
+    expected_sources = set(NEWS_SOURCE_IDS) | set(QUOTE_SOURCE_IDS)
+    if set(sources) != expected_sources:
+        raise ValueError(
+            "sources must list exactly " + ", ".join(sorted(expected_sources))
+        )
+    for source_id, entry in sources.items():
+        if not valid_source_entry(source_id, entry):
+            raise ValueError(f"sources.{source_id} is invalid")
+
+    news = snapshot.get("news")
+    if not isinstance(news, list):
+        raise ValueError("news must be a list")
+    if len(news) > MAX_NEWS_ITEMS:
+        raise ValueError(f"news has more than {MAX_NEWS_ITEMS} items")
+    seen_urls: set[str] = set()
+    for index, item in enumerate(news):
+        if not is_valid_news_item(item):
+            raise ValueError(f"news[{index}] is invalid")
+        url = str(item["url"]).strip().lower()
+        if url in seen_urls:
+            raise ValueError(f"news[{index}] duplicates a URL")
+        seen_urls.add(url)
+
+    quotes = snapshot.get("quotes")
+    if not isinstance(quotes, list):
+        raise ValueError("quotes must be a list")
+    if len(quotes) > len(QUOTE_ORDER):
+        raise ValueError("quotes has more items than supported symbols")
+    order = {symbol: index for index, symbol in enumerate(QUOTE_ORDER)}
+    previous_rank = -1
+    seen_symbols: set[str] = set()
+    for index, item in enumerate(quotes):
+        if not is_valid_quote_item(item):
+            raise ValueError(f"quotes[{index}] is invalid")
+        symbol = str(item["symbol"])
+        if symbol in seen_symbols:
+            raise ValueError(f"quotes[{index}] duplicates {symbol}")
+        seen_symbols.add(symbol)
+        rank = order[symbol]
+        if rank < previous_rank:
+            raise ValueError("quotes are not in QUOTE_ORDER")
+        previous_rank = rank
+
+    # Raises ValueError for NaN or Infinity, which are not valid JSON.
+    json.dumps(snapshot, allow_nan=False)
+
+
+def content_signature(snapshot: object) -> dict | None:
+    """Fields that describe real content; volatile fetch/check times excluded."""
+    if not isinstance(snapshot, dict):
+        return None
+    sources = snapshot.get("sources")
+    if not isinstance(sources, dict):
+        return None
+    source_sig: dict[str, dict] = {}
+    for source_id, entry in sources.items():
+        if not isinstance(entry, dict):
+            return None
+        source_sig[str(source_id)] = {
+            "status": entry.get("status"),
+            "observed_at": entry.get("observed_at"),
+            "error": entry.get("error"),
+        }
+    return {
+        "schema_version": snapshot.get("schema_version"),
+        "notice": snapshot.get("notice"),
+        "sources": source_sig,
+        "news": snapshot.get("news"),
+        "quotes": snapshot.get("quotes"),
+    }
+
+
+def should_write_snapshot(previous: object, candidate: object, now: int) -> tuple[bool, str]:
+    """Decide whether to rewrite the snapshot file.
+
+    Skips the write when the real content is unchanged and the previous file
+    was written less than MAX_SNAPSHOT_REFRESH_MS ago. A full rewrite after
+    that window keeps checked_at/fetched_at truthful for the deployed site.
+    """
+    if not isinstance(previous, dict):
+        return True, "no previous snapshot"
+    try:
+        validate_snapshot(previous)
+    except ValueError:
+        return True, "previous snapshot invalid"
+    if content_signature(previous) != content_signature(candidate):
+        return True, "content changed"
+    if now - int(previous["checked_at"]) >= MAX_SNAPSHOT_REFRESH_MS:
+        return True, "refresh window elapsed"
+    return False, "content unchanged"
 
 
 def load_previous(path: Path) -> dict:
@@ -366,27 +662,44 @@ def load_previous(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def previous_rows(previous: dict) -> tuple[dict, dict[str, list[dict]], dict[str, list[dict]]]:
+    """Keep only valid rows from the previous file so bad data cannot persist."""
+    raw_sources = previous.get("sources") if isinstance(previous.get("sources"), dict) else {}
+    prev_sources = {
+        source_id: entry
+        for source_id, entry in raw_sources.items()
+        if valid_source_entry(source_id, entry)
+    }
+
+    news_by_source: dict[str, list[dict]] = {source_id: [] for source_id in NEWS_SOURCE_IDS}
+    raw_news = previous.get("news") if isinstance(previous.get("news"), list) else []
+    for item in raw_news:
+        if is_valid_news_item(item):
+            news_by_source[item["source_id"]].append(item)
+
+    quotes_by_source: dict[str, list[dict]] = {source_id: [] for source_id in QUOTE_SOURCE_IDS}
+    raw_quotes = previous.get("quotes") if isinstance(previous.get("quotes"), list) else []
+    for quote in raw_quotes:
+        if is_valid_quote_item(quote):
+            quotes_by_source[quote["source_id"]].append(quote)
+    return prev_sources, news_by_source, quotes_by_source
+
+
+# --------------------------------------------------------------------------
+# Snapshot assembly
+# --------------------------------------------------------------------------
+
+
 def main() -> int:
     out_path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_OUT
     previous = load_previous(out_path)
-    prev_sources = previous.get("sources") if isinstance(previous.get("sources"), dict) else {}
-    prev_news = previous.get("news") if isinstance(previous.get("news"), list) else []
-    prev_quotes = previous.get("quotes") if isinstance(previous.get("quotes"), list) else []
-
-    news_by_source: dict[str, list[dict]] = {source_id: [] for source_id in NEWS_SOURCE_IDS}
-    for item in prev_news:
-        if isinstance(item, dict) and item.get("source_id") in news_by_source:
-            news_by_source[item["source_id"]].append(item)
-    quotes_by_source: dict[str, list[dict]] = {source_id: [] for source_id in QUOTE_SOURCE_IDS}
-    for quote in prev_quotes:
-        if isinstance(quote, dict) and quote.get("source_id") in quotes_by_source:
-            quotes_by_source[quote["source_id"]].append(quote)
+    prev_sources, news_by_source, quotes_by_source = previous_rows(previous)
 
     now = now_ms()
     sources_out: dict[str, dict] = {}
 
     def record(source_id: str, ok: bool, observed_at: int | None, error: str | None) -> None:
-        old = prev_sources.get(source_id) if isinstance(prev_sources.get(source_id), dict) else {}
+        old = prev_sources.get(source_id, {})
         if ok:
             sources_out[source_id] = {
                 "status": "ok",
@@ -396,42 +709,44 @@ def main() -> int:
             }
             print(f"[market-snapshot] {source_id}: ok")
         else:
+            snippet = (error or "source failed")[:MAX_ERROR_CHARS]
             sources_out[source_id] = {
                 "status": "error",
                 "fetched_at": old.get("fetched_at"),
                 "observed_at": old.get("observed_at"),
-                "error": (error or "source failed")[:240],
+                "error": snippet,
             }
             print(f"[market-snapshot] {source_id}: ERROR {error}")
+            print(f"::warning::[market-snapshot] {source_id} failed: {snippet[:160]}")
 
-    def run_news(source_id: str, fetch) -> None:
+    def run_source(source_id: str, fetch, target: dict, is_valid, time_key: str) -> None:
         try:
             items = fetch()
             if not items:
                 raise RuntimeError("source returned no items")
-            items.sort(key=lambda i: i.get("published_at") or 0, reverse=True)
-            news_by_source[source_id] = items
-            observed = max((item.get("published_at") or 0) for item in items) or now
+            items.sort(key=lambda item: item.get(time_key) or 0, reverse=True)
+            valid = [item for item in items if is_valid(item)]
+            if not valid:
+                raise RuntimeError("source returned no valid items")
+            target[source_id] = valid
+            observed = max((item.get(time_key) or 0 for item in valid)) or now
             record(source_id, True, observed, None)
         except Exception as exc:  # keep the previous items for this source
             record(source_id, False, None, f"{type(exc).__name__}: {exc}")
 
-    def run_quotes(source_id: str, fetch) -> None:
-        try:
-            items = fetch()
-            if not items:
-                raise RuntimeError("source returned no quotes")
-            quotes_by_source[source_id] = items
-            observed = max((quote.get("observed_at") or 0) for quote in items) or now
-            record(source_id, True, observed, None)
-        except Exception as exc:  # keep the previous quotes for this source
-            record(source_id, False, None, f"{type(exc).__name__}: {exc}")
+    feed = lambda: fetch_rss("fed", "Federal Reserve", FED_RSS_URL)
+    ecb = lambda: fetch_rss("ecb", "ECB", ECB_RSS_URL)
+    run_source("fed", feed, news_by_source, is_valid_news_item, "published_at")
+    run_source("ecb", ecb, news_by_source, is_valid_news_item, "published_at")
+    run_source("eia", fetch_eia_news, news_by_source, is_valid_news_item, "published_at")
+    run_source("gdelt", fetch_gdelt, news_by_source, is_valid_news_item, "published_at")
+    run_source("oil", fetch_eia_oil, quotes_by_source, is_valid_quote_item, "observed_at")
+    run_source("macro", fetch_treasury_macro, quotes_by_source, is_valid_quote_item, "observed_at")
+    run_source("vol", fetch_cboe_vix, quotes_by_source, is_valid_quote_item, "observed_at")
 
-    run_news("fed", lambda: fetch_rss("fed", "Federal Reserve", FED_RSS_URL))
-    run_news("ecb", lambda: fetch_rss("ecb", "ECB", ECB_RSS_URL))
-    run_news("gdelt", fetch_gdelt)
-    run_quotes("oil", fetch_eia_oil)
-    run_quotes("macro", fetch_treasury_macro)
+    if not any(entry.get("status") == "ok" for entry in sources_out.values()):
+        print("::error::[market-snapshot] every source failed; keeping the previous snapshot")
+        return 1
 
     merged_news: list[dict] = []
     for source_id in NEWS_SOURCE_IDS:
@@ -455,12 +770,12 @@ def main() -> int:
     fetch_times = [
         entry.get("fetched_at")
         for entry in sources_out.values()
-        if isinstance(entry.get("fetched_at"), (int, float)) and entry.get("fetched_at") > 0
+        if is_positive_int(entry.get("fetched_at"))
     ]
     overall_fetched = int(max(fetch_times)) if fetch_times else now
 
     snapshot = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "fetched_at": overall_fetched,
         "checked_at": now,
         "notice": SNAPSHOT_NOTICE,
@@ -468,14 +783,25 @@ def main() -> int:
         "news": news,
         "quotes": quotes,
     }
+    try:
+        validate_snapshot(snapshot)
+    except ValueError as exc:
+        print(f"::error::[market-snapshot] invalid snapshot, nothing written: {exc}")
+        return 1
+
+    write, reason = should_write_snapshot(previous, snapshot, now)
+    if not write:
+        print(f"[market-snapshot] unchanged ({reason}); file not rewritten")
+        return 0
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")) + "\n",
+        json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
         encoding="utf-8",
     )
     print(
         f"[market-snapshot] wrote {out_path} ({out_path.stat().st_size} bytes, "
-        f"{len(news)} news items, {len(quotes)} quotes)"
+        f"{len(news)} news items, {len(quotes)} quotes; {reason})"
     )
     return 0
 

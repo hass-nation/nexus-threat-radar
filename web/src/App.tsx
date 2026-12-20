@@ -4,6 +4,7 @@ import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
 import { GlobeViewport } from './components/GlobeViewport';
 import { HelpOverlay } from './components/HelpOverlay';
+import { MarketTicker } from './components/MarketTicker';
 import {
   IntelligencePanel,
   type DdosDirection,
@@ -25,6 +26,11 @@ import {
 } from './lib/alerts';
 import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact } from './lib/format';
+import {
+  clearMarketCache,
+  fetchMarketOverview,
+  type MarketOverview,
+} from './lib/marketLive';
 import { animateBoot } from './lib/motion';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
@@ -59,6 +65,7 @@ declare global {
 }
 
 const POLL_MS = 15_000;
+const MARKET_POLL_MS = 65_000;
 const STREAM_REFETCH_MS = 350;
 const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SYNTHETIC_PRIMITIVES = 100_000;
@@ -129,6 +136,13 @@ export function App() {
   const [ddosLayer, setDdosLayer] = createSignal<DdosLayer>('L3');
   const [ddosDirection, setDdosDirection] = createSignal<DdosDirection>('origin');
 
+  /* Market and maritime data (public browser APIs + static snapshot) */
+  const [market, setMarket] = createSignal<MarketOverview | null>(null);
+  const [marketLoading, setMarketLoading] = createSignal(true);
+  const [marketError, setMarketError] = createSignal<string | null>(null);
+  const [showChokepoints, setShowChokepoints] = createSignal(true);
+  const [selectedChokepoint, setSelectedChokepoint] = createSignal<string | null>(null);
+
   /* Replay */
   const [replayActive, setReplayActive] = createSignal(false);
   const [replayLoading, setReplayLoading] = createSignal(false);
@@ -161,6 +175,7 @@ export function App() {
   let streamClient: StreamClient | null = null;
   let liveRefreshTimer: number | undefined;
   let pollTimer: number | undefined;
+  let marketTimer: number | undefined;
   let refetchTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false;
@@ -328,6 +343,20 @@ export function App() {
     }, STREAM_REFETCH_MS);
   }
 
+  async function refreshMarket(force = false): Promise<void> {
+    if (force) clearMarketCache();
+    if (!market()) setMarketLoading(true);
+    try {
+      const next = await fetchMarketOverview();
+      setMarket(next);
+      setMarketError(null);
+    } catch (error) {
+      setMarketError(errorText(error));
+    } finally {
+      setMarketLoading(false);
+    }
+  }
+
   async function initWasm(): Promise<void> {
     try {
       const engine = await loadAnalyticsWasm();
@@ -369,6 +398,7 @@ export function App() {
   function handleRankSelect(cc: string | null): void {
     if (cc) {
       const code = cc.toUpperCase();
+      setSelectedChokepoint(null);
       setSelectedCountry(code);
       setRightTab('country');
       try {
@@ -383,6 +413,7 @@ export function App() {
 
   function handleGlobeSelect(cc: string | null): void {
     if (cc) {
+      setSelectedChokepoint(null);
       setSelectedCountry(cc.toUpperCase());
       setRightTab('country');
     } else {
@@ -390,8 +421,19 @@ export function App() {
     }
   }
 
+  function handleSelectChokepoint(portid: string | null): void {
+    if (portid) {
+      setSelectedCountry(null);
+      setSelectedChokepoint(portid);
+      setRightTab('maritime');
+    } else {
+      setSelectedChokepoint(null);
+    }
+  }
+
   function clearCountry(): void {
     setSelectedCountry(null);
+    setSelectedChokepoint(null);
     try {
       rendererRef?.focusCountry(null);
     } catch {
@@ -736,6 +778,15 @@ export function App() {
       case '4':
         openSql();
         break;
+      case '5':
+        showTab('news');
+        break;
+      case '6':
+        showTab('maritime');
+        break;
+      case '7':
+        showTab('markets');
+        break;
       case 'r':
         toggleReplay();
         break;
@@ -798,6 +849,39 @@ export function App() {
         label: 'Open data provenance & freshness',
         keywords: 'source confidence freshness provenance',
         run: () => showTab('provenance'),
+      },
+      {
+        id: 'tab-news',
+        group: 'NAVIGATE',
+        label: 'Open news headlines (scheduled snapshot)',
+        hint: '5',
+        keywords: 'news fed ecb eia gdelt headlines snapshot',
+        run: () => showTab('news'),
+      },
+      {
+        id: 'tab-maritime',
+        group: 'NAVIGATE',
+        label: 'Open maritime chokepoints & earthquakes',
+        hint: '6',
+        keywords: 'maritime chokepoints portwatch tankers usgs earthquakes',
+        run: () => showTab('maritime'),
+      },
+      {
+        id: 'tab-markets',
+        group: 'NAVIGATE',
+        label: 'Open markets, crypto & FX',
+        hint: '7',
+        keywords: 'markets oil brent wti treasury vix crypto fx',
+        run: () => showTab('markets'),
+      },
+      {
+        id: 'toggle-chokepoints',
+        group: 'NAVIGATE',
+        label: showChokepoints()
+          ? 'Hide chokepoint transits on map'
+          : 'Show chokepoint transits on map',
+        keywords: 'map layer chokepoints portwatch tankers',
+        run: () => setShowChokepoints((value) => !value),
       },
       {
         id: 'clear-country',
@@ -901,10 +985,12 @@ export function App() {
     stopBoot = animateBoot(document.querySelector('.app') ?? document.body);
 
     void refreshAll();
+    void refreshMarket();
     void initWasm();
 
     liveRefreshTimer = window.setInterval(() => setNowMs(Date.now()), 1000);
     pollTimer = window.setInterval(() => void refreshAll(), POLL_MS);
+    marketTimer = window.setInterval(() => void refreshMarket(), MARKET_POLL_MS);
 
     window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -972,6 +1058,7 @@ export function App() {
     stopVanta = undefined;
     if (liveRefreshTimer !== undefined) window.clearInterval(liveRefreshTimer);
     if (pollTimer !== undefined) window.clearInterval(pollTimer);
+    if (marketTimer !== undefined) window.clearInterval(marketTimer);
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
@@ -1085,6 +1172,11 @@ export function App() {
             benchmarkResult={benchmarkResult()}
             benchmarkError={benchmarkError()}
             gatewayError={gatewayError()}
+            chokepoints={market()?.portwatch.status === 'ok' ? market()!.portwatch.data ?? [] : []}
+            showChokepoints={showChokepoints()}
+            onToggleChokepoints={() => setShowChokepoints((value) => !value)}
+            selectedChokepoint={selectedChokepoint()}
+            onSelectChokepoint={handleSelectChokepoint}
             selectedCountry={selectedCountry()}
             onSelectCountry={handleGlobeSelect}
             onReady={(renderer) => {
@@ -1098,6 +1190,8 @@ export function App() {
             onExitSynthetic={exitSynthetic}
             onDismissBenchmarkError={() => setBenchmarkError(null)}
           />
+
+          <MarketTicker market={market()} nowMs={nowMs()} loading={marketLoading()} />
 
           <section class="center-metrics" aria-label="Current buffer summary">
             <div class="metric-cell">
@@ -1180,6 +1274,12 @@ export function App() {
             onDdosLayer={setDdosLayer}
             ddosDirection={ddosDirection()}
             onDdosDirection={setDdosDirection}
+            market={market()}
+            marketLoading={marketLoading()}
+            marketError={marketError()}
+            onMarketRetry={() => void refreshMarket(true)}
+            selectedChokepoint={selectedChokepoint()}
+            onSelectChokepoint={handleSelectChokepoint}
           />
         </aside>
       </main>

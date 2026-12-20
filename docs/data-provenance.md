@@ -75,6 +75,64 @@ the API contract.
   `records`/`sources` value are skipped. IODA alerts missing a datasource,
   entity/scope or numeric id/start are skipped; level `normal` is dropped.
 
+### 2.3 Market and maritime sources (backend-free static site)
+
+The Pages client runs without a backend. Four sources allow direct browser
+fetches (CORS); the rest come from a static JSON snapshot refreshed every
+30 minutes by `.github/workflows/market-snapshot.yml` and committed to
+`web/data/market-snapshot.json` (copied to `public/data/` by
+`web/scripts/sync-assets.mjs`). No API keys are used or shipped.
+
+| Source | Fetch path | Data and semantics | Stale after |
+| --- | --- | --- | --- |
+| IMF PortWatch `Daily_Chokepoints_Data` + `PortWatch_chokepoints_database` (ArcGIS) | Browser (`marketLive.ts`) | Newest daily `n_tanker` / `n_cargo` / `n_total` transits per `portid` (28 chokepoints, AIS-derived). Zero is a reported value. `resultRecordCount=1000` so quiet chokepoints do not drop out. Map markers (cyan) are sized by tanker transits; marker coordinates come from the PortWatch chokepoints point layer (`portid`, `lat`, `lon`). If that layer fails, transits show without markers. Marker positions are chokepoint reference points, not vessel positions. | 14 days (weekly publication) |
+| Frankfurter `/v1/latest?base=USD` (ECB reference rates) | Browser | 12 FX rates with their daily reference date. | 5 days |
+| CoinGecko `/simple/price` (BTC, ETH in USD + 24 h change) | Browser | Spot crypto values; observation time is the browser fetch time. | 5 minutes |
+| USGS `all_day.geojson` | Browser | Earthquakes with `mag >= 4.5`; freshness from `metadata.generated`; rows link to the USGS event page. | 30 minutes |
+| Federal Reserve, ECB and U.S. EIA RSS | Snapshot job | Headlines + links only (never summaries or images), max 10 per source, newest first. | source fetch within 3 h |
+| GDELT DOC API | Snapshot job | Best-effort English headlines, `timespan=24h`, max 15. GDELT rate-limits aggressively (HTTP 429 was observed from both a home IP and a GitHub runner); failures keep the last good items and set `sources.gdelt.status = "error"`. | source fetch within 3 h |
+| U.S. EIA spot prices Brent/WTI (`RBRTEd.xls`, `RWTCd.xls`) | Snapshot job | Daily spot prints from the latest numeric row; date kept. | 5 days (quote date shown) |
+| U.S. Treasury daily par yield curve (10Y, 2Y CSV) | Snapshot job | Latest dated row with a yield; falls back to the previous UTC year around 1 January. | 5 days (quote date shown) |
+| Cboe VIX history CSV | Snapshot job | Latest daily close. | 5 days (quote date shown) |
+
+Snapshot contract: `schema_version: 1`, `checked_at` (job write time),
+`fetched_at` (newest successful source fetch; anchor for the snapshot badge),
+`notice`, `sources { status, fetched_at, observed_at, error }` for `fed`, `ecb`,
+`eia`, `gdelt`, `oil`, `macro`, `vol`, flat `news[]` (max 40, newest first) and
+`quotes[]` ordered `BRENT, WTI, US10Y, US2Y, VIX`. Errors are capped at 240
+characters; only `http(s)` URLs are kept.
+
+Failure behaviour:
+
+- A failed source keeps its previous rows and is marked `status: "error"` with
+  its error text. The UI shows a red per-source badge and last-OK age; a
+  recent snapshot-level `fetched_at` never hides a failed source.
+- If every source fails, the script exits 1 and leaves the previous file in
+  place. It never writes `fetched_at = now` without a successful fetch.
+- The script validates the snapshot before writing (`validate_snapshot`:
+  schema, timestamps, URLs, caps, finite numbers, quote order) and drops
+  invalid rows from the previous file before reusing them. The browser loader
+  enforces the schema version and array caps again.
+- When the meaningful content (news, quotes, per-source status/observation)
+  is unchanged and the previous file is younger than two hours, the script
+  leaves the file alone so no commit or Pages deploy is made. After two hours
+  it rewrites the timestamps so the deployed file still proves job liveness.
+- A push made with the built-in `GITHUB_TOKEN` does not trigger other
+  workflows, so the job dispatches `pages.yml` explicitly.
+
+Freshness labels: browser sources show `LIVE · T-…`, `STALE · T-…`, `EMPTY`,
+`UNAVAILABLE` or `MISSING` (snapshot 404), recomputed on render. Dated daily
+quotes show `AS OF 15 DEC 2026` (or `STALE · AS OF …` after five days) and
+never `LIVE`. Snapshot sub-sources show `LIVE · T-…`, `STALE · T-…`, `ERROR`,
+`ERROR · last OK T-…` or `MISSING`.
+
+Market, maritime and news data are informational context only — **not
+investment advice**. No risk score, price forecast, direction colour or
+trading link is derived. News items render as an external link only when the
+URL passed the `http(s)` check, with `target="_blank" rel="noopener noreferrer"`.
+Chokepoint markers on the map are a transport indicator, not a forecast, and
+there is no per-vessel tracking.
+
 ## 3. What the values mean — and what they do not mean
 
 - **Aggregate telemetry, not an attack map.** DShield, RIPEstat, IODA and

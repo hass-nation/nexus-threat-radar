@@ -31,10 +31,14 @@ involved).
   set as a `VITE_*` variable, and never be baked into the static
   GitHub Pages build.
 - The GitHub Pages deployment has no backend and holds no secrets: the
-  visitor's browser fetches live public APIs directly (IODA and RIPE
-  RIS Live, both keyless/CORS-enabled as documented in
-  `docs/followups.md`). It never contains a Cloudflare token; Radar
-  data requires the self-hosted gateway path above.
+  visitor's browser fetches live public APIs directly (IODA, RIPE RIS
+  Live, IMF PortWatch ArcGIS, Frankfurter, CoinGecko and USGS, all
+  keyless/CORS-enabled as documented in `docs/data-provenance.md`), and
+  reads a public static snapshot `data/market-snapshot.json` written by
+  the `market-snapshot` workflow (Fed/ECB/EIA RSS, GDELT, EIA, Treasury,
+  Cboe; no keys). News links render only after an http(s) check, with
+  `rel="noopener noreferrer"`. It never contains a Cloudflare token;
+  Radar data requires the self-hosted gateway path above.
 
 ## Scope notes
 
