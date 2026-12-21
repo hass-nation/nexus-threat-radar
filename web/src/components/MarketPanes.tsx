@@ -17,6 +17,13 @@ import {
   type SnapshotNewsItem,
 } from '../lib/marketLive';
 import {
+  ALL_NEWS_SOURCES,
+  filterNewsByQuery,
+  filterNewsItems,
+  newsSourceIds,
+  normalizeNewsQuery,
+} from '../lib/newsFilter';
+import {
   formatFxRate,
   formatQuoteValue,
   formatSignedPercent,
@@ -171,6 +178,23 @@ export function NewsPane(props: MarketPaneProps) {
     const code = selectedCountry();
     return current && code ? localNewsForCountry(current, code) : [];
   };
+  const [query, setQuery] = createSignal('');
+  const [sourceFilter, setSourceFilter] = createSignal(ALL_NEWS_SOURCES);
+  const queryActive = () => normalizeNewsQuery(query()) !== '';
+  const filtersActive = () => queryActive() || sourceFilter() !== ALL_NEWS_SOURCES;
+  const sourceOptions = () => {
+    const labels = new Map(health().map((entry) => [entry.id, entry.label]));
+    return newsSourceIds(news()).map((id) => ({
+      id,
+      label: labels.get(id) ?? id.toUpperCase(),
+    }));
+  };
+  const filteredNews = () => filterNewsItems(news(), query(), sourceFilter());
+  const filteredLocalNews = () => filterNewsByQuery(selectedLocalNews(), query());
+  const clearFilters = () => {
+    setQuery('');
+    setSourceFilter(ALL_NEWS_SOURCES);
+  };
 
   return (
     <div class="tab-pane">
@@ -214,6 +238,42 @@ export function NewsPane(props: MarketPaneProps) {
             </div>
           )}
         </For>
+        <div class="news-filter-bar" role="search" aria-label="Filter headlines">
+          <input
+            type="search"
+            class="news-filter-input"
+            placeholder="Filter headlines…"
+            aria-label="Filter headlines by text"
+            value={query()}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+          />
+          <label class="local-picker news-source-picker">
+            <span>SOURCE</span>
+            <select
+              aria-label="Filter headlines by source"
+              value={sourceFilter()}
+              onChange={(event) => setSourceFilter(event.currentTarget.value)}
+            >
+              <option value={ALL_NEWS_SOURCES}>ALL SOURCES</option>
+              <For each={sourceOptions()}>
+                {(option) => <option value={option.id}>{option.label}</option>}
+              </For>
+            </select>
+          </label>
+          <Show when={filtersActive()}>
+            <button type="button" class="mini-button" onClick={clearFilters}>
+              CLEAR
+            </button>
+          </Show>
+        </div>
+        <div class="news-filter-status" aria-live="polite">
+          SHOWING {filteredNews().length}/{news().length} HEADLINES
+          <Show when={queryActive()}>
+            {' '}
+            · {selectedCountry() || 'LOCAL'} LOCAL {filteredLocalNews().length}/
+            {selectedLocalNews().length}
+          </Show>
+        </div>
         <Show
           when={news().length > 0}
           fallback={
@@ -223,9 +283,14 @@ export function NewsPane(props: MarketPaneProps) {
             </div>
           }
         >
-          <ul class="news-list">
-            <For each={news()}>{(item) => <NewsRow item={item} nowMs={props.nowMs} />}</For>
-          </ul>
+          <Show
+            when={filteredNews().length > 0}
+            fallback={<div class="empty-inline">NO HEADLINES MATCH THE FILTER</div>}
+          >
+            <ul class="news-list">
+              <For each={filteredNews()}>{(item) => <NewsRow item={item} nowMs={props.nowMs} />}</For>
+            </ul>
+          </Show>
         </Show>
         <div class="pane-divider" />
         <div class="pane-label-row">
@@ -274,17 +339,22 @@ export function NewsPane(props: MarketPaneProps) {
               <div class="empty-inline">NO LOCAL HEADLINES FOR THIS COUNTRY IN THE SNAPSHOT</div>
             }
           >
-            <ul class="news-list">
-              <For each={selectedLocalNews()}>
-                {(item) => (
-                  <NewsRow
-                    item={item}
-                    nowMs={props.nowMs}
-                    onLocate={() => props.onSelectCountry(item.country_code)}
-                  />
-                )}
-              </For>
-            </ul>
+            <Show
+              when={filteredLocalNews().length > 0}
+              fallback={<div class="empty-inline">NO HEADLINES MATCH THE FILTER</div>}
+            >
+              <ul class="news-list">
+                <For each={filteredLocalNews()}>
+                  {(item) => (
+                    <NewsRow
+                      item={item}
+                      nowMs={props.nowMs}
+                      onLocate={() => props.onSelectCountry(item.country_code)}
+                    />
+                  )}
+                </For>
+              </ul>
+            </Show>
           </Show>
         </Show>
         <div class="truth-note">

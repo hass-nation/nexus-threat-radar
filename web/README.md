@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (10 files, 100 tests)
+npm test               # Vitest unit tests (13 files, 125 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -61,10 +61,15 @@ offline.
   (DShield daily attack records, DShield unique sources, RIPEstat BGP activity
   for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
-  country profiles, provenance/freshness, news headlines, maritime chokepoints
-  and USGS earthquakes, markets (snapshot quotes, crypto, FX, source status,
-  "not investment advice"). Market tabs poll every 65 s and keep the last
-  good data on failure.
+  country profiles (with local headlines and COPY BRIEF / DOWNLOAD JSON export),
+  provenance/freshness, news headlines (text search, source filter and
+  map-linked local news), maritime chokepoints and USGS earthquakes, markets
+  (snapshot quotes, crypto, FX, source status, "not investment advice"). Market
+  tabs poll every 65 s and keep the last good data on failure. The selected
+  country and open tab are mirrored in the URL (`?country=DE&tab=news`), so a
+  link opens the same view; the command palette has “Copy link to this view”.
+  Deep links are read once on load and validated (2-letter country code and
+  known tab), and invalid values are ignored.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
@@ -190,14 +195,16 @@ main bundle, the three.js chunk and the DuckDB assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 10 files, 100 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 13 files, 125 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
   `vitest.config.ts` since the follow-up pass), gateway-client error
   summarisation, SQL read-only guard, fuzzy palette matching, market data
   fetchers/mappers, snapshot normalization and freshness, market view helpers,
-  and the committed market snapshot file.
+  the committed market snapshot file, news filter helpers (`lib/newsFilter.ts`),
+  URL state helpers (`lib/urlState.ts`) and country brief helpers
+  (`lib/countryBrief.ts`).
 - Snapshot script tests: `python -m unittest discover -s scripts/tests` → 29
   tests (parsers, GDELT retry rules, local news feed rules, validation,
   content-change detection, failure retention); the same command runs in CI

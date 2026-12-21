@@ -95,7 +95,10 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   Actions. Local news covers every country in the country list: a Google News local edition where one
                   exists, otherwise a Google News search for the country name. Local news is linked to the map: the
                   country picker highlights the country, and clicking a country on the map shows its local headlines.
-                  A failed source keeps its last good rows
+                  The NEWS tab can filter headlines by text and source. The COUNTRY tab can copy or download a
+                  brief of the selected country, and the selected country and tab are kept in the URL
+                  (`?country=DE&tab=news`) so a view can be shared with “Copy link to this view” in the command
+                  palette. A failed source keeps its last good rows
                   and is marked ERROR. Dated daily prints show their quote date. Informational only — not investment
                   advice.
                 </li>

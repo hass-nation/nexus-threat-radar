@@ -35,6 +35,7 @@ import {
 import { animateBoot } from './lib/motion';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
+import { buildUrlSearch, parseUrlState } from './lib/urlState';
 import { modifiedZScore } from './lib/stats';
 import { StreamClient, transportLabel, type StreamStatus } from './lib/stream';
 import {
@@ -131,9 +132,10 @@ export function App() {
   /* Defensive local rules */
   const [alertRules, setAlertRules] = createSignal<AlertRuleConfig>(loadAlertRules(safeStorage()));
 
-  /* Intelligence navigation */
-  const [rightTab, setRightTab] = createSignal<RightTab>('ddos');
-  const [selectedCountry, setSelectedCountry] = createSignal<string | null>(null);
+  /* Intelligence navigation (initial state can come from a shareable URL) */
+  const initialUrl = typeof window !== 'undefined' ? parseUrlState(window.location.search) : { country: null, tab: null };
+  const [rightTab, setRightTab] = createSignal<RightTab>(initialUrl.tab ?? 'ddos');
+  const [selectedCountry, setSelectedCountry] = createSignal<string | null>(initialUrl.country);
   const [ddosLayer, setDdosLayer] = createSignal<DdosLayer>('L3');
   const [ddosDirection, setDdosDirection] = createSignal<DdosDirection>('origin');
 
@@ -195,6 +197,22 @@ export function App() {
       ? snapshotLocalNewsCounts(result.data)
       : new Map<string, number>();
   });
+  createEffect(() => {
+    if (typeof window === 'undefined') return;
+    const search = buildUrlSearch(
+      {
+        country: selectedCountry(),
+        tab: rightTab() === 'ddos' ? null : rightTab(),
+      },
+      window.location.search,
+    );
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}${search}${window.location.hash}`);
+    } catch {
+      // URL sync is best-effort (for example in sandboxed frames).
+    }
+  });
+
   const usingReplay = createMemo(() => replayActive() && replayFrames().length > 0);
 
   const replayFrame = createMemo<ReplayFrame | null>(() => {
@@ -716,6 +734,24 @@ export function App() {
     }
   }
 
+  async function copyViewLink(): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard API unavailable');
+      const search = buildUrlSearch(
+        {
+          country: selectedCountry(),
+          tab: rightTab() === 'ddos' ? null : rightTab(),
+        },
+        window.location.search,
+      );
+      const url = `${window.location.origin}${window.location.pathname}${search}${window.location.hash}`;
+      await navigator.clipboard.writeText(url);
+      notify('COPIED LINK TO THIS VIEW');
+    } catch (error) {
+      notify(`COPY LINK FAILED: ${errorText(error)}`);
+    }
+  }
+
   function onFullscreenChange(): void {
     setOps(Boolean(document.fullscreenElement));
   }
@@ -985,6 +1021,13 @@ export function App() {
         label: 'Copy current buffer as JSON',
         keywords: 'copy clipboard json export',
         run: () => void copyOverviewJson(),
+      },
+      {
+        id: 'copy-link',
+        group: 'INTERFACE',
+        label: 'Copy link to this view',
+        keywords: 'share link url deep link copy',
+        run: () => void copyViewLink(),
       },
     ];
   }

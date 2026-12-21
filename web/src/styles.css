@@ -4071,6 +4071,42 @@ kbd {
   border-color: var(--amber);
   color: var(--amber);
 }
+.news-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.news-filter-input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 4px 6px;
+  color: #b7d7c6;
+  background: rgba(4, 12, 9, 0.7);
+  border: 1px solid var(--line-soft);
+  font: inherit;
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+}
+.news-filter-input::placeholder {
+  color: var(--muted);
+}
+.news-filter-input:focus {
+  outline: 1px solid var(--green-soft);
+  outline-offset: 1px;
+}
+.news-filter-bar .news-source-picker {
+  flex: 0 1 auto;
+}
+.news-filter-bar .news-source-picker select {
+  flex: 0 1 auto;
+  max-width: 130px;
+}
+.news-filter-status {
+  color: var(--muted);
+  font-size: 6.8px;
+  letter-spacing: 0.08em;
+}
 .local-picker-row {
   display: flex;
   align-items: center;

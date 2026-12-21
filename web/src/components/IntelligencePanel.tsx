@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import {
   fmtAge,
   fmtDurationSeconds,
@@ -12,6 +12,13 @@ import {
   summarizeBgpEvent,
 } from '../lib/format';
 import { LIVE_PUBLIC } from '../lib/api';
+import {
+  briefFilename,
+  buildCountryBrief,
+  formatCountryBriefText,
+  localNewsCountryName,
+  type CountryBrief,
+} from '../lib/countryBrief';
 import type { MarketOverview } from '../lib/marketLive';
 import { animateTabPane } from '../lib/motion';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
@@ -108,6 +115,9 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
   const bgpEvents = () => props.overview?.bgp_events ?? [];
   const provenance = (): Provenance[] => props.overview?.provenance ?? [];
 
+  const marketSnapshot = () =>
+    props.market?.snapshot.status === 'ok' ? props.market.snapshot.data ?? null : null;
+
   const profile = createMemo<CountryProfile | null>(() => {
     const code = (props.selectedCountry ?? '').trim().toUpperCase();
     if (!code) return null;
@@ -117,7 +127,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     const outgoing = allFlows.filter((f) => f.origin_cc === code).sort((a, b) => b.value - a.value);
     const incoming = allFlows.filter((f) => f.target_cc === code).sort((a, b) => b.value - a.value);
     const touching = (ov?.outages ?? []).filter((o) => o.locations.some((loc) => loc.toUpperCase() === code));
-    const name = geos[0]?.name || outgoing[0]?.origin_name || incoming[0]?.target_name || code;
+    const name =
+      geos[0]?.name ||
+      outgoing[0]?.origin_name ||
+      incoming[0]?.target_name ||
+      localNewsCountryName(marketSnapshot(), code) ||
+      code;
     return {
       cc: code,
       name,
@@ -132,6 +147,70 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
   });
 
   const select = (cc: string | null) => props.onSelectCountry(cc);
+
+  const [briefStatus, setBriefStatus] = createSignal('');
+  let briefTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function flashBriefStatus(message: string): void {
+    setBriefStatus(message);
+    if (briefTimer !== undefined) clearTimeout(briefTimer);
+    briefTimer = setTimeout(() => {
+      briefTimer = undefined;
+      setBriefStatus('');
+    }, 3000);
+  }
+
+  createEffect(() => {
+    props.selectedCountry;
+    setBriefStatus('');
+  });
+
+  onCleanup(() => {
+    if (briefTimer !== undefined) clearTimeout(briefTimer);
+  });
+
+  function currentCountryBrief(): CountryBrief | null {
+    const cc = (props.selectedCountry ?? '').trim().toUpperCase();
+    if (cc.length !== 2) return null;
+    return buildCountryBrief({
+      cc,
+      overview: props.overview,
+      snapshot: marketSnapshot(),
+      generatedAt: Date.now(),
+    });
+  }
+
+  async function copyCountryBrief(): Promise<void> {
+    const brief = currentCountryBrief();
+    if (!brief) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard API unavailable');
+      await navigator.clipboard.writeText(formatCountryBriefText(brief));
+      flashBriefStatus('COPIED');
+    } catch (error) {
+      flashBriefStatus(`COPY FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  function downloadCountryBrief(): void {
+    const brief = currentCountryBrief();
+    if (!brief) return;
+    try {
+      const blob = new Blob([JSON.stringify(brief, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = briefFilename(brief.cc, brief.generated_at);
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      flashBriefStatus('JSON DOWNLOADED');
+    } catch (error) {
+      flashBriefStatus(`DOWNLOAD FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 
   const newsCount = () =>
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.news.length ?? 0 : 0;
@@ -581,6 +660,30 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                     <button type="button" class="icon-button" onClick={() => select(null)} title="Clear country selection" aria-label="Clear country selection">
                       ✕
                     </button>
+                  </div>
+
+                  <div class="local-picker-row">
+                    <button
+                      type="button"
+                      class="news-locate"
+                      title="Copy a plain-text brief for this country"
+                      onClick={() => void copyCountryBrief()}
+                    >
+                      COPY BRIEF
+                    </button>
+                    <button
+                      type="button"
+                      class="news-locate"
+                      title="Download this country brief as JSON"
+                      onClick={downloadCountryBrief}
+                    >
+                      DOWNLOAD JSON
+                    </button>
+                    <Show when={briefStatus()}>
+                      <span class="pane-source" role="status">
+                        {briefStatus()}
+                      </span>
+                    </Show>
                   </div>
 
                   <Show
