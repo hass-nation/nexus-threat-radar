@@ -261,9 +261,9 @@ export function GlobeViewport(props: GlobeViewportProps) {
         <div class="globe-legend-note">
           {activeView() === 'map'
             ? props.showChokepoints
-              ? 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE · CYAN = PORTWATCH CHOKEPOINT TRANSITS'
-              : 'NATURAL EARTH 1:110M COUNTRY POLYGONS · CHOROPLETH BY LIVE COUNTRY SHARE'
-            : 'H3 RES 3 HEX OVERLAY · NATURAL EARTH LABEL POINTS'}
+              ? 'NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE · CYAN = PORTWATCH CHOKEPOINT TRANSITS'
+              : 'NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE'
+            : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
         </div>
         <div class="globe-legend-row secondary">
           <span class="legend-line flow" aria-hidden="true" />

@@ -13,7 +13,8 @@ import {
   type Mat4,
 } from '../math';
 import { buildFlowInstances, buildMarkerInstances, sanitizeGeo } from '../overlays';
-import { getLandRings, getStaticLineSegments } from '../land';
+import { getBorderRings, getLandRings, getStaticLineSegments } from '../land';
+import { orthographicToLatLon } from '../fallback2d';
 import { buildHexOverlay } from '../hex';
 import { latLngToCell } from 'h3-js';
 import type { Flow, GeoDensity, Outage } from '../../lib/types';
@@ -145,14 +146,18 @@ describe('overlay instance builders', () => {
 });
 
 describe('Natural Earth geometry and H3 overlay build', () => {
-  it('decodes world-atlas land polygons into coastline segments', () => {
+  it('decodes world-atlas 1:50m polygons into coastline, border and graticule segments', () => {
     const rings = getLandRings();
     expect(rings.length).toBeGreaterThan(100);
     expect(rings.some((r) => r.length > 20)).toBe(true);
+    const borders = getBorderRings();
+    expect(borders.length).toBeGreaterThan(10);
+    expect(borders.some((r) => r.length > 20)).toBe(true);
     const lines = getStaticLineSegments();
     expect(lines.coastCount).toBeGreaterThan(2000);
+    expect(lines.borderCount).toBeGreaterThan(1000);
     expect(lines.graticuleCount).toBeGreaterThan(100);
-    expect(lines.count).toBe(lines.coastCount + lines.graticuleCount);
+    expect(lines.count).toBe(lines.coastCount + lines.borderCount + lines.graticuleCount);
     expect(lines.data.length).toBe(lines.count * 8);
     // Every segment endpoint lies slightly outside the unit sphere.
     for (let i = 0; i < Math.min(lines.count, 500); i++) {
@@ -164,6 +169,22 @@ describe('Natural Earth geometry and H3 overlay build', () => {
       expect(rb).toBeGreaterThan(1.0);
       expect(rb).toBeLessThan(1.02);
     }
+  });
+
+  it('inverts the fallback orthographic globe projection for click picking', () => {
+    const rotation = 0.22;
+    for (const [lat, lon] of [[51, 10.5], [-29.5, 25.5], [39.8, -98.5], [1.35, 30]] as const) {
+      const latRad = (lat * Math.PI) / 180;
+      const lonRad = (lon * Math.PI) / 180 + rotation;
+      const nx = Math.cos(latRad) * Math.sin(lonRad);
+      const ny = Math.sin(latRad);
+      const back = orthographicToLatLon(nx, ny, rotation);
+      expect(back, `${lat},${lon}`).not.toBeNull();
+      expect(back!.lat).toBeCloseTo(lat, 8);
+      expect(back!.lon).toBeCloseTo(lon, 8);
+    }
+    expect(orthographicToLatLon(1.2, 0, rotation)).toBeNull();
+    expect(orthographicToLatLon(0, 0, Math.PI / 2)?.lon).toBeCloseTo(-90, 8);
   });
 
   it('builds real H3 cells, fan triangles and outline segments', () => {

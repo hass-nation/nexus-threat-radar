@@ -1,10 +1,13 @@
-// Coastline and graticule geometry generated from public-domain Natural Earth
-// land polygons bundled by the `world-atlas` npm package. We decode TopoJSON
-// with topojson-client and densify edges on the unit sphere so coastline
-// line segments hug the globe instead of cutting through it.
+// Coastline, country-border and graticule geometry generated from public-domain
+// Natural Earth 1:50m country polygons bundled by `world-atlas`. We decode the
+// TopoJSON with topojson-client and densify edges on the unit sphere so lines
+// hug the globe instead of cutting through it. Shared arcs are classified with
+// topojson-client's mesh filter: an arc used by one country on both sides is a
+// coastline, an arc shared by two countries is an internal border.
 
-import { feature } from 'topojson-client';
-import landTopo from 'world-atlas/land-110m.json';
+import { mesh } from 'topojson-client';
+import countriesTopo from 'world-atlas/countries-50m.json';
+import { splitLonLatLine, type LonLat } from '../lib/countryGeometry';
 import {
   clamp,
   dot3,
@@ -14,103 +17,67 @@ import {
   type Vec3,
 } from './math';
 
-export type LonLat = [number, number];
-
 export interface LineSegmentData {
   /** 8 floats per segment: ax, ay, az, kind, bx, by, bz, widthPx. */
   data: Float32Array;
   count: number;
   coastCount: number;
+  borderCount: number;
   graticuleCount: number;
 }
 
 export const LINE_KIND_COAST = 0;
 export const LINE_KIND_GRATICULE = 1;
 export const LINE_KIND_HEX = 2;
+export const LINE_KIND_BORDER = 3;
 
 const COAST_RADIUS = 1.0032;
+const BORDER_RADIUS = 1.0024;
 const GRATICULE_RADIUS = 1.0012;
-const COAST_WIDTH_PX = 1.5;
+const COAST_WIDTH_PX = 1.35;
+const BORDER_WIDTH_PX = 0.8;
 const GRATICULE_WIDTH_PX = 0.9;
 
-let landRingsCache: LonLat[][] | null = null;
+let coastRingsCache: LonLat[][] | null = null;
+let borderRingsCache: LonLat[][] | null = null;
 let staticSegmentsCache: LineSegmentData | null = null;
 
-/** Extract every polygon ring from the land-110m TopoJSON as [lon, lat] pairs. */
-export function getLandRings(): LonLat[][] {
-  if (landRingsCache) return landRingsCache;
+interface MeshLike {
+  coordinates?: unknown;
+}
+
+function meshRings(shared: boolean): LonLat[][] {
   const rings: LonLat[][] = [];
   try {
-    const topo = landTopo as unknown as { objects: Record<string, unknown> };
-    const land = feature(topo as never, topo.objects.land as never) as unknown as {
-      type: string;
-      geometry?: GeometryLike;
-      features?: Array<{ geometry?: GeometryLike }>;
-    };
-    const geometries: GeometryLike[] = [];
-    if (land.type === 'FeatureCollection' && Array.isArray(land.features)) {
-      for (const f of land.features) if (f.geometry) geometries.push(f.geometry);
-    } else if (land.geometry) {
-      geometries.push(land.geometry);
-    } else {
-      geometries.push(land as unknown as GeometryLike);
+    const topo = countriesTopo as unknown as { objects: Record<string, unknown> };
+    const filter = shared
+      ? (a: unknown, b: unknown): boolean => a === b
+      : (a: unknown, b: unknown): boolean => a !== b;
+    const lines = mesh(topo as never, topo.objects.countries as never, filter as never) as unknown as MeshLike;
+    if (!Array.isArray(lines.coordinates)) return rings;
+    for (const line of lines.coordinates) {
+      // Split at antimeridian jumps so no line crosses the globe as a false
+      // chord; the next point starts a fresh polyline.
+      rings.push(...splitLonLatLine(line, 2));
     }
-    for (const geometry of geometries) collectRings(geometry, rings);
   } catch (err) {
     // A geometry failure must never take down the renderer; the graticule is
     // still useful and the caller gets the error through console only.
-    console.warn('[nexus/gpu] coastline geometry unavailable', err);
+    console.warn('[nexus/gpu] country geometry unavailable', err);
   }
-  landRingsCache = rings;
   return rings;
 }
 
-interface GeometryLike {
-  type?: string;
-  coordinates?: unknown;
-  geometries?: GeometryLike[];
+/** Coastline polylines (arcs with the same country on both sides). */
+export function getLandRings(): LonLat[][] {
+  if (!coastRingsCache) coastRingsCache = meshRings(true);
+  return coastRingsCache;
 }
 
-function collectRings(geometry: GeometryLike, out: LonLat[][]): void {
-  switch (geometry.type) {
-    case 'Polygon':
-      if (Array.isArray(geometry.coordinates)) {
-        for (const ring of geometry.coordinates as unknown[]) {
-          if (Array.isArray(ring)) out.push(toLonLatRing(ring));
-        }
-      }
-      break;
-    case 'MultiPolygon':
-      if (Array.isArray(geometry.coordinates)) {
-        for (const polygon of geometry.coordinates as unknown[]) {
-          if (!Array.isArray(polygon)) continue;
-          for (const ring of polygon as unknown[]) {
-            if (Array.isArray(ring)) out.push(toLonLatRing(ring));
-          }
-        }
-      }
-      break;
-    case 'GeometryCollection':
-      if (Array.isArray(geometry.geometries)) {
-        for (const child of geometry.geometries) collectRings(child, out);
-      }
-      break;
-    default:
-      break;
-  }
-}
-
-function toLonLatRing(raw: unknown[]): LonLat[] {
-  const ring: LonLat[] = [];
-  for (const point of raw) {
-    if (!Array.isArray(point) || point.length < 2) continue;
-    const lon = Number(point[0]);
-    const lat = Number(point[1]);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
-    ring.push([lon, lat]);
-  }
-  return ring;
+/** Internal country-border polylines (arcs shared by two countries). */
+export function getBorderRings(): LonLat[][] {
+  if (!borderRingsCache) borderRingsCache = meshRings(false);
+  return borderRingsCache;
 }
 
 class SegmentWriter {
@@ -150,32 +117,43 @@ export function pushDensifiedArc(
   return added;
 }
 
+function pushRings(
+  writer: SegmentWriter,
+  rings: LonLat[][],
+  radius: number,
+  kind: number,
+  widthPx: number,
+  maxStepRadians: number,
+): number {
+  let count = 0;
+  for (const ring of rings) {
+    for (let i = 0; i + 1 < ring.length; i++) {
+      if (Math.abs(ring[i][0] - ring[i + 1][0]) > 180) continue;
+      const a = latLonToVec3(ring[i][1], ring[i][0], 1);
+      const b = latLonToVec3(ring[i + 1][1], ring[i + 1][0], 1);
+      count += pushDensifiedArc(
+        writer,
+        normalize3(a),
+        normalize3(b),
+        radius,
+        kind,
+        widthPx,
+        maxStepRadians,
+      );
+    }
+  }
+  return count;
+}
+
 /**
- * Static coastline + graticule segments. Cached because the geometry never
- * changes between telemetry updates.
+ * Static coastline, border and graticule segments. Cached because the
+ * geometry never changes between telemetry updates.
  */
 export function getStaticLineSegments(): LineSegmentData {
   if (staticSegmentsCache) return staticSegmentsCache;
   const writer = new SegmentWriter();
-  let coastCount = 0;
-
-  for (const ring of getLandRings()) {
-    for (let i = 0; i + 1 < ring.length; i++) {
-      const a = latLonToVec3(ring[i][1], ring[i][0], 1);
-      const b = latLonToVec3(ring[i + 1][1], ring[i + 1][0], 1);
-      // Skip antimeridian jumps that occur in a few source polygons.
-      if (Math.abs(ring[i][0] - ring[i + 1][0]) > 180) continue;
-      coastCount += pushDensifiedArc(
-        writer,
-        normalize3(a),
-        normalize3(b),
-        COAST_RADIUS,
-        LINE_KIND_COAST,
-        COAST_WIDTH_PX,
-        0.045,
-      );
-    }
-  }
+  const coastCount = pushRings(writer, getLandRings(), COAST_RADIUS, LINE_KIND_COAST, COAST_WIDTH_PX, 0.045);
+  const borderCount = pushRings(writer, getBorderRings(), BORDER_RADIUS, LINE_KIND_BORDER, BORDER_WIDTH_PX, 0.045);
 
   let graticuleCount = 0;
   // Meridians every 30 degrees.
@@ -216,6 +194,7 @@ export function getStaticLineSegments(): LineSegmentData {
     data: finished.data,
     count: finished.count,
     coastCount,
+    borderCount,
     graticuleCount,
   };
   return staticSegmentsCache;

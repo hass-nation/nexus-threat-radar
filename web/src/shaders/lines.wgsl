@@ -2,7 +2,8 @@
 // Each segment becomes two triangles whose width is specified in logical
 // pixels and scaled by the device pixel ratio (u.sunDir.w).
 // kind: 0 = coastline (phosphor green), 1 = graticule (dim teal), 2 = H3 rim
-// (amber). Depth-tested against the Earth so far-side geometry is occluded.
+// (amber), 3 = country border (soft green). Depth-tested against the Earth so
+// far-side geometry is occluded.
 
 struct FrameUniforms {
   viewProj: mat4x4f,
@@ -84,6 +85,9 @@ fn fs(in: VSOut) -> @location(0) vec4f {
   if (in.kind > 0.5 && in.kind < 1.5) {
     color = vec3f(0.10, 0.56, 0.44);
     alpha = 0.27;
+  } else if (in.kind >= 2.5) {
+    color = vec3f(0.34, 0.86, 0.64);
+    alpha = 0.52;
   } else if (in.kind >= 1.5) {
     color = vec3f(1.0, 0.64, 0.24);
     alpha = 0.68;

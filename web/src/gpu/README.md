@@ -3,7 +3,7 @@
 Custom WebGPU + WGSL 3D Earth built from scratch for NEXUS. There is no
 three.js / globe.gl / prebuilt globe library in this module. Only pure WebGPU,
 handwritten WGSL, `world-atlas` + `topojson-client` (public-domain Natural
-Earth land polygons) and `h3-js` (H3 cell boundaries) are used.
+Earth 1:50m country polygons) and `h3-js` (H3 cell boundaries) are used.
 
 ## Public API (`index.ts`)
 
@@ -34,7 +34,7 @@ globe.destroy();
 | --- | --- |
 | `math.ts` | Vec3/Mat4 helpers, WebGPU perspective, look-at, inverse, ray–sphere, lat/lon conversions, slerp |
 | `camera.ts` | Handwritten orbit camera (drag, wheel zoom, easing, auto-rotate, focus, reduced-motion) |
-| `land.ts` | TopoJSON decode, geodesic densification, coastline + graticule segment builder |
+| `land.ts` | TopoJSON mesh decode, geodesic densification, coastline + country border + graticule segment builder |
 | `hex.ts` | H3 overlay: aggregates `geo` per country, builds H3 fan vertices + outline segments |
 | `overlays.ts` | Sanitises geo rows, builds flow arc instances and outage marker instances |
 | `renderer.ts` | WebGPU device resources, pipelines, bind groups, uniform packing, passes, picking, stats, benchmark |
@@ -104,8 +104,11 @@ direction (`normalize(0.52, 0.34, 0.78)`), not live solar ephemeris.
 
 - World coordinates: `x = cos(lat)·sin(lon)`, `y = sin(lat)`,
   `z = cos(lat)·cos(lon)`, Earth radius 1. Unit sphere.
-- Coastlines: `world-atlas/land-110m.json` → `topojson-client.feature()` →
-  polygon rings, each edge slerped into ≤ ~2.5° steps at radius 1.0032.
+- Coastlines and borders: `world-atlas/countries-50m.json` →
+  `topojson-client.mesh()`. Arcs with the same country on both sides are
+  coastlines at radius 1.0032 (1.35 px, kind 0); arcs shared by two countries
+  are internal borders at radius 1.0024 (0.8 px, kind 3). Each edge is slerped
+  into ≤ ~2.5° steps. Graticule lines every 30° use radius 1.0012 (kind 1).
 - H3 overlay: `geo` rows are aggregate country shares (%). For each country the
   renderer keeps the **maximum** share across L3/L7 and origin/target, then
   normalises by the snapshot maximum (with a small floor from the absolute
@@ -118,8 +121,11 @@ direction (`normalize(0.52, 0.34, 0.78)`), not live solar ephemeris.
   are percentages, not attack counts or packet traces.
 - Outage markers: only countries referenced by `outages[].locations` that also
   exist in current `geo` data get a marker. No coordinates means no marker.
-- Picking: click rays are intersected with the unit sphere; the nearest
-  `geo` label point within 30° is selected. Empty space calls
+- Picking: click rays are intersected with the unit sphere, converted to
+  latitude/longitude and tested against the Natural Earth 1:50m country
+  polygons in `src/lib/countryGeometry.ts` (`pickCountryAt`). Any country is
+  selectable, not only countries with a live `geo` row; tiny islands snap to
+  the nearest country centre within 1.6°. Ocean or space calls
   `onSelect(null)`.
 
 ## Primitive accounting and stats
@@ -168,7 +174,8 @@ inspection/demo. `setSyntheticBenchmark(false)` removes it.
 - `navigator.gpu` absent, `requestAdapter()` null, device/context creation
   failure or shader/pipeline validation failure → error via `onError`, then a
   Canvas2D fallback (black background, phosphor stars, orthographic globe with
-  coastlines + graticule, drag-rotate, wheel-zoom). It reports backend
+  1:50m coastlines + country borders + graticule, drag-rotate, wheel-zoom,
+  click picking through the same `pickCountryAt` polygons). It reports backend
   `"2d-fallback"` and 0 overlay primitives. `runSyntheticBenchmark` throws.
 - If `getContext('2d')` also returns null (canvas already bound to WebGPU), a
   no-op renderer reports backend `"none"`.
@@ -180,10 +187,12 @@ inspection/demo. `setSyntheticBenchmark(false)` removes it.
 ## Interaction and accessibility
 
 - Drag: orbit (yaw/pitch, pitch clamped ±70°). Wheel: zoom 2.02–5.6 Earth radii.
-- Click (pointer travel ≤ 5 px): country picking via `onSelect`.
+- Click (pointer travel ≤ 5 px): country picking via `onSelect` on both the
+  WebGPU and Canvas2D backends.
 - `focusCountry(cc)` eases camera yaw/pitch/distance toward that country's
-  label point if present in the current `geo` rows. `resetView()` returns to
-  the default Atlantic-centred view.
+  label point when it is in the current `geo` rows, otherwise toward its
+  Natural Earth 1:50m polygon centre. `resetView()` returns to the default
+  Atlantic-centred view.
 - `prefers-reduced-motion: reduce` disables auto-rotation and freezes the
   synthetic benchmark clock cadence in the Canvas2D fallback; explicit pointer
   interaction and explicit benchmark runs remain available.

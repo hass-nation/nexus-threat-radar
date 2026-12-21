@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   baseMapView,
   clampMapView,
+  getCountryCenter,
   getMapCountries,
   getMapGraticule,
   MAP_HEIGHT,
   MAP_MAX_ZOOM,
   MAP_WIDTH,
   NUMERIC_TO_ALPHA2,
+  pickCountryAt,
   projectLonLat,
   shareFill,
   zoomMapView,
@@ -21,19 +23,25 @@ describe('flat world map', () => {
     expect(projectLonLat(-500, 200)).toEqual([0, 0]);
   });
 
-  it('decodes Natural Earth country polygons and maps numeric ids to alpha-2', () => {
+  it('decodes Natural Earth 1:50m country polygons and maps numeric ids to alpha-2', () => {
     const countries = getMapCountries();
-    expect(countries.length).toBeGreaterThan(150);
+    expect(countries.length).toBeGreaterThan(230);
     const byCc = new Map(countries.map((country) => [country.cc, country]));
-    for (const cc of ['US', 'NL', 'BG', 'RU', 'BR', 'IN', 'CN']) {
+    for (const cc of ['US', 'NL', 'BG', 'RU', 'BR', 'IN', 'CN', 'SG', 'MT', 'VA', 'MC', 'CV', 'AX']) {
       const country = byCc.get(cc);
       expect(country, `country ${cc}`).toBeTruthy();
       expect(country!.path.startsWith('M')).toBe(true);
       expect(country!.path.includes('NaN')).toBe(false);
+      expect(country!.center, `centre ${cc}`).toBeTruthy();
     }
     expect(NUMERIC_TO_ALPHA2['840']).toBe('US');
     expect(NUMERIC_TO_ALPHA2['528']).toBe('NL');
     expect(NUMERIC_TO_ALPHA2['100']).toBe('BG');
+    expect(NUMERIC_TO_ALPHA2['702']).toBe('SG');
+    expect(NUMERIC_TO_ALPHA2['470']).toBe('MT');
+    expect(NUMERIC_TO_ALPHA2['336']).toBe('VA');
+    expect(NUMERIC_TO_ALPHA2['492']).toBe('MC');
+    expect(NUMERIC_TO_ALPHA2['132']).toBe('CV');
   });
 
   it('maps every numeric world-atlas feature and leaves only code-less features unmapped', () => {
@@ -41,7 +49,7 @@ describe('flat world map', () => {
       .filter((country) => country.cc === null)
       .map((country) => country.name)
       .sort();
-    expect(missing).toEqual(['N. Cyprus', 'Somaliland']);
+    expect(missing).toEqual(['Indian Ocean Ter.', 'N. Cyprus', 'Siachen Glacier', 'Somaliland']);
   });
 
   it('builds a graticule and a bounded colour scale', () => {
@@ -78,5 +86,68 @@ describe('flat world map', () => {
       w: 500,
       h: 250,
     });
+  });
+});
+
+describe('country picking for the flat map and 3D globe', () => {
+  it('resolves clicks on land to the country alpha-2 code', () => {
+    const cases: Array<[number, number, string]> = [
+      [51.0, 10.5, 'DE'],
+      [39.8, -98.5, 'US'],
+      [-10.0, -52.0, 'BR'],
+      [-25.0, 134.0, 'AU'],
+      [36.2, 138.2, 'JP'],
+      [48.85, 2.35, 'FR'],
+      [1.35, 103.82, 'SG'],
+      [35.9, 14.45, 'MT'],
+      [41.902, 12.435, 'VA'],
+      [43.75, 7.41, 'MC'],
+      [64.1, -21.9, 'IS'],
+      [28.6, 77.2, 'IN'],
+      [0.5, 166.93, 'NR'],
+      [55.75, 37.6, 'RU'],
+      [-17.8, 178.0, 'FJ'],
+      [-41.3, 174.8, 'NZ'],
+      [64.2, -149.5, 'US'],
+      [72.0, -40.0, 'GL'],
+      [-24.65, 25.9, 'BW'],
+      [-80.0, 0.0, 'AQ'],
+    ];
+    for (const [lat, lon, cc] of cases) {
+      expect(pickCountryAt(lat, lon), `${lat},${lon}`).toBe(cc);
+    }
+  });
+
+  it('returns null for open ocean and invalid input', () => {
+    expect(pickCountryAt(0, -30)).toBeNull();
+    expect(pickCountryAt(-40, 120)).toBeNull();
+    expect(pickCountryAt(Number.NaN, 10)).toBeNull();
+    expect(pickCountryAt(10, Number.POSITIVE_INFINITY)).toBeNull();
+  });
+
+  it('prefers enclaves over the surrounding country', () => {
+    expect(pickCountryAt(-29.55, 28.25)).toBe('LS');
+    expect(pickCountryAt(-29.1, 26.2)).toBe('ZA');
+  });
+
+  it('accepts wrapped longitudes', () => {
+    expect(pickCountryAt(48.85, 2.35 + 360)).toBe('FR');
+    expect(pickCountryAt(48.85, 2.35 - 360)).toBe('FR');
+  });
+
+  it('snaps near-shore open water to a very small nearby country', () => {
+    expect(pickCountryAt(1.35, 103.82)).toBe('SG');
+    expect(pickCountryAt(1.35, 105.0)).toBe('SG');
+  });
+
+  it('finds a representative centre for camera focus', () => {
+    const fr = getCountryCenter('fr');
+    expect(fr).not.toBeNull();
+    expect(fr!.lat).toBeGreaterThan(42);
+    expect(fr!.lat).toBeLessThan(51);
+    expect(fr!.lon).toBeGreaterThan(-5);
+    expect(fr!.lon).toBeLessThan(8);
+    expect(getCountryCenter('ZZ')).toBeNull();
+    expect(getCountryCenter('')).toBeNull();
   });
 });

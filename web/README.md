@@ -1,10 +1,11 @@
 # NEXUS web terminal
 
 SolidJS + Vite + TypeScript operations terminal for NEXUS. It renders an
-experimental black CRT interface over a flat world map (Natural Earth 1:110m
-country polygons) and a custom WebGPU Earth (with a Canvas2D fallback), plus
-live aggregate public threat telemetry (free feeds by default, optional
-Cloudflare Radar) delivered by the Zig gateway. It does not fabricate telemetry.
+experimental black CRT interface over a flat world map (Natural Earth 1:50m
+country polygons with borders and country labels) and a custom WebGPU Earth
+(1:50m coastlines + country borders, with a Canvas2D fallback), plus live
+aggregate public threat telemetry (free feeds by default, optional Cloudflare
+Radar) delivered by the Zig gateway. It does not fabricate telemetry.
 
 ## Run
 
@@ -15,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (13 files, 131 tests)
+npm test               # Vitest unit tests (13 files, 138 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -52,21 +53,25 @@ offline.
   dependency state, stream transport, command palette, fullscreen ops mode, help.
 - **Left column**: configurable defensive alert rules (persisted to
   `localStorage`) and the temporal replay engine.
-- **Center**: flat world map (default; countries shaded by live share, rings at
+- **Center**: flat world map (default; Natural Earth 1:50m polygons with
+  country borders and labels, countries shaded by live share, rings at
   reported outage locations, cyan PortWatch chokepoint markers sized by daily
   tanker transits with a CHOKEPOINTS layer toggle, hover details, click to
   select, wheel or button zoom, drag to pan) with a MAP/GLOBE switch to the
-  WebGPU Earth / Canvas2D fallback, a five-cell market ticker (Brent, WTI,
+  WebGPU Earth / Canvas2D fallback (1:50m coastlines and borders; both globe
+  backends pick any country on click with the same 1:50m polygons as the flat
+  map), a five-cell market ticker (Brent, WTI,
   US 10Y, US 2Y, BTC), buffer metric strip, and three dense SVG trend charts
   (DShield daily attack records, DShield unique sources, RIPEstat BGP activity
   for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
   country profiles (with local headlines and COPY BRIEF / DOWNLOAD JSON export),
   provenance/freshness, news headlines (map-linked local news first, then
-  world headlines with a text search and a source filter; clicking a map
-  country while on the NEWS tab keeps the tab open and shows that country's
-  local headlines, and world headlines with a known country carry a MAP
-  button), maritime chokepoints and USGS earthquakes, markets (snapshot
+  world headlines with a text search and a source filter; clicking a country
+  on the flat map or the 3D globe while on the NEWS tab keeps the tab open and
+  shows that country's local headlines, and world headlines with a known
+  country carry a MAP button), maritime chokepoints and USGS earthquakes,
+  markets (snapshot
   quotes, crypto, FX, source status, "not investment advice"). Market
   tabs poll every 65 s and keep the last good data on failure. The selected
   country and open tab are mirrored in the URL (`?country=DE&tab=news`), so a
@@ -126,7 +131,8 @@ contenteditable fields:
    (ECB) FX rates, CoinGecko crypto and USGS M≥4.5 earthquakes directly in the
    browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
    U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and
-   Google News country feeds (local headlines for every country)
+   Google News country feeds (local headlines for the 174 countries in the
+   Natural Earth label-point list; other countries show NO LOCAL NEWS)
    headlines, EIA oil, U.S. Treasury yields, Cboe VIX) written by
    `.github/workflows/market-snapshot.yml`. Each result carries its real source
    URL and freshness labels (`LIVE`, `STALE`, `AS OF <date>`, `ERROR`, `EMPTY`,
@@ -189,16 +195,18 @@ benchmark harness.
 DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 ~36–41 MB WASM each) plus workers; these are lazy-fetched only when the SQL
 console is first opened, so the initial terminal loads without them. The main
-application bundle is ~889 kB (~283 kB gzip), including GSAP and Lenis. Vanta.js
-(~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with dynamic imports in
-separate chunks after first paint, so they do not block the initial load. The
-stylesheet is ~57 kB (~12 kB gzip). Vite reports a chunk-size warning for the
-main bundle, the three.js chunk and the DuckDB assets.
+application bundle is ~1,544 kB (~482 kB gzip), including the Natural Earth
+1:50m country polygons (flat map, globe borders and click picking), GSAP and
+Lenis. Vanta.js (~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with
+dynamic imports in separate chunks after first paint, so they do not block the
+initial load. The stylesheet is ~63 kB (~13 kB gzip). Vite reports a
+chunk-size warning for the main bundle, the three.js chunk and the DuckDB
+assets.
 
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 13 files, 131 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 13 files, 138 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -206,8 +214,9 @@ main bundle, the three.js chunk and the DuckDB assets.
   summarisation, SQL read-only guard, fuzzy palette matching, market data
   fetchers/mappers, snapshot normalization and freshness, market view helpers,
   the committed market snapshot file, news filter helpers (`lib/newsFilter.ts`),
-  URL state helpers (`lib/urlState.ts`) and country brief helpers
-  (`lib/countryBrief.ts`).
+  URL state helpers (`lib/urlState.ts`), flat map projection/zoom helpers and
+  Natural Earth 1:50m country picking (`lib/worldMap.ts`,
+  `lib/countryGeometry.ts`) and country brief helpers (`lib/countryBrief.ts`).
 - Snapshot script tests: `python -m unittest discover -s scripts/tests` → 29
   tests (parsers, GDELT retry rules, local news feed rules, validation,
   content-change detection, failure retention); the same command runs in CI

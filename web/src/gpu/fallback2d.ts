@@ -1,11 +1,13 @@
 // Intentional Canvas2D fallback used when WebGPU is unavailable or a GPU
 // pipeline cannot be created. It still renders a black, phosphor-green globe
-// with Natural Earth coastlines and graticule, and reports accurate stats for
-// the fallback backend. It never claims WebGPU and never fabricates synthetic
-// benchmark numbers.
+// with Natural Earth 1:50m coastlines, country borders and graticule, picks
+// countries on click with the same polygons as the flat map, and reports
+// accurate stats for the fallback backend. It never claims WebGPU and never
+// fabricates synthetic benchmark numbers.
 
-import { getLandRings, type LonLat } from './land';
-import { clamp, hash01 } from './math';
+import { getBorderRings, getLandRings } from './land';
+import { clamp, hash01, RAD2DEG } from './math';
+import { pickCountryAt, type LonLat } from '../lib/countryGeometry';
 import type {
   BenchmarkResult,
   GlobeInput,
@@ -32,6 +34,52 @@ function project(latDeg: number, lonDeg: number, rotation: number): [number, num
   return [c * Math.sin(lon), Math.sin(lat), c * Math.cos(lon)];
 }
 
+/**
+ * Drop redundant sub-pixel points before Canvas2D stroking. The fallback globe
+ * is small, so 0.35–0.45 degree spacing is below one screen pixel while the
+ * full 1:50m geometry stays available to the WebGPU renderer.
+ */
+function decimateRings(rings: LonLat[][], minStepDeg: number): LonLat[][] {
+  const out: LonLat[][] = [];
+  for (const ring of rings) {
+    if (ring.length <= 16) {
+      out.push(ring);
+      continue;
+    }
+    const kept: LonLat[] = [ring[0]];
+    for (let i = 1; i < ring.length - 1; i++) {
+      const [lon, lat] = ring[i];
+      const [prevLon, prevLat] = kept[kept.length - 1];
+      const dLon = (lon - prevLon) * Math.cos((lat * Math.PI) / 180);
+      if (Math.hypot(dLon, lat - prevLat) >= minStepDeg) kept.push(ring[i]);
+    }
+    kept.push(ring[ring.length - 1]);
+    if (kept.length >= 2) out.push(kept);
+  }
+  return out;
+}
+
+/**
+ * Invert the fallback orthographic projection. `nx`/`ny` are normalised
+ * screen offsets from the globe centre in units of the globe radius, with +y
+ * pointing up. Returns geographic degrees or null when the click misses the
+ * visible sphere.
+ */
+export function orthographicToLatLon(
+  nx: number,
+  ny: number,
+  rotationRad: number,
+): { lat: number; lon: number } | null {
+  const r2 = nx * nx + ny * ny;
+  if (!Number.isFinite(r2) || r2 > 1) return null;
+  const nz = Math.sqrt(1 - r2);
+  const lat = Math.asin(clamp(ny, -1, 1)) * RAD2DEG;
+  let lon = (Math.atan2(nx, nz) - rotationRad) * RAD2DEG;
+  while (lon > 180) lon -= 360;
+  while (lon < -180) lon += 360;
+  return { lat, lon };
+}
+
 export class FallbackGlobeRenderer implements GlobeRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly opts: GlobeRendererOptions;
@@ -40,6 +88,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
   private readonly reducedMotion: boolean;
   private readonly stars: Star2D[] = [];
   private readonly rings: LonLat[][] = [];
+  private readonly borderRings: LonLat[][] = [];
   private readonly previousTouchAction: string;
   private readonly resizeObserver: ResizeObserver | null = null;
 
@@ -50,6 +99,9 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
   private zoom = 1;
   private dragging = false;
   private dragX = 0;
+  private dragY = 0;
+  private downAt = 0;
+  private pointerTravel = 0;
   private lastTs = 0;
   private destroyed = false;
   private raf = 0;
@@ -88,7 +140,8 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       });
     }
     try {
-      this.rings = getLandRings();
+      this.rings = decimateRings(getLandRings(), 0.35);
+      this.borderRings = decimateRings(getBorderRings(), 0.45);
     } catch {
       // Geometry failures are non-fatal for the fallback.
     }
@@ -99,7 +152,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       canvas.addEventListener('pointerdown', this.onPointerDown);
       canvas.addEventListener('pointermove', this.onPointerMove);
       canvas.addEventListener('pointerup', this.onPointerUp);
-      canvas.addEventListener('pointercancel', this.onPointerUp);
+      canvas.addEventListener('pointercancel', this.onPointerCancel);
       canvas.addEventListener('wheel', this.onWheel, { passive: false });
       if (typeof ResizeObserver !== 'undefined') {
         this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -155,7 +208,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     c.removeEventListener('pointerdown', this.onPointerDown);
     c.removeEventListener('pointermove', this.onPointerMove);
     c.removeEventListener('pointerup', this.onPointerUp);
-    c.removeEventListener('pointercancel', this.onPointerUp);
+    c.removeEventListener('pointercancel', this.onPointerCancel);
     c.removeEventListener('wheel', this.onWheel);
     if (typeof window !== 'undefined') window.removeEventListener('resize', this.onWindowResize);
     if (this.ctx) {
@@ -170,8 +223,12 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
   private readonly onPointerDown = (ev: PointerEvent): void => {
     if (!this.ctx) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     this.dragging = true;
     this.dragX = ev.clientX;
+    this.dragY = ev.clientY;
+    this.downAt = performance.now();
+    this.pointerTravel = 0;
     try {
       this.canvas.setPointerCapture(ev.pointerId);
     } catch {
@@ -183,12 +240,26 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
   private readonly onPointerMove = (ev: PointerEvent): void => {
     if (!this.dragging || !this.ctx) return;
     const dx = ev.clientX - this.dragX;
+    const dy = ev.clientY - this.dragY;
     this.dragX = ev.clientX;
-    this.rotation -= dx * 0.006;
+    this.dragY = ev.clientY;
+    this.pointerTravel += Math.hypot(dx, dy);
+    if (this.pointerTravel > 3) this.rotation -= dx * 0.006;
   };
 
+  /** Geographic point under the pointer, or null when it misses the globe. */
+  private pickLatLon(clientX: number, clientY: number): { lat: number; lon: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const radius = Math.min(rect.width, rect.height) * 0.295 * this.zoom;
+    if (!(radius > 0)) return null;
+    const nx = (clientX - rect.left - rect.width * 0.5) / radius;
+    const ny = (rect.height * 0.5 - (clientY - rect.top)) / radius;
+    return orthographicToLatLon(nx, ny, this.rotation);
+  }
+
   private readonly onPointerUp = (ev: PointerEvent): void => {
-    if (!this.ctx) return;
+    if (!this.dragging || !this.ctx) return;
     this.dragging = false;
     try {
       this.canvas.releasePointerCapture(ev.pointerId);
@@ -196,6 +267,25 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       // Ignore release failures.
     }
     this.canvas.style.cursor = 'grab';
+    const isClick = this.pointerTravel <= 5 && performance.now() - this.downAt < 700;
+    if (!isClick) return;
+    const point = this.pickLatLon(ev.clientX, ev.clientY);
+    if (!point) {
+      this.opts.onSelect?.(null);
+      return;
+    }
+    this.opts.onSelect?.(pickCountryAt(point.lat, point.lon));
+  };
+
+  private readonly onPointerCancel = (ev: PointerEvent): void => {
+    if (!this.dragging) return;
+    this.dragging = false;
+    try {
+      this.canvas.releasePointerCapture(ev.pointerId);
+    } catch {
+      // Ignore release failures.
+    }
+    if (this.ctx) this.canvas.style.cursor = 'grab';
   };
 
   private readonly onWheel = (ev: WheelEvent): void => {
@@ -358,31 +448,13 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       ctx.stroke();
     }
 
-    // Natural Earth coastlines.
-    ctx.lineWidth = 1.15;
-    ctx.strokeStyle = 'rgba(92, 255, 158, 0.86)';
-    for (const ring of this.rings) {
-      ctx.beginPath();
-      let pen = false;
-      let prevLon = 0;
-      for (const [lon, lat] of ring) {
-        const p = project(lat, lon, rot);
-        if (p[2] <= 0.02 || (pen && Math.abs(lon - prevLon) > 180)) {
-          pen = false;
-          prevLon = lon;
-          continue;
-        }
-        const [x, y] = plot(p[0], lat * DEG2RAD);
-        if (!pen) {
-          ctx.moveTo(x, y);
-          pen = true;
-        } else {
-          ctx.lineTo(x, y);
-        }
-        prevLon = lon;
-      }
-      ctx.stroke();
-    }
+    // Natural Earth 1:50m country borders, then coastlines on top.
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = 'rgba(86, 224, 166, 0.42)';
+    this.strokeRings(ctx, this.borderRings, rot, cx, cy, R);
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(132, 255, 178, 0.92)';
+    this.strokeRings(ctx, this.rings, rot, cx, cy, R);
 
     // Night-side shading overlay (toward lower right).
     const night = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
@@ -412,6 +484,36 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     sweep.addColorStop(1, 'rgba(120, 255, 180, 0)');
     ctx.fillStyle = sweep;
     ctx.fillRect(0, sweepY - 24, w, 48);
+  }
+
+  private strokeRings(
+    ctx: CanvasRenderingContext2D,
+    rings: LonLat[][],
+    rot: number,
+    cx: number,
+    cy: number,
+    radius: number,
+  ): void {
+    for (const ring of rings) {
+      ctx.beginPath();
+      let pen = false;
+      for (const [lon, lat] of ring) {
+        const p = project(lat, lon, rot);
+        if (p[2] <= 0.02) {
+          pen = false;
+          continue;
+        }
+        const x = cx + p[0] * radius;
+        const y = cy - p[1] * radius;
+        if (!pen) {
+          ctx.moveTo(x, y);
+          pen = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
   }
 }
 

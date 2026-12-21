@@ -3737,7 +3737,7 @@ kbd {
   }
 }
 
-/* Flat world map (equirectangular Natural Earth 1:110m country polygons) */
+/* Flat world map (equirectangular Natural Earth 1:50m country polygons) */
 .world-map {
   position: absolute;
   inset: 0;
@@ -3780,6 +3780,24 @@ kbd {
   stroke: var(--amber);
   stroke-width: 1.8;
   filter: drop-shadow(0 0 4px rgba(255, 184, 74, 0.55));
+}
+.map-labels {
+  pointer-events: none;
+}
+.map-label {
+  fill: rgba(190, 255, 222, 0.62);
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  paint-order: stroke;
+  stroke: rgba(0, 10, 7, 0.88);
+  stroke-linejoin: round;
+  pointer-events: none;
+  user-select: none;
+}
+.map-label.is-selected {
+  fill: var(--amber);
+  font-weight: 600;
 }
 .map-flow {
   fill: none;

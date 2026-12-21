@@ -59,6 +59,37 @@ interface HoverCard {
   y: number;
 }
 
+interface MapLabel {
+  cc: string;
+  label: string;
+  x: number;
+  y: number;
+  selected: boolean;
+}
+
+/** Large countries labelled at every zoom level to keep the map readable. */
+const MAJOR_LABEL_CODES = new Set([
+  'US', 'CA', 'BR', 'RU', 'CN', 'IN', 'AU', 'ZA', 'DZ', 'CD', 'GL', 'MX', 'AR', 'KZ', 'SA', 'ID',
+]);
+
+const SHORT_COUNTRY_LABELS: Record<string, string> = {
+  US: 'United States',
+  CD: 'DR Congo',
+  CG: 'Congo',
+  CF: 'Central African Rep.',
+  GB: 'United Kingdom',
+  BA: 'Bosnia & Herzegovina',
+  TT: 'Trinidad & Tobago',
+  PG: 'Papua New Guinea',
+  DO: 'Dominican Rep.',
+  GQ: 'Equatorial Guinea',
+  SS: 'South Sudan',
+  TF: 'French Southern Lands',
+  AE: 'United Arab Emirates',
+  KR: 'South Korea',
+  KP: 'North Korea',
+};
+
 export function WorldMap(props: WorldMapProps) {
   let host!: HTMLDivElement;
   let svgEl!: SVGSVGElement;
@@ -68,7 +99,14 @@ export function WorldMap(props: WorldMapProps) {
   const [hover, setHover] = createSignal<HoverCard | null>(null);
   const [view, setView] = createSignal<MapView>(baseMapView());
   const [panning, setPanning] = createSignal(false);
-  let drag: { clientX: number; clientY: number; view: MapView; scale: number } | null = null;
+  let drag: {
+    clientX: number;
+    clientY: number;
+    view: MapView;
+    scale: number;
+    pointerId: number;
+    captured: boolean;
+  } | null = null;
   let dragMoved = false;
   let suppressClick = false;
 
@@ -80,7 +118,30 @@ export function WorldMap(props: WorldMapProps) {
       setView((previous) => zoomMapView(previous, factor, anchor.vx, anchor.vy));
     };
     svgEl.addEventListener('wheel', onWheel, { passive: false });
-    onCleanup(() => svgEl.removeEventListener('wheel', onWheel));
+
+    // A press that never moves far enough to capture the pointer can end
+    // outside the svg. Clear that stale drag at window level so hover and
+    // panning do not stay stuck.
+    const onGlobalPointerEnd = (ev: PointerEvent) => {
+      if (!drag) return;
+      if (drag.captured) {
+        try {
+          svgEl.releasePointerCapture(ev.pointerId);
+        } catch {
+          // Ignore release failures.
+        }
+      }
+      drag = null;
+      dragMoved = false;
+      setPanning(false);
+    };
+    window.addEventListener('pointerup', onGlobalPointerEnd);
+    window.addEventListener('pointercancel', onGlobalPointerEnd);
+    onCleanup(() => {
+      svgEl.removeEventListener('wheel', onWheel);
+      window.removeEventListener('pointerup', onGlobalPointerEnd);
+      window.removeEventListener('pointercancel', onGlobalPointerEnd);
+    });
 
     // Natural Earth label points. Used only to place markers for outage
     // locations that are not in the current geo rows. Optional: a failed
@@ -218,6 +279,70 @@ export function WorldMap(props: WorldMapProps) {
     }));
   });
 
+  const labelSize = () => (9.5 * view().w) / 760;
+
+  // Country name labels: Natural Earth label points where available, polygon
+  // centres otherwise. Large countries show at every zoom; all countries show
+  // at 2x or deeper. Overlapping labels are skipped, the selected one wins.
+  const visibleLabels = createMemo<MapLabel[]>(() => {
+    const bounds = view();
+    const zoomedIn = bounds.w <= MAP_WIDTH / 2;
+    const selected = (props.selectedCountry ?? '').toUpperCase();
+    const size = labelSize();
+    const pad = size * 2.5;
+    const seen = new Set<string>();
+    const candidates: MapLabel[] = [];
+    const add = (cc: string, name: string, lat: number, lon: number) => {
+      const code = cc.toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code) || seen.has(code)) return;
+      const isSelected = code === selected;
+      if (!isSelected && !zoomedIn && !MAJOR_LABEL_CODES.has(code)) return;
+      const [x, y] = projectLonLat(lon, lat);
+      if (
+        x < bounds.x - pad ||
+        x > bounds.x + bounds.w + pad ||
+        y < bounds.y - pad ||
+        y > bounds.y + bounds.h + pad
+      ) {
+        return;
+      }
+      seen.add(code);
+      const label = (SHORT_COUNTRY_LABELS[code] ?? name).toUpperCase();
+      candidates.push({ cc: code, label, x, y, selected: isSelected });
+    };
+    for (const centroid of centroids().values()) {
+      add(centroid.cc, centroid.name, centroid.lat, centroid.lon);
+    }
+    for (const country of countries) {
+      if (country.cc && country.center) {
+        add(country.cc, country.name, country.center[1], country.center[0]);
+      }
+    }
+    candidates.sort((a, b) => Number(b.selected) - Number(a.selected));
+    const placed: Array<[number, number, number, number]> = [];
+    const out: MapLabel[] = [];
+    for (const candidate of candidates) {
+      const halfWidth = (candidate.label.length * size * 0.62) / 2 + size * 0.35;
+      const halfHeight = size * 0.7;
+      const rect: [number, number, number, number] = [
+        candidate.x - halfWidth,
+        candidate.y - halfHeight,
+        candidate.x + halfWidth,
+        candidate.y + halfHeight,
+      ];
+      if (!candidate.selected) {
+        const overlaps = placed.some(
+          (other) =>
+            rect[0] < other[2] && rect[2] > other[0] && rect[1] < other[3] && rect[3] > other[1],
+        );
+        if (overlaps) continue;
+      }
+      placed.push(rect);
+      out.push(candidate);
+    }
+    return out;
+  });
+
   function screenToView(clientX: number, clientY: number): { vx: number; vy: number } {
     const rect = svgEl.getBoundingClientRect();
     const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
@@ -243,14 +368,19 @@ export function WorldMap(props: WorldMapProps) {
     if (ev.button !== 0) return;
     const rect = svgEl.getBoundingClientRect();
     const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
-    drag = { clientX: ev.clientX, clientY: ev.clientY, view: view(), scale };
+    drag = {
+      clientX: ev.clientX,
+      clientY: ev.clientY,
+      view: view(),
+      scale,
+      pointerId: ev.pointerId,
+      captured: false,
+    };
     dragMoved = false;
     suppressClick = false;
-    try {
-      svgEl.setPointerCapture(ev.pointerId);
-    } catch {
-      // Pointer capture can fail if the pointer is already released.
-    }
+    // Capture only once a drag actually starts. Capturing on pointerdown would
+    // retarget pointerup and the following click to the <svg>, so country and
+    // marker clicks would never reach their own handlers.
   }
 
   function onPointerMove(ev: PointerEvent): void {
@@ -258,7 +388,15 @@ export function WorldMap(props: WorldMapProps) {
     const dx = ev.clientX - drag.clientX;
     const dy = ev.clientY - drag.clientY;
     if (!dragMoved && Math.hypot(dx, dy) < 4) return;
-    dragMoved = true;
+    if (!dragMoved) {
+      dragMoved = true;
+      try {
+        svgEl.setPointerCapture(drag.pointerId);
+        drag.captured = true;
+      } catch {
+        // Pointer capture is best-effort.
+      }
+    }
     setPanning(true);
     setHover(null);
     setView(
@@ -273,12 +411,15 @@ export function WorldMap(props: WorldMapProps) {
 
   function onPointerUp(ev: PointerEvent): void {
     if (!drag) return;
+    const wasCaptured = drag.captured;
     drag = null;
     setPanning(false);
-    try {
-      svgEl.releasePointerCapture(ev.pointerId);
-    } catch {
-      // Ignore release failures.
+    if (wasCaptured) {
+      try {
+        svgEl.releasePointerCapture(ev.pointerId);
+      } catch {
+        // Ignore release failures.
+      }
     }
     if (dragMoved) {
       suppressClick = true;
@@ -357,7 +498,7 @@ export function WorldMap(props: WorldMapProps) {
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
+        aria-label="Flat world map (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -399,6 +540,27 @@ export function WorldMap(props: WorldMapProps) {
             }}
           </For>
         </g>
+
+        <Show when={visibleLabels().length > 0}>
+          <g class="map-labels" aria-hidden="true">
+            <For each={visibleLabels()}>
+              {(label) => (
+                <text
+                  class="map-label"
+                  classList={{ 'is-selected': label.selected }}
+                  x={label.x.toFixed(1)}
+                  y={label.y.toFixed(1)}
+                  font-size={((label.selected ? 1.12 : 1) * labelSize()).toFixed(2)}
+                  stroke-width={(labelSize() * 0.24).toFixed(2)}
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                >
+                  {label.label}
+                </text>
+              )}
+            </For>
+          </g>
+        </Show>
 
         <Show when={flowPaths().length > 0}>
           <g>

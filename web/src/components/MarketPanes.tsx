@@ -16,6 +16,7 @@ import {
   type MarketSourceResult,
   type SnapshotNewsItem,
 } from '../lib/marketLive';
+import { getCountryName } from '../lib/countryGeometry';
 import {
   ALL_NEWS_SOURCES,
   filterNewsByQuery,
@@ -165,17 +166,22 @@ export function NewsPane(props: MarketPaneProps) {
     return current ? snapshotLocalCountries(current) : [];
   };
   const [pickedCountry, setPickedCountry] = createSignal('');
+  // Country selected on the map (may be a country without a local-news row).
+  const mapSelected = () => (props.selectedCountry ?? '').trim().toUpperCase();
   // Country chosen on the map, when the snapshot has local news for it.
   const mapLinkedCode = () => {
-    const linked = (props.selectedCountry ?? '').trim().toUpperCase();
+    const linked = mapSelected();
     return linked && localCountries().some((country) => country.code === linked) ? linked : '';
   };
   // The map selection drives the local news country; the picker can also move
-  // the map selection.
+  // the map selection. A selected country with no snapshot rows keeps the
+  // selection so the pane can say so instead of showing another country.
   const selectedCountry = () => {
-    const countries = localCountries();
     const linked = mapLinkedCode();
     if (linked) return linked;
+    const mapped = mapSelected();
+    if (mapped) return mapped;
+    const countries = localCountries();
     const picked = pickedCountry();
     if (picked && countries.some((country) => country.code === picked)) return picked;
     return countries[0]?.code ?? '';
@@ -203,11 +209,11 @@ export function NewsPane(props: MarketPaneProps) {
     setSourceFilter(ALL_NEWS_SOURCES);
   };
   let localNewsSection!: HTMLElement;
-  // When the map selection links to a new country, show its local headlines:
+  // When the map selection moves to a new country, show its local headlines:
   // clear a text filter that hides them all, and bring the block into view.
   createEffect(
     on(
-      mapLinkedCode,
+      mapSelected,
       (code, previous) => {
         if (!code || code === previous) return;
         if (queryActive() && selectedLocalNews().length > 0 && filteredLocalNews().length === 0) {
@@ -305,14 +311,19 @@ export function NewsPane(props: MarketPaneProps) {
           <div class="pane-label-row">
             <span class="section-label">LOCAL NEWS · BY COUNTRY</span>
             <span class="pane-source">
-              {mapLinkedCode() ? `MAP · ${mapLinkedCode()} · GOOGLE NEWS` : 'GOOGLE NEWS'}
+              {mapLinkedCode()
+                ? `MAP · ${mapLinkedCode()} · GOOGLE NEWS`
+                : mapSelected()
+                  ? `MAP · ${mapSelected()} · NO LOCAL NEWS`
+                  : 'GOOGLE NEWS'}
             </span>
           </div>
           <p class="pane-note">
-            Countries with a Google News edition show local headlines in the local language. Other
-            countries show recent Google News search results that mention the country. Pick a
-            country to highlight it on the map; click a country on the map to show its local
-            headlines here.
+            The scheduled snapshot has local headlines for 174 countries. Countries with a Google
+            News edition show local headlines in the local language; other countries in the
+            snapshot show recent Google News search results that mention the country. Pick a
+            country to highlight it on the map; click a country on the flat map or 3D globe to show
+            its local headlines here. Countries without snapshot rows show NO LOCAL NEWS.
           </p>
           <Show
             when={localCountries().length > 0}
@@ -330,6 +341,16 @@ export function NewsPane(props: MarketPaneProps) {
                   props.onSelectCountry(code);
                 }}
               >
+                <Show
+                  when={
+                    selectedCountry() !== '' &&
+                    !localCountries().some((country) => country.code === selectedCountry())
+                  }
+                >
+                  <option value={selectedCountry()}>
+                    {getCountryName(selectedCountry()) ?? selectedCountry()}
+                  </option>
+                </Show>
                 <For each={localCountries()}>
                   {(country) => <option value={country.code}>{country.name}</option>}
                 </For>

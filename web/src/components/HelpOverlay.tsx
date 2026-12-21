@@ -92,11 +92,13 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Fed, ECB and U.S. EIA RSS, BBC
                   News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,
                   U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub
-                  Actions. Local news covers every country in the country list: a Google News local edition where one
-                  exists, otherwise a Google News search for the country name. News and the map are linked both
-                  ways: the country picker highlights the country on the map, clicking a country on the map shows its
-                  local headlines (in the NEWS tab the tab stays open), and every headline with a known country has a
-                  MAP button. The NEWS tab can filter headlines by text and source. The COUNTRY tab can copy or download a
+                  Actions. Local news covers the 174 countries in the Natural Earth label-point list: a Google News
+                  local edition where one exists, otherwise a Google News search for the country name. Countries
+                  without snapshot rows show NO LOCAL NEWS. News and the map are linked both ways: the country
+                  picker highlights the country on the map, clicking a country on the flat map or the 3D globe shows
+                  its local headlines (in the NEWS tab the tab stays open), and every headline with a known country
+                  has a MAP button. The flat map uses Natural Earth 1:50m polygons with borders and country labels
+                  (237 countries with an ISO code); the 3D globe uses the same 1:50m coastlines and borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab can copy or download a
                   brief of the selected country, and the selected country and tab are kept in the URL
                   (`?country=DE&tab=news`) so a view can be shared with “Copy link to this view” in the command
                   palette. A failed source keeps its last good rows

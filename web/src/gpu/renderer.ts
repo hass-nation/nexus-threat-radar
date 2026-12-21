@@ -14,7 +14,6 @@ import { buildHexOverlay, type HexOverlay } from './hex';
 import { getStaticLineSegments, type LineSegmentData } from './land';
 import {
   clamp,
-  latLonToVec3,
   normalize3,
   raySphereIntersect,
   sub3,
@@ -24,6 +23,7 @@ import {
   type Vec3,
 } from './math';
 import { buildFlowInstances, buildMarkerInstances, sanitizeGeo, type SanitizedGeo } from './overlays';
+import { getCountryCenter, pickCountryAt } from '../lib/countryGeometry';
 import type {
   BenchmarkResult,
   GlobeInput,
@@ -38,7 +38,6 @@ const STAR_COUNT = 3400;
 export const FLOW_VERTS_PER_ARC = 56 * 6;
 const DEFAULT_SYNTHETIC_PRIMITIVES = 100_000;
 export const MAX_SYNTHETIC_PRIMITIVES = 500_000;
-const PICK_MIN_DOT = Math.cos(30 * Math.PI / 180);
 
 const ADDITIVE_BLEND: GPUBlendState = {
   color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
@@ -489,7 +488,14 @@ export class WebGpuGlobeRenderer implements GlobeRenderer {
     if (!cc) return;
     const code = cc.toUpperCase();
     const match = this.geo.find((g) => g.cc === code);
-    if (match) this.camera.focusLatLon(match.lat, match.lon);
+    if (match) {
+      this.camera.focusLatLon(match.lat, match.lon);
+      return;
+    }
+    // Geo rows only cover countries with live telemetry; focus any other
+    // country using the shared Natural Earth 1:50m polygon centre.
+    const center = getCountryCenter(code);
+    if (center) this.camera.focusLatLon(center.lat, center.lon);
   }
 
   destroy(): void {
@@ -630,9 +636,13 @@ export class WebGpuGlobeRenderer implements GlobeRenderer {
     this.camera.zoom(ev.deltaY);
   };
 
-  /** Ray-pick the nearest GeoDensity country label point within 30 degrees. */
+  /**
+   * Ray-pick the country under the pointer using the shared Natural Earth
+   * 1:50m polygons, so any country is selectable even when no live geo row
+   * exists for it. Ocean clicks return null to clear the selection.
+   */
   private pickCountry(clientX: number, clientY: number): string | null {
-    if (!this.lastInvViewProj || this.geo.length === 0) return null;
+    if (!this.lastInvViewProj) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -645,18 +655,7 @@ export class WebGpuGlobeRenderer implements GlobeRenderer {
     if (t === null) return null;
     const hit: Vec3 = [eye[0] + dir[0] * t, eye[1] + dir[1] * t, eye[2] + dir[2] * t];
     const { lat, lon } = vec3ToLatLon(hit);
-
-    let bestCc: string | null = null;
-    let bestDot = -2;
-    for (const g of this.geo) {
-      const label = latLonToVec3(g.lat, g.lon, 1);
-      const d = hit[0] * label[0] + hit[1] * label[1] + hit[2] * label[2];
-      if (d > bestDot) {
-        bestDot = d;
-        bestCc = g.cc;
-      }
-    }
-    return bestCc !== null && bestDot >= PICK_MIN_DOT ? bestCc : null;
+    return pickCountryAt(lat, lon);
   }
 
   // ---------------------------------------------------------------------
