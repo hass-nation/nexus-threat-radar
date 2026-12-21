@@ -4055,6 +4055,52 @@ kbd {
   color: var(--green);
   text-decoration: underline;
 }
+.news-locate {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border: 1px solid rgba(125, 255, 154, 0.3);
+  background: rgba(4, 16, 12, 0.8);
+  color: var(--green-soft);
+  font: inherit;
+  font-size: 6.2px;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.news-locate:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.local-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.local-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 6.8px;
+  letter-spacing: 0.08em;
+}
+.local-picker select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  color: #b7d7c6;
+  background: rgba(4, 12, 9, 0.7);
+  border: 1px solid var(--line-soft);
+  font: inherit;
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+}
+.local-picker select:focus {
+  outline: 1px solid var(--green-soft);
+  outline-offset: 1px;
+}
 .rank-sub {
   color: var(--muted);
   font-size: 6.8px;

@@ -125,8 +125,9 @@ backend-free market layer: browser fetches of IMF PortWatch chokepoint
 transits, Frankfurter (ECB) rates, CoinGecko crypto and USGS M≥4.5
 earthquakes, plus a static snapshot committed by the scheduled
 `market-snapshot` workflow (Fed/ECB/EIA RSS, BBC News, The Guardian, Al
-Jazeera, UN News, CNBC and GDELT headlines, EIA oil, U.S. Treasury yields,
-Cboe VIX) with per-source freshness labels; see
+Jazeera, UN News, CNBC, GDELT and Google News local headlines for every
+country, EIA oil, U.S. Treasury yields, Cboe VIX) with per-source freshness
+labels; see
 [`docs/data-provenance.md`](docs/data-provenance.md) §2.3. (A static demo
 snapshot mode remains available locally via `VITE_STATIC_DEMO=1`.) For
 Cloudflare Radar data specifically, host `nexus-gateway` yourself

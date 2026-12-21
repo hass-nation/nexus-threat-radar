@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js';
+import { For, Show, createSignal } from 'solid-js';
 import {
   fmtRelativeTime,
   fmtUtcCompact,
@@ -8,6 +8,8 @@ import {
 import {
   MARKET_NOTICE,
   SNAPSHOT_NEWS_SOURCE_IDS,
+  localNewsForCountry,
+  snapshotLocalCountries,
   snapshotSourceHealthList,
   type MarketOverview,
   type MarketSnapshot,
@@ -33,7 +35,59 @@ const NEWS_SOURCE_TAGS: Record<string, string> = {
   un: 'UN NEWS',
   cnbc: 'CNBC',
   gdelt: 'GDELT',
+  local: 'LOCAL',
 };
+
+function NewsRow(props: { item: SnapshotNewsItem; nowMs: number; onLocate?: () => void }) {
+  return (
+    <li class="news-row">
+      <div class="news-meta">
+        <span class="cat-badge">
+          {NEWS_SOURCE_TAGS[props.item.source_id] ?? props.item.source_id.toUpperCase()}
+        </span>
+        <Show when={props.item.domain}>
+          <span class="news-domain">{props.item.domain}</span>
+        </Show>
+        <Show when={props.onLocate}>
+          <button
+            type="button"
+            class="news-locate"
+            title={`Show ${props.item.country ?? 'this country'} on the map`}
+            onClick={() => props.onLocate?.()}
+          >
+            MAP
+          </button>
+        </Show>
+        <span
+          class="news-time"
+          title={
+            props.item.published_at !== null
+              ? fmtUtcCompact(props.item.published_at)
+              : 'published time unknown'
+          }
+        >
+          {props.item.published_at !== null
+            ? fmtRelativeTime(props.item.published_at, props.nowMs)
+            : 'TIME UNKNOWN'}
+        </span>
+      </div>
+      <Show
+        when={isHttpUrl(props.item.url)}
+        fallback={<span class="news-title">{props.item.title}</span>}
+      >
+        <a
+          class="news-title news-link"
+          href={props.item.url!}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={props.item.title}
+        >
+          {props.item.title} ↗
+        </a>
+      </Show>
+    </li>
+  );
+}
 
 export interface MarketPaneProps {
   market: MarketOverview | null;
@@ -44,6 +98,8 @@ export interface MarketPaneProps {
   onRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
+  selectedCountry: string | null;
+  onSelectCountry: (cc: string) => void;
 }
 
 function Badge(props: { label: string; tone: string; title?: string }) {
@@ -94,6 +150,27 @@ export function NewsPane(props: MarketPaneProps) {
         )
       : [];
   const news = () => snapshot()?.news ?? [];
+  const localNews = () => snapshot()?.local_news ?? [];
+  const localCountries = () => {
+    const current = snapshot();
+    return current ? snapshotLocalCountries(current) : [];
+  };
+  const [pickedCountry, setPickedCountry] = createSignal('');
+  // The map selection drives the local news country; the picker can also move
+  // the map selection.
+  const selectedCountry = () => {
+    const countries = localCountries();
+    const linked = (props.selectedCountry ?? '').trim().toUpperCase();
+    if (linked && countries.some((country) => country.code === linked)) return linked;
+    const picked = pickedCountry();
+    if (picked && countries.some((country) => country.code === picked)) return picked;
+    return countries[0]?.code ?? '';
+  };
+  const selectedLocalNews = () => {
+    const current = snapshot();
+    const code = selectedCountry();
+    return current && code ? localNewsForCountry(current, code) : [];
+  };
 
   return (
     <div class="tab-pane">
@@ -103,8 +180,9 @@ export function NewsPane(props: MarketPaneProps) {
       </div>
       <p class="pane-note">
         Scheduled snapshot refreshed by GitHub Actions from Federal Reserve, ECB, U.S. EIA, BBC
-        News, The Guardian, Al Jazeera, UN News and CNBC RSS feeds plus GDELT. Headline and link
-        only — no summaries or images.
+        News, The Guardian, Al Jazeera, UN News and CNBC RSS feeds, Google News country feeds and
+        GDELT. Headline and link only — no summaries or images. Local headlines follow the country
+        selected on the map.
       </p>
       <Show when={props.usingReplay}>
         <div class="inline-warn">
@@ -146,47 +224,68 @@ export function NewsPane(props: MarketPaneProps) {
           }
         >
           <ul class="news-list">
-            <For each={news()}>
-              {(item: SnapshotNewsItem) => (
-                <li class="news-row">
-                  <div class="news-meta">
-                    <span class="cat-badge">
-                      {NEWS_SOURCE_TAGS[item.source_id] ?? item.source_id.toUpperCase()}
-                    </span>
-                    <Show when={item.domain}>
-                      <span class="news-domain">{item.domain}</span>
-                    </Show>
-                    <span
-                      class="news-time"
-                      title={
-                        item.published_at !== null
-                          ? fmtUtcCompact(item.published_at)
-                          : 'published time unknown'
-                      }
-                    >
-                      {item.published_at !== null
-                        ? fmtRelativeTime(item.published_at, props.nowMs)
-                        : 'TIME UNKNOWN'}
-                    </span>
-                  </div>
-                  <Show
-                    when={isHttpUrl(item.url)}
-                    fallback={<span class="news-title">{item.title}</span>}
-                  >
-                    <a
-                      class="news-title news-link"
-                      href={item.url!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={item.title}
-                    >
-                      {item.title} ↗
-                    </a>
-                  </Show>
-                </li>
-              )}
-            </For>
+            <For each={news()}>{(item) => <NewsRow item={item} nowMs={props.nowMs} />}</For>
           </ul>
+        </Show>
+        <div class="pane-divider" />
+        <div class="pane-label-row">
+          <span class="section-label">LOCAL NEWS · BY COUNTRY</span>
+          <span class="pane-source">GOOGLE NEWS</span>
+        </div>
+        <p class="pane-note">
+          Countries with a Google News edition show local headlines in the local language. Other
+          countries show recent Google News search results that mention the country. Pick a country
+          to highlight it on the map; click a country on the map to open its local headlines.
+        </p>
+        <Show
+          when={localCountries().length > 0}
+          fallback={<div class="empty-inline">NO LOCAL NEWS IN THE SNAPSHOT</div>}
+        >
+          <div class="local-picker-row">
+            <label class="local-picker">
+              <span>COUNTRY</span>
+              <select
+                aria-label="Select country for local news"
+                value={selectedCountry()}
+                onChange={(event) => {
+                  const code = event.currentTarget.value;
+                  setPickedCountry(code);
+                  props.onSelectCountry(code);
+                }}
+              >
+                <For each={localCountries()}>
+                  {(country) => <option value={country.code}>{country.name}</option>}
+                </For>
+              </select>
+            </label>
+            <button
+              type="button"
+              class="mini-button"
+              disabled={!selectedCountry()}
+              title="Highlight this country on the map"
+              onClick={() => props.onSelectCountry(selectedCountry())}
+            >
+              LOCATE
+            </button>
+          </div>
+          <Show
+            when={selectedLocalNews().length > 0}
+            fallback={
+              <div class="empty-inline">NO LOCAL HEADLINES FOR THIS COUNTRY IN THE SNAPSHOT</div>
+            }
+          >
+            <ul class="news-list">
+              <For each={selectedLocalNews()}>
+                {(item) => (
+                  <NewsRow
+                    item={item}
+                    nowMs={props.nowMs}
+                    onLocate={() => props.onSelectCountry(item.country_code)}
+                  />
+                )}
+              </For>
+            </ul>
+          </Show>
         </Show>
         <div class="truth-note">
           HEADLINES + LINKS ONLY · NO SUMMARIES OR IMAGES · NOT INVESTMENT ADVICE
@@ -206,6 +305,49 @@ export function NewsPane(props: MarketPaneProps) {
       </div>
       <p class="pane-note">{snapshot()?.notice ?? MARKET_NOTICE}</p>
     </div>
+  );
+}
+
+export function CountryLocalNews(props: {
+  market: MarketOverview | null;
+  cc: string;
+  nowMs: number;
+  onLocate: (cc: string) => void;
+}) {
+  const snapshot = () =>
+    props.market?.snapshot.status === 'ok' ? props.market.snapshot.data : null;
+  const items = () => {
+    const current = snapshot();
+    return current ? localNewsForCountry(current, props.cc) : [];
+  };
+  const label = () => items()[0]?.country ?? props.cc;
+  return (
+    <>
+      <div class="section-label spaced">LOCAL NEWS · {label().toUpperCase()}</div>
+      <Show
+        when={items().length > 0}
+        fallback={
+          <div class="empty-inline">
+            {snapshot()
+              ? 'NO LOCAL HEADLINES FOR THIS COUNTRY IN THE SNAPSHOT'
+              : 'NO SNAPSHOT LOADED'}
+          </div>
+        }
+      >
+        <ul class="news-list">
+          <For each={items()}>
+            {(item) => (
+              <NewsRow
+                item={item}
+                nowMs={props.nowMs}
+                onLocate={() => props.onLocate(item.country_code)}
+              />
+            )}
+          </For>
+        </ul>
+        <div class="pane-source">GOOGLE NEWS · HEADLINES + LINKS ONLY</div>
+      </Show>
+    </>
   );
 }
 

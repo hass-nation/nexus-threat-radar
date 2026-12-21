@@ -21,6 +21,7 @@ export interface WorldMapProps {
   selectedCountry: string | null;
   onSelectCountry: (cc: string | null) => void;
   chokepoints: ChokepointTransit[];
+  localNewsCounts?: ReadonlyMap<string, number>;
   showChokepoints: boolean;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
@@ -309,6 +310,10 @@ export function WorldMap(props: WorldMapProps) {
     if (marker) {
       lines.push(`${marker.count} reported outage alert${marker.count === 1 ? '' : 's'}`);
     }
+    const news = country.cc ? props.localNewsCounts?.get(country.cc) ?? 0 : 0;
+    if (news > 0) {
+      lines.push(`${news} local headline${news === 1 ? '' : 's'} in the snapshot`);
+    }
     setHover({ title: share?.name || country.name, lines, ...cardPosition(ev) });
   }
 
@@ -350,7 +355,7 @@ export function WorldMap(props: WorldMapProps) {
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile."
+        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

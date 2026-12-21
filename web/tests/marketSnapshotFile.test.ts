@@ -5,6 +5,7 @@ import {
   SNAPSHOT_SOURCE_ORDER,
   normalizeMarketSnapshot,
   quoteFreshness,
+  snapshotLocalCountries,
   snapshotSourceHealthList,
 } from '../src/lib/marketLive';
 
@@ -26,6 +27,15 @@ describe('committed market snapshot file', () => {
       expect(item.url).toMatch(/^https?:\/\//);
       expect(item.title.length).toBeGreaterThan(0);
     }
+    expect(snapshot!.local_news.length).toBeGreaterThan(0);
+    for (const item of snapshot!.local_news) {
+      expect(item.source_id).toBe('local');
+      expect(item.country_code).toMatch(/^[A-Z]{2}$/);
+      expect(item.country).toBeTruthy();
+      expect(item.url).toMatch(/^https?:\/\//);
+      expect(item.title.length).toBeGreaterThan(0);
+    }
+    expect(snapshotLocalCountries(snapshot!).length).toBeGreaterThan(150);
     const order = ['BRENT', 'WTI', 'US10Y', 'US2Y', 'VIX'];
     const positions = snapshot!.quotes.map((q) => order.indexOf(q.symbol));
     expect(positions.every((p) => p >= 0)).toBe(true);

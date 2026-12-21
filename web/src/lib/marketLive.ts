@@ -630,6 +630,12 @@ export interface SnapshotNewsItem {
   language: string | null;
 }
 
+export interface SnapshotLocalNewsItem extends SnapshotNewsItem {
+  country: string;
+  /** ISO alpha-2 country code of the local feed. */
+  country_code: string;
+}
+
 export interface SnapshotQuote {
   symbol: string;
   source_id: string;
@@ -656,6 +662,7 @@ export interface MarketSnapshot {
   checked_at: number | null;
   notice: string;
   news: SnapshotNewsItem[];
+  local_news: SnapshotLocalNewsItem[];
   quotes: SnapshotQuote[];
   sources: Record<string, SnapshotSourceStatus>;
 }
@@ -670,6 +677,7 @@ export const SNAPSHOT_NEWS_SOURCE_IDS = [
   'un',
   'cnbc',
   'gdelt',
+  'local',
 ] as const;
 export const SNAPSHOT_QUOTE_SOURCE_IDS = ['oil', 'macro', 'vol'] as const;
 export const SNAPSHOT_SOURCE_ORDER = [
@@ -679,6 +687,7 @@ export const SNAPSHOT_SOURCE_ORDER = [
 
 /** Caps applied at the runtime boundary; the script enforces larger limits. */
 export const MAX_SNAPSHOT_NEWS = 100;
+export const MAX_SNAPSHOT_LOCAL_NEWS = 400;
 export const MAX_SNAPSHOT_QUOTES = 50;
 
 export interface SnapshotSourceHealth {
@@ -701,6 +710,7 @@ const SNAPSHOT_SOURCE_LABELS: Record<string, string> = {
   un: 'UN News',
   cnbc: 'CNBC',
   gdelt: 'GDELT',
+  local: 'Google News local',
   oil: 'U.S. EIA oil',
   macro: 'U.S. Treasury',
   vol: 'Cboe VIX',
@@ -835,6 +845,34 @@ export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
   news.sort((a, b) => (b.published_at ?? 0) - (a.published_at ?? 0));
   const cappedNews = news.slice(0, MAX_SNAPSHOT_NEWS);
 
+  const localNews: SnapshotLocalNewsItem[] = [];
+  if (Array.isArray(rec.local_news)) {
+    for (const entry of rec.local_news) {
+      const item = asRecord(entry);
+      const title = text(item.title);
+      const countryCode = text(item.country_code).toUpperCase();
+      if (!title || !/^[A-Z]{2}$/.test(countryCode)) continue;
+      const url = httpUrl(text(item.url));
+      localNews.push({
+        id: text(item.id) || `local:${countryCode}:${url ?? title}`,
+        source_id: 'local',
+        source: text(item.source) || 'Google News',
+        title,
+        url,
+        domain: text(item.domain) || null,
+        published_at: positiveOrNull(item.published_at),
+        country: text(item.country) || countryCode,
+        country_code: countryCode,
+        language: text(item.language) || null,
+      });
+    }
+  }
+  localNews.sort(
+    (a, b) =>
+      a.country_code.localeCompare(b.country_code) ||
+      (b.published_at ?? 0) - (a.published_at ?? 0),
+  );
+
   const quotes: SnapshotQuote[] = [];
   if (Array.isArray(rec.quotes)) {
     for (const entry of rec.quotes) {
@@ -874,9 +912,45 @@ export function normalizeMarketSnapshot(raw: unknown): MarketSnapshot | null {
     checked_at: positiveOrNull(rec.checked_at),
     notice: text(rec.notice) || MARKET_SNAPSHOT_NOTICE,
     news: cappedNews,
+    local_news: localNews.slice(0, MAX_SNAPSHOT_LOCAL_NEWS),
     quotes: quotes.slice(0, MAX_SNAPSHOT_QUOTES),
     sources,
   };
+}
+
+export interface LocalNewsCountry {
+  code: string;
+  name: string;
+}
+
+/** Countries that have at least one local headline, sorted by display name. */
+export function snapshotLocalCountries(snapshot: MarketSnapshot): LocalNewsCountry[] {
+  const byCode = new Map<string, string>();
+  for (const item of snapshot.local_news) {
+    if (!byCode.has(item.country_code)) byCode.set(item.country_code, item.country);
+  }
+  return [...byCode.entries()]
+    .map(([code, name]) => ({ code, name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+}
+
+/** Local headlines for one ISO alpha-2 country code, in snapshot order. */
+export function localNewsForCountry(
+  snapshot: MarketSnapshot,
+  cc: string,
+): SnapshotLocalNewsItem[] {
+  const code = cc.trim().toUpperCase();
+  if (code.length !== 2) return [];
+  return snapshot.local_news.filter((item) => item.country_code === code);
+}
+
+/** Number of local headlines per country code, for map hover details. */
+export function snapshotLocalNewsCounts(snapshot: MarketSnapshot): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of snapshot.local_news) {
+    counts.set(item.country_code, (counts.get(item.country_code) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export async function loadMarketSnapshot(

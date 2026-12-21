@@ -90,10 +90,14 @@ export function HelpOverlay(props: HelpOverlayProps) {
                 <li>
                   <b>Markets, maritime & news:</b> IMF PortWatch chokepoint transits, Frankfurter (ECB) rates, CoinGecko
                   crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Fed, ECB and U.S. EIA RSS, BBC
-                  News, The Guardian, Al Jazeera, UN News, CNBC and GDELT headlines, EIA oil spot, U.S. Treasury yields and
-                  Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub Actions. A failed source keeps
-                  its last good rows and is marked ERROR. Dated daily prints show their quote date. Informational only —
-                  not investment advice.
+                  News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,
+                  U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub
+                  Actions. Local news covers every country in the country list: a Google News local edition where one
+                  exists, otherwise a Google News search for the country name. Local news is linked to the map: the
+                  country picker highlights the country, and clicking a country on the map shows its local headlines.
+                  A failed source keeps its last good rows
+                  and is marked ERROR. Dated daily prints show their quote date. Informational only — not investment
+                  advice.
                 </li>
                 <li>
                   <b>Anomalies:</b> the Rust processor and local baseline rules use a modified z-score (median/MAD). Zero-MAD

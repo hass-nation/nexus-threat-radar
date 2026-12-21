@@ -29,6 +29,7 @@ import { fmtAge, fmtUtcCompact } from './lib/format';
 import {
   clearMarketCache,
   fetchMarketOverview,
+  snapshotLocalNewsCounts,
   type MarketOverview,
 } from './lib/marketLive';
 import { animateBoot } from './lib/motion';
@@ -188,6 +189,12 @@ export function App() {
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
   /* ---------------------------------------------------------------- */
+  const localNewsCounts = createMemo(() => {
+    const result = market()?.snapshot;
+    return result?.status === 'ok' && result.data
+      ? snapshotLocalNewsCounts(result.data)
+      : new Map<string, number>();
+  });
   const usingReplay = createMemo(() => replayActive() && replayFrames().length > 0);
 
   const replayFrame = createMemo<ReplayFrame | null>(() => {
@@ -395,17 +402,23 @@ export function App() {
     focusSelector('.col-right');
   }
 
+  /** Select a country on the map without changing the open panel tab. */
+  function locateCountry(cc: string): void {
+    const code = cc.trim().toUpperCase();
+    if (!code) return;
+    setSelectedChokepoint(null);
+    setSelectedCountry(code);
+    try {
+      rendererRef?.focusCountry(code);
+    } catch {
+      // Camera focus is best-effort.
+    }
+  }
+
   function handleRankSelect(cc: string | null): void {
     if (cc) {
-      const code = cc.toUpperCase();
-      setSelectedChokepoint(null);
-      setSelectedCountry(code);
+      locateCountry(cc);
       setRightTab('country');
-      try {
-        rendererRef?.focusCountry(code);
-      } catch {
-        // Camera focus is best-effort.
-      }
     } else {
       setSelectedCountry(null);
     }
@@ -1173,6 +1186,7 @@ export function App() {
             benchmarkError={benchmarkError()}
             gatewayError={gatewayError()}
             chokepoints={market()?.portwatch.status === 'ok' ? market()!.portwatch.data ?? [] : []}
+            localNewsCounts={localNewsCounts()}
             showChokepoints={showChokepoints()}
             onToggleChokepoints={() => setShowChokepoints((value) => !value)}
             selectedChokepoint={selectedChokepoint()}
@@ -1270,6 +1284,7 @@ export function App() {
             usingReplay={usingReplay()}
             selectedCountry={selectedCountry()}
             onSelectCountry={handleRankSelect}
+            onLocateCountry={locateCountry}
             ddosLayer={ddosLayer()}
             onDdosLayer={setDdosLayer}
             ddosDirection={ddosDirection()}

@@ -15,7 +15,7 @@ import { LIVE_PUBLIC } from '../lib/api';
 import type { MarketOverview } from '../lib/marketLive';
 import { animateTabPane } from '../lib/motion';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
-import { MaritimePane, MarketsPane, NewsPane } from './MarketPanes';
+import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane } from './MarketPanes';
 
 export type RightTab =
   | 'ddos'
@@ -37,6 +37,7 @@ export interface IntelligencePanelProps {
   usingReplay: boolean;
   selectedCountry: string | null;
   onSelectCountry: (cc: string | null) => void;
+  onLocateCountry: (cc: string) => void;
   ddosLayer: DdosLayer;
   onDdosLayer: (layer: DdosLayer) => void;
   ddosDirection: DdosDirection;
@@ -712,6 +713,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                       COUNTRY-SCALE AGGREGATES ONLY · COORDINATES ARE NATURAL EARTH LABEL POINTS, NOT EVENT POSITIONS
                     </div>
                   </Show>
+                  <CountryLocalNews
+                    market={props.market}
+                    cc={p().cc}
+                    nowMs={props.nowMs}
+                    onLocate={props.onLocateCountry}
+                  />
                 </>
               )}
             </Show>
@@ -808,6 +815,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onRetry={props.onMarketRetry}
             selectedChokepoint={props.selectedChokepoint}
             onSelectChokepoint={props.onSelectChokepoint}
+            selectedCountry={props.selectedCountry}
+            onSelectCountry={props.onLocateCountry}
           />
         </Show>
 
@@ -821,6 +830,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onRetry={props.onMarketRetry}
             selectedChokepoint={props.selectedChokepoint}
             onSelectChokepoint={props.onSelectChokepoint}
+            selectedCountry={props.selectedCountry}
+            onSelectCountry={props.onLocateCountry}
           />
         </Show>
 
@@ -834,6 +845,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onRetry={props.onMarketRetry}
             selectedChokepoint={props.selectedChokepoint}
             onSelectChokepoint={props.onSelectChokepoint}
+            selectedCountry={props.selectedCountry}
+            onSelectCountry={props.onLocateCountry}
           />
         </Show>
       </div>

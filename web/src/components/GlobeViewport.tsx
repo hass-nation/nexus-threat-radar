@@ -18,6 +18,7 @@ export interface GlobeViewportProps {
   benchmarkError: string | null;
   gatewayError: string | null;
   chokepoints: ChokepointTransit[];
+  localNewsCounts?: ReadonlyMap<string, number>;
   showChokepoints: boolean;
   onToggleChokepoints: () => void;
   selectedChokepoint: string | null;
@@ -179,6 +180,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
           selectedCountry={props.selectedCountry}
           onSelectCountry={props.onSelectCountry}
           chokepoints={props.chokepoints}
+          localNewsCounts={props.localNewsCounts}
           showChokepoints={props.showChokepoints}
           selectedChokepoint={props.selectedChokepoint}
           onSelectChokepoint={props.onSelectChokepoint}

@@ -79,6 +79,23 @@ def news_item(source_id: str, index: int = 1, **overrides) -> dict:
     return item
 
 
+def local_news_item(cc: str = "US", index: int = 1, **overrides) -> dict:
+    item = {
+        "id": f"local:{cc}:{index}",
+        "source_id": "local",
+        "source": "Google News",
+        "title": f"Local headline {cc} {index}",
+        "url": f"https://example.com/local/{cc}/{index}",
+        "domain": "example.org",
+        "published_at": NOW - index * 1000,
+        "country": "United States" if cc == "US" else f"Country {cc}",
+        "country_code": cc,
+        "language": "en",
+    }
+    item.update(overrides)
+    return item
+
+
 def quote_item(symbol: str, value: float, **overrides) -> dict:
     mapping = {
         "BRENT": ("oil", "Brent crude spot (Europe)", "USD/bbl", "U.S. EIA", 2),
@@ -118,6 +135,7 @@ def sample_snapshot(checked_at: int = NOW) -> dict:
         "notice": mod.SNAPSHOT_NOTICE,
         "sources": sources,
         "news": [news_item("fed", 1), news_item("gdelt", 1)],
+        "local_news": [local_news_item("US", 1), local_news_item("DE", 1)],
         "quotes": [
             quote_item("BRENT", 83.33),
             quote_item("WTI", 77.73),
@@ -193,6 +211,74 @@ class RssTests(unittest.TestCase):
         with mock.patch.object(mod, "fetch_rss", side_effect=RuntimeError("down")):
             with self.assertRaises(RuntimeError):
                 mod.fetch_eia_news()
+
+
+class LocalNewsTests(unittest.TestCase):
+    def test_local_feed_url_uses_edition_or_country_search(self):
+        de = mod.local_feed_url({"cc": "DE", "name": "Germany"})
+        self.assertIn(mod.GOOGLE_NEWS_RSS_URL, de)
+        self.assertIn("hl=de", de)
+        self.assertIn("gl=DE", de)
+        self.assertIn("ceid=DE%3Ade", de)
+
+        bs = mod.local_feed_url({"cc": "BS", "name": "The Bahamas"})
+        self.assertIn(mod.GOOGLE_NEWS_SEARCH_URL, bs)
+        self.assertIn("q=%22The+Bahamas%22+news", bs)
+        self.assertIn("ceid=US%3Aen", bs)
+
+    def test_google_news_editions_use_two_letter_country_codes(self):
+        countries = mod.load_countries()
+        codes = {country["cc"] for country in countries}
+        for code, (hl, language) in mod.GOOGLE_NEWS_EDITIONS.items():
+            self.assertRegex(code, mod.COUNTRY_CODE_RE)
+            self.assertIn(code, codes)
+            self.assertTrue(hl and language)
+
+    def test_parse_local_news_rss_sets_country_and_publisher_domain(self):
+        raw = (
+            '<rss version="2.0"><channel>'
+            "<item><title>Local story</title>"
+            "<link>https://news.google.com/rss/articles/abc</link>"
+            '<source url="https://www.example.org">Example</source>'
+            "<pubDate>Mon, 15 Dec 2026 10:00:00 GMT</pubDate></item>"
+            "<item><title></title><link>https://news.google.com/rss/articles/empty</link></item>"
+            "</channel></rss>"
+        ).encode()
+        items = mod.parse_local_news_rss(raw, {"cc": "KE", "name": "Kenya"}, "en")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source_id"], "local")
+        self.assertEqual(items[0]["source"], "Google News")
+        self.assertEqual(items[0]["country"], "Kenya")
+        self.assertEqual(items[0]["country_code"], "KE")
+        self.assertEqual(items[0]["domain"], "www.example.org")
+        self.assertEqual(items[0]["language"], "en")
+        self.assertTrue(mod.is_valid_local_news_item(items[0]))
+        self.assertFalse(mod.is_valid_local_news_item(news_item("fed", 1)))
+
+    def test_fetch_local_news_keeps_other_countries_when_one_fails(self):
+        countries = [
+            {"cc": "US", "name": "United States"},
+            {"cc": "KE", "name": "Kenya"},
+        ]
+
+        def fake_country(country):
+            if country["cc"] == "KE":
+                raise RuntimeError("HTTP 429")
+            return [local_news_item("US", 1)]
+
+        with mock.patch.object(mod, "fetch_local_country", side_effect=fake_country):
+            results, errors = mod.fetch_local_news(countries)
+        self.assertEqual(list(results), ["US"])
+        self.assertEqual(errors, ["KE: HTTP 429"])
+
+    def test_local_news_falls_back_to_search_for_countries_without_edition(self):
+        # The countries file has more countries than Google News editions.
+        countries = mod.load_countries()
+        missing = [c["cc"] for c in countries if c["cc"] not in mod.GOOGLE_NEWS_EDITIONS]
+        self.assertTrue(missing)
+        for cc in missing:
+            country = next(c for c in countries if c["cc"] == cc)
+            self.assertIn(mod.GOOGLE_NEWS_SEARCH_URL, mod.local_feed_url(country))
 
 
 class GdeltTests(unittest.TestCase):
@@ -365,6 +451,20 @@ class ValidationTests(unittest.TestCase):
                 "news", [news_item("fed", i) for i in range(1, mod.MAX_NEWS_ITEMS + 2)]
             ),
         )
+        add("missing local_news", lambda d: d.pop("local_news"))
+        add("local item in news", lambda d: d["news"].append(local_news_item("US", 7)))
+        add("bad local country code", lambda d: d["local_news"][0].__setitem__("country_code", "usa"))
+        add("local source mismatch", lambda d: d["local_news"][0].__setitem__("source_id", "fed"))
+        add(
+            "too much local news",
+            lambda d: d.__setitem__(
+                "local_news",
+                [
+                    local_news_item("US", i)
+                    for i in range(1, mod.MAX_LOCAL_NEWS_ITEMS + 2)
+                ],
+            ),
+        )
         add("quote order", lambda d: d["quotes"].reverse())
         add("quote symbol", lambda d: d["quotes"][0].__setitem__("symbol", "GOLD"))
         add("quote source mismatch", lambda d: d["quotes"][0].__setitem__("source_id", "macro"))
@@ -385,12 +485,16 @@ class ValidationTests(unittest.TestCase):
         previous["quotes"].append({"symbol": "GOLD", "source_id": "oil", "value": 1})
         previous["sources"]["fed"]["status"] = "weird"
         previous["sources"]["old"] = {"status": "ok", "fetched_at": 1, "observed_at": 1, "error": None}
+        previous["local_news"].append(local_news_item("US", 9, country_code="us"))
+        previous["local_news"].append(local_news_item("US", 10, url="javascript:alert(1)"))
 
-        prev_sources, news_by_source, quotes_by_source = mod.previous_rows(previous)
+        prev_sources, news_by_source, local_by_country, quotes_by_source = mod.previous_rows(previous)
         self.assertNotIn("old", prev_sources)
         self.assertNotIn("fed", prev_sources)
         self.assertEqual(len(news_by_source["fed"]), 1)
         self.assertEqual(len(news_by_source["gdelt"]), 1)
+        self.assertEqual([i["id"] for i in local_by_country["US"]], ["local:US:1"])
+        self.assertEqual([i["id"] for i in local_by_country["DE"]], ["local:DE:1"])
         self.assertEqual([q["symbol"] for q in quotes_by_source["oil"]], ["BRENT", "WTI"])
         self.assertEqual(len(quotes_by_source["macro"]), 2)
         self.assertEqual(len(quotes_by_source["vol"]), 1)
@@ -443,6 +547,15 @@ class MainTests(unittest.TestCase):
             ),
             "fetch_eia_news": mock.Mock(return_value=[news_item("eia", 1)]),
             "fetch_gdelt": mock.Mock(return_value=[news_item("gdelt", 1, country="United States")]),
+            "fetch_local_news": mock.Mock(
+                return_value=(
+                    {
+                        "US": [local_news_item("US", 1)],
+                        "KE": [local_news_item("KE", 1)],
+                    },
+                    [],
+                )
+            ),
             "fetch_eia_oil": mock.Mock(return_value=[quote_item("BRENT", 83.33), quote_item("WTI", 77.73)]),
             "fetch_treasury_macro": mock.Mock(
                 return_value=[quote_item("US10Y", 4.98), quote_item("US2Y", 4.81)]
@@ -487,6 +600,7 @@ class MainTests(unittest.TestCase):
                     "un",
                     "cnbc",
                     "gdelt",
+                    "local",
                     "oil",
                     "macro",
                     "vol",
@@ -496,6 +610,10 @@ class MainTests(unittest.TestCase):
             self.assertEqual(snapshot["fetched_at"], NOW)
             self.assertEqual(snapshot["checked_at"], NOW)
             self.assertEqual(len(snapshot["news"]), 16)
+            self.assertEqual(
+                [(i["country_code"], i["id"]) for i in snapshot["local_news"]],
+                [("KE", "local:KE:1"), ("US", "local:US:1")],
+            )
             self.assertTrue(all(s["status"] == "ok" for s in snapshot["sources"].values()))
 
             # Same content ten minutes later: no rewrite.
@@ -544,6 +662,7 @@ class MainTests(unittest.TestCase):
                 "fetch_rss": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_eia_news": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_gdelt": mock.Mock(side_effect=RuntimeError("down")),
+                "fetch_local_news": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_eia_oil": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_treasury_macro": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_cboe_vix": mock.Mock(side_effect=RuntimeError("down")),
@@ -560,6 +679,7 @@ class MainTests(unittest.TestCase):
                 "fetch_rss": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_eia_news": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_gdelt": mock.Mock(side_effect=RuntimeError("down")),
+                "fetch_local_news": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_eia_oil": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_treasury_macro": mock.Mock(side_effect=RuntimeError("down")),
                 "fetch_cboe_vix": mock.Mock(side_effect=RuntimeError("down")),

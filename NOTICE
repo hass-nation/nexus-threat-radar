@@ -13,7 +13,8 @@ Third-party data and components:
   BBC News (https://www.bbc.com/news), The Guardian
   (https://www.theguardian.com/), Al Jazeera (https://www.aljazeera.com/),
   UN News (https://news.un.org/), CNBC (https://www.cnbc.com/),
-  GDELT (https://www.gdeltproject.org/), U.S. Treasury yield curve
+  GDELT (https://www.gdeltproject.org/), Google News RSS country feeds
+  (https://news.google.com/), U.S. Treasury yield curve
   (https://home.treasury.gov/), Cboe VIX history (https://www.cboe.com/).
   Informational only — not investment advice.
 - Aggregate telemetry: Cloudflare Radar API

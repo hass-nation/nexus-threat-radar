@@ -17,6 +17,7 @@ import {
   fetchPortWatchChokepoints,
   fetchUsgsEarthquakes,
   loadMarketSnapshot,
+  localNewsForCountry,
   mapCoinGeckoQuotes,
   mapFrankfurterRates,
   mapPortWatchChokepointCoords,
@@ -25,6 +26,8 @@ import {
   mapUsgsGeneratedAt,
   normalizeMarketSnapshot,
   quoteFreshness,
+  snapshotLocalCountries,
+  snapshotLocalNewsCounts,
   snapshotSourceHealth,
   snapshotSourceHealthList,
   type SnapshotQuote,
@@ -434,6 +437,7 @@ function snapshotPayload(fetchedAt: number) {
     sources: {
       fed: { status: 'ok', fetched_at: fetchedAt, observed_at: fetchedAt - HOUR, error: null },
       gdelt: { status: 'error', fetched_at: null, observed_at: null, error: 'HTTP 429' },
+      local: { status: 'ok', fetched_at: fetchedAt, observed_at: fetchedAt - HOUR, error: null },
     },
     news: [
       {
@@ -455,6 +459,42 @@ function snapshotPayload(fetchedAt: number) {
         published_at: 'nope',
       },
       { title: '' },
+    ],
+    local_news: [
+      {
+        id: 'local:US:1',
+        source_id: 'local',
+        source: 'Google News',
+        title: 'Local US story',
+        url: 'https://news.google.com/rss/articles/us',
+        domain: 'example.org',
+        published_at: fetchedAt - 2 * HOUR,
+        country: 'United States',
+        country_code: 'US',
+        language: 'en',
+      },
+      {
+        id: 'local:DE:bad',
+        source_id: 'local',
+        source: 'Google News',
+        title: 'Bad country code',
+        url: 'https://news.google.com/rss/articles/de',
+        country: 'Germany',
+        country_code: 'deu',
+        published_at: fetchedAt - HOUR,
+      },
+      {
+        id: 'local:KE:1',
+        source_id: 'local',
+        source: 'Google News',
+        title: 'Kenya local story',
+        url: 'https://news.google.com/rss/articles/ke',
+        domain: 'nation.africa',
+        published_at: fetchedAt - HOUR,
+        country: 'Kenya',
+        country_code: 'ke',
+        language: 'en',
+      },
     ],
     quotes: [
       {
@@ -511,6 +551,41 @@ describe('static market snapshot', () => {
       error: 'HTTP 429',
     });
     expect(snapshot?.checked_at).toBe(NOW - 55_000);
+  });
+
+  it('normalizes local news by country and drops invalid country codes', () => {
+    const snapshot = normalizeMarketSnapshot(snapshotPayload(NOW - 60_000))!;
+    expect(snapshot.local_news.map((item) => [item.country_code, item.id])).toEqual([
+      ['KE', 'local:KE:1'],
+      ['US', 'local:US:1'],
+    ]);
+    expect(snapshot.local_news[0]).toMatchObject({
+      source_id: 'local',
+      source: 'Google News',
+      country: 'Kenya',
+      domain: 'nation.africa',
+    });
+    expect(snapshotLocalCountries(snapshot)).toEqual([
+      { code: 'KE', name: 'Kenya' },
+      { code: 'US', name: 'United States' },
+    ]);
+    expect(localNewsForCountry(snapshot, ' us ').map((item) => item.id)).toEqual(['local:US:1']);
+    expect(localNewsForCountry(snapshot, 'DE')).toEqual([]);
+    expect(localNewsForCountry(snapshot, 'USA')).toEqual([]);
+    expect([...snapshotLocalNewsCounts(snapshot)]).toEqual([
+      ['KE', 1],
+      ['US', 1],
+    ]);
+  });
+
+  it('accepts older snapshots without local_news', () => {
+    const base = snapshotPayload(NOW - 60_000);
+    delete (base as { local_news?: unknown }).local_news;
+    const snapshot = normalizeMarketSnapshot(base)!;
+    expect(snapshot.local_news).toEqual([]);
+    expect(snapshotLocalCountries(snapshot)).toEqual([]);
+    expect(localNewsForCountry(snapshot, 'US')).toEqual([]);
+    expect(snapshotLocalNewsCounts(snapshot).size).toBe(0);
   });
 
   it('rejects snapshots without a valid fetched_at', () => {
@@ -680,6 +755,10 @@ describe('snapshot contract and per-source freshness', () => {
     const missing = snapshotSourceHealth(snapshot, 'eia', NOW);
     expect(missing.status).toBe('missing');
     expect(missing.freshness.label).toBe('MISSING');
+
+    const local = snapshotSourceHealth(snapshot, 'local', NOW);
+    expect(local.label).toBe('Google News local');
+    expect(local.status).toBe('ok');
   });
 
   it('marks a snapshot source stale after three hours and keeps the last OK time on errors', () => {

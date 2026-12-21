@@ -11,6 +11,9 @@ site serves it from its own origin:
   eia    U.S. EIA Today in Energy + press releases RSS
   bbc, guardian, aljazeera, un, cnbc  world and business news RSS
   gdelt  GDELT DOC 2.0 API (best effort; slow and rate-limited)
+  local  Google News top stories per country (local editions where Google
+         has one; Google News country search elsewhere), one entry per country
+         in data/country_centroids.json
   oil    U.S. EIA daily spot prices, Brent + WTI (legacy .xls, keyless)
   macro  U.S. Treasury daily par yield curve, 10Y + 2Y (CSV, keyless)
   vol    Cboe VIX daily close history (CSV, keyless)
@@ -30,6 +33,7 @@ Usage:
 
 from __future__ import annotations
 
+import concurrent.futures
 import csv
 import hashlib
 import io
@@ -59,8 +63,9 @@ SCHEMA_VERSION = 1
 SNAPSHOT_NOTICE = (
     "Scheduled static snapshot refreshed by GitHub Actions from public sources "
     "(Federal Reserve, ECB and U.S. EIA RSS, BBC News, The Guardian, Al Jazeera, "
-    "UN News and CNBC headlines, GDELT, U.S. EIA spot prices, U.S. Treasury "
-    "yields, Cboe VIX). Informational only — not investment advice."
+    "UN News and CNBC headlines, Google News country headlines, GDELT, U.S. EIA "
+    "spot prices, U.S. Treasury yields, Cboe VIX). Informational only — not "
+    "investment advice."
 )
 
 FED_RSS_URL = "https://www.federalreserve.gov/feeds/press_all.xml"
@@ -76,6 +81,86 @@ EIA_RSS_FEEDS = (
     ("Today in Energy", "https://www.eia.gov/rss/todayinenergy.xml"),
     ("Press releases", "https://www.eia.gov/rss/press_rss.xml"),
 )
+COUNTRIES_FILE = ROOT / "data" / "country_centroids.json"
+GOOGLE_NEWS_RSS_URL = "https://news.google.com/rss"
+GOOGLE_NEWS_SEARCH_URL = "https://news.google.com/rss/search"
+LOCAL_SOURCE_ID = "local"
+LOCAL_SOURCE_NAME = "Google News"
+# Google News editions with a local feed: cc -> (hl, ceid language).
+# Countries not listed here fall back to an English Google News search for
+# the country name, so every country in the country list has an entry.
+GOOGLE_NEWS_EDITIONS = {
+    "AE": ("ar", "ar"),
+    "AR": ("es-419", "es-419"),
+    "AT": ("de", "de"),
+    "AU": ("en-AU", "en"),
+    "BD": ("bn", "bn"),
+    "BE": ("fr", "fr"),
+    "BG": ("bg", "bg"),
+    "BR": ("pt-BR", "pt-419"),
+    "BW": ("en-BW", "en"),
+    "CA": ("en-CA", "en"),
+    "CH": ("de", "de"),
+    "CL": ("es-419", "es-419"),
+    "CN": ("zh-CN", "zh-Hans"),
+    "CO": ("es-419", "es-419"),
+    "CU": ("es-419", "es-419"),
+    "CZ": ("cs", "cs"),
+    "DE": ("de", "de"),
+    "EE": ("et", "et"),
+    "EG": ("ar", "ar"),
+    "ES": ("es", "es"),
+    "ET": ("en-ET", "en"),
+    "FI": ("fi", "fi"),
+    "FR": ("fr", "fr"),
+    "GB": ("en-GB", "en"),
+    "GH": ("en-GH", "en"),
+    "GR": ("el", "el"),
+    "HU": ("hu", "hu"),
+    "ID": ("id", "id"),
+    "IE": ("en-IE", "en"),
+    "IL": ("he", "he"),
+    "IN": ("en-IN", "en"),
+    "IT": ("it", "it"),
+    "JP": ("ja", "ja"),
+    "KE": ("en-KE", "en"),
+    "KR": ("ko", "ko"),
+    "LB": ("ar", "ar"),
+    "LT": ("lt", "lt"),
+    "LV": ("lv", "lv"),
+    "MA": ("fr", "fr"),
+    "MX": ("es-419", "es-419"),
+    "MY": ("en-MY", "en"),
+    "NA": ("en-NA", "en"),
+    "NG": ("en-NG", "en"),
+    "NL": ("nl", "nl"),
+    "NO": ("no", "no"),
+    "NZ": ("en-NZ", "en"),
+    "PE": ("es-419", "es-419"),
+    "PH": ("en-PH", "en"),
+    "PK": ("en-PK", "en"),
+    "PL": ("pl", "pl"),
+    "PT": ("pt-150", "pt-150"),
+    "RO": ("ro", "ro"),
+    "RS": ("sr", "sr"),
+    "RU": ("ru", "ru"),
+    "SA": ("ar", "ar"),
+    "SE": ("sv", "sv"),
+    "SI": ("sl", "sl"),
+    "SK": ("sk", "sk"),
+    "SN": ("fr", "fr"),
+    "TH": ("th", "th"),
+    "TR": ("tr", "tr"),
+    "TW": ("zh-TW", "zh-Hant"),
+    "TZ": ("en-TZ", "en"),
+    "UA": ("uk", "uk"),
+    "UG": ("en-UG", "en"),
+    "US": ("en-US", "en"),
+    "VE": ("es-419", "es-419"),
+    "VN": ("vi", "vi"),
+    "ZA": ("en-ZA", "en"),
+    "ZW": ("en-ZW", "en"),
+}
 GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_QUERY = (
     '("oil prices" OR "crude oil" OR OPEC OR tanker OR "central bank" '
@@ -94,7 +179,18 @@ TREASURY_CSV = (
 )
 VIX_CSV_URL = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 
-NEWS_SOURCE_IDS = ("fed", "ecb", "eia", "bbc", "guardian", "aljazeera", "un", "cnbc", "gdelt")
+NEWS_SOURCE_IDS = (
+    "fed",
+    "ecb",
+    "eia",
+    "bbc",
+    "guardian",
+    "aljazeera",
+    "un",
+    "cnbc",
+    "gdelt",
+    "local",
+)
 QUOTE_SOURCE_IDS = ("oil", "macro", "vol")
 QUOTE_ORDER = ("BRENT", "WTI", "US10Y", "US2Y", "VIX")
 QUOTE_SOURCE_BY_SYMBOL = {
@@ -107,12 +203,16 @@ QUOTE_SOURCE_BY_SYMBOL = {
 MAX_NEWS_ITEMS = 90
 MAX_NEWS_PER_SOURCE = 10
 MAX_GDELT_ITEMS = 15
+MAX_LOCAL_NEWS_PER_COUNTRY = 2
+MAX_LOCAL_NEWS_ITEMS = 400
+LOCAL_FETCH_WORKERS = 3
 MAX_ERROR_CHARS = 240
 # Rewrite the file at least this often so checked_at/fetched_at stay current
 # even when the source content did not change.
 MAX_SNAPSHOT_REFRESH_MS = 2 * 60 * 60 * 1000
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+COUNTRY_CODE_RE = re.compile(r"^[A-Z]{2}$")
 
 
 def now_ms() -> int:
@@ -226,6 +326,126 @@ def parse_rss_xml(
 def fetch_rss(source_id: str, source_name: str, url: str) -> list[dict]:
     raw = http_get(url, timeout=30)
     return parse_rss_xml(raw, source_id, source_name)
+
+
+def load_countries() -> list[dict]:
+    """Load the ISO country list used for the local news feeds."""
+    with COUNTRIES_FILE.open("r", encoding="utf-8") as handle:
+        data = json.load(handle)
+    entries = data.get("countries") if isinstance(data, dict) else None
+    countries: list[dict] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        cc = str(entry.get("cc") or "").upper().strip()
+        name = " ".join(str(entry.get("name") or "").split())
+        if COUNTRY_CODE_RE.match(cc) and name:
+            countries.append({"cc": cc, "name": name})
+    if not countries:
+        raise RuntimeError("country list is empty")
+    return countries
+
+
+def local_feed_url(country: dict) -> str:
+    """Local Google News edition when one exists, else a country search feed."""
+    cc = country["cc"]
+    edition = GOOGLE_NEWS_EDITIONS.get(cc)
+    if edition:
+        hl, language = edition
+        query = urllib.parse.urlencode(
+            {"hl": hl, "gl": cc, "ceid": f"{cc}:{language}"}
+        )
+        return f"{GOOGLE_NEWS_RSS_URL}?{query}"
+    query = urllib.parse.urlencode(
+        {
+            "q": f'"{country["name"]}" news',
+            "hl": "en-US",
+            "gl": "US",
+            "ceid": "US:en",
+        }
+    )
+    return f"{GOOGLE_NEWS_SEARCH_URL}?{query}"
+
+
+def local_publisher_domain(elem: ET.Element, link: str) -> str | None:
+    """Google News links are redirects; use the <source> publisher host."""
+    for child in elem:
+        if local_name(child.tag) == "source":
+            host = urllib.parse.urlparse(child.attrib.get("url", "")).netloc.lower()
+            if host:
+                return host
+    return urllib.parse.urlparse(link).netloc.lower() or None
+
+
+def parse_local_news_rss(raw: bytes, country: dict, language: str) -> list[dict]:
+    root = ET.fromstring(raw)
+    code = country["cc"]
+    name = country["name"]
+    items: list[dict] = []
+    for elem in root.iter():
+        if local_name(elem.tag) != "item":
+            continue
+        title = " ".join(child_text(elem, "title").split())
+        link = child_text(elem, "link")
+        if not title or not link.startswith(("http://", "https://")):
+            continue
+        items.append(
+            {
+                "id": item_id(LOCAL_SOURCE_ID, f"{code}:{link}"),
+                "source_id": LOCAL_SOURCE_ID,
+                "source": LOCAL_SOURCE_NAME,
+                "title": title,
+                "url": link,
+                "domain": local_publisher_domain(elem, link),
+                "published_at": rfc2822_to_ms(child_text(elem, "pubdate")),
+                "country": name,
+                "country_code": code,
+                "language": language,
+            }
+        )
+    items.sort(key=lambda i: i.get("published_at") or 0, reverse=True)
+    return items[:MAX_LOCAL_NEWS_PER_COUNTRY]
+
+
+def fetch_local_country(country: dict) -> list[dict]:
+    url = local_feed_url(country)
+    edition = GOOGLE_NEWS_EDITIONS.get(country["cc"])
+    language = edition[1] if edition else "en"
+    last_error = ""
+    # Google rate-limits bursts; retry 429 and server errors with backoff.
+    for wait in (0, 4, 12):
+        if wait:
+            time.sleep(wait)
+        try:
+            items = parse_local_news_rss(http_get(url, timeout=25), country, language)
+            if not items:
+                raise RuntimeError("feed returned no items")
+            return items
+        except urllib.error.HTTPError as exc:
+            last_error = f"HTTP {exc.code}"
+            if exc.code != 429 and exc.code < 500:
+                break
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+    raise RuntimeError(last_error or "fetch failed")
+
+
+def fetch_local_news(countries: list[dict]) -> tuple[dict[str, list[dict]], list[str]]:
+    """Fetch every country feed; return items by country code and errors."""
+    results: dict[str, list[dict]] = {}
+    errors: list[str] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=LOCAL_FETCH_WORKERS) as pool:
+        futures = {pool.submit(fetch_local_country, country): country for country in countries}
+        for future in concurrent.futures.as_completed(futures):
+            country = futures[future]
+            try:
+                items = future.result()
+            except Exception as exc:
+                errors.append(f"{country['cc']}: {str(exc)[:80]}")
+                continue
+            if items:
+                results[country["cc"]] = items
+    return results, errors
 
 
 def fetch_eia_news() -> list[dict]:
@@ -516,6 +736,18 @@ def is_valid_news_item(item: object) -> bool:
     return True
 
 
+def is_valid_local_news_item(item: object) -> bool:
+    if not is_valid_news_item(item):
+        return False
+    if item.get("source_id") != LOCAL_SOURCE_ID:
+        return False
+    code = item.get("country_code")
+    if not isinstance(code, str) or not COUNTRY_CODE_RE.match(code):
+        return False
+    country = item.get("country")
+    return isinstance(country, str) and bool(country.strip())
+
+
 def is_valid_quote_item(item: object) -> bool:
     if not isinstance(item, dict):
         return False
@@ -585,12 +817,23 @@ def validate_snapshot(snapshot: object) -> None:
         raise ValueError(f"news has more than {MAX_NEWS_ITEMS} items")
     seen_urls: set[str] = set()
     for index, item in enumerate(news):
-        if not is_valid_news_item(item):
+        if not is_valid_news_item(item) or item.get("source_id") == LOCAL_SOURCE_ID:
             raise ValueError(f"news[{index}] is invalid")
         url = str(item["url"]).strip().lower()
         if url in seen_urls:
             raise ValueError(f"news[{index}] duplicates a URL")
         seen_urls.add(url)
+
+    local_news = snapshot.get("local_news")
+    if not isinstance(local_news, list):
+        raise ValueError("local_news must be a list")
+    if len(local_news) > MAX_LOCAL_NEWS_ITEMS:
+        raise ValueError(
+            f"local_news has more than {MAX_LOCAL_NEWS_ITEMS} items"
+        )
+    for index, item in enumerate(local_news):
+        if not is_valid_local_news_item(item):
+            raise ValueError(f"local_news[{index}] is invalid")
 
     quotes = snapshot.get("quotes")
     if not isinstance(quotes, list):
@@ -637,6 +880,7 @@ def content_signature(snapshot: object) -> dict | None:
         "notice": snapshot.get("notice"),
         "sources": source_sig,
         "news": snapshot.get("news"),
+        "local_news": snapshot.get("local_news"),
         "quotes": snapshot.get("quotes"),
     }
 
@@ -670,7 +914,9 @@ def load_previous(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def previous_rows(previous: dict) -> tuple[dict, dict[str, list[dict]], dict[str, list[dict]]]:
+def previous_rows(
+    previous: dict,
+) -> tuple[dict, dict[str, list[dict]], dict[str, list[dict]], dict[str, list[dict]]]:
     """Keep only valid rows from the previous file so bad data cannot persist."""
     raw_sources = previous.get("sources") if isinstance(previous.get("sources"), dict) else {}
     prev_sources = {
@@ -682,15 +928,21 @@ def previous_rows(previous: dict) -> tuple[dict, dict[str, list[dict]], dict[str
     news_by_source: dict[str, list[dict]] = {source_id: [] for source_id in NEWS_SOURCE_IDS}
     raw_news = previous.get("news") if isinstance(previous.get("news"), list) else []
     for item in raw_news:
-        if is_valid_news_item(item):
+        if is_valid_news_item(item) and item.get("source_id") != LOCAL_SOURCE_ID:
             news_by_source[item["source_id"]].append(item)
+
+    local_by_country: dict[str, list[dict]] = {}
+    raw_local = previous.get("local_news") if isinstance(previous.get("local_news"), list) else []
+    for item in raw_local:
+        if is_valid_local_news_item(item):
+            local_by_country.setdefault(item["country_code"], []).append(item)
 
     quotes_by_source: dict[str, list[dict]] = {source_id: [] for source_id in QUOTE_SOURCE_IDS}
     raw_quotes = previous.get("quotes") if isinstance(previous.get("quotes"), list) else []
     for quote in raw_quotes:
         if is_valid_quote_item(quote):
             quotes_by_source[quote["source_id"]].append(quote)
-    return prev_sources, news_by_source, quotes_by_source
+    return prev_sources, news_by_source, local_by_country, quotes_by_source
 
 
 # --------------------------------------------------------------------------
@@ -701,7 +953,7 @@ def previous_rows(previous: dict) -> tuple[dict, dict[str, list[dict]], dict[str
 def main() -> int:
     out_path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_OUT
     previous = load_previous(out_path)
-    prev_sources, news_by_source, quotes_by_source = previous_rows(previous)
+    prev_sources, news_by_source, local_by_country, quotes_by_source = previous_rows(previous)
 
     now = now_ms()
     sources_out: dict[str, dict] = {}
@@ -766,6 +1018,28 @@ def main() -> int:
             "published_at",
         )
     run_source("gdelt", fetch_gdelt, news_by_source, is_valid_news_item, "published_at")
+    try:
+        countries = load_countries()
+        fetched_local, local_errors = fetch_local_news(countries)
+        if not fetched_local:
+            raise RuntimeError(local_errors[0] if local_errors else "no country feed returned items")
+        local_by_country.update(fetched_local)
+        observed_local = max(
+            (item.get("published_at") or 0 for items in fetched_local.values() for item in items),
+            default=0,
+        ) or now
+        record("local", True, observed_local, None)
+        if local_errors:
+            print(
+                f"[market-snapshot] local: {len(local_errors)} of {len(countries)} countries failed "
+                f"(previous items kept): " + "; ".join(local_errors[:5])
+            )
+            print(
+                f"::warning::[market-snapshot] local news: {len(local_errors)} of "
+                f"{len(countries)} country feeds failed"
+            )
+    except Exception as exc:  # keep the previous local items
+        record("local", False, None, f"{type(exc).__name__}: {exc}")
     run_source("oil", fetch_eia_oil, quotes_by_source, is_valid_quote_item, "observed_at")
     run_source("macro", fetch_treasury_macro, quotes_by_source, is_valid_quote_item, "observed_at")
     run_source("vol", fetch_cboe_vix, quotes_by_source, is_valid_quote_item, "observed_at")
@@ -787,6 +1061,22 @@ def main() -> int:
         news.append(item)
     news = news[:MAX_NEWS_ITEMS]
 
+    local_news: list[dict] = []
+    seen_local: set[tuple[str, str]] = set()
+    for code in sorted(local_by_country):
+        valid = [item for item in local_by_country[code] if is_valid_local_news_item(item)]
+        valid.sort(key=lambda i: i.get("published_at") or 0, reverse=True)
+        for item in valid[:MAX_LOCAL_NEWS_PER_COUNTRY]:
+            key = (str(item["country_code"]), str(item["url"]).strip().lower())
+            if key in seen_local:
+                continue
+            seen_local.add(key)
+            local_news.append(item)
+            if len(local_news) >= MAX_LOCAL_NEWS_ITEMS:
+                break
+        if len(local_news) >= MAX_LOCAL_NEWS_ITEMS:
+            break
+
     merged_quotes: list[dict] = []
     for source_id in QUOTE_SOURCE_IDS:
         merged_quotes.extend(quotes_by_source.get(source_id, []))
@@ -807,6 +1097,7 @@ def main() -> int:
         "notice": SNAPSHOT_NOTICE,
         "sources": sources_out,
         "news": news,
+        "local_news": local_news,
         "quotes": quotes,
     }
     try:
@@ -827,7 +1118,8 @@ def main() -> int:
     )
     print(
         f"[market-snapshot] wrote {out_path} ({out_path.stat().st_size} bytes, "
-        f"{len(news)} news items, {len(quotes)} quotes; {reason})"
+        f"{len(news)} news items, {len(local_news)} local news items, "
+        f"{len(quotes)} quotes; {reason})"
     )
     return 0
 

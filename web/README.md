@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (10 files, 98 tests)
+npm test               # Vitest unit tests (10 files, 100 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -117,7 +117,8 @@ contenteditable fields:
 7. `lib/marketLive.ts` fetches IMF PortWatch chokepoint transits, Frankfurter
    (ECB) FX rates, CoinGecko crypto and USGS M≥4.5 earthquakes directly in the
    browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
-   U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC and GDELT
+   U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and
+   Google News country feeds (local headlines for every country)
    headlines, EIA oil, U.S. Treasury yields, Cboe VIX) written by
    `.github/workflows/market-snapshot.yml`. Each result carries its real source
    URL and freshness labels (`LIVE`, `STALE`, `AS OF <date>`, `ERROR`, `EMPTY`,
@@ -189,7 +190,7 @@ main bundle, the three.js chunk and the DuckDB assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 10 files, 98 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 10 files, 100 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -197,9 +198,10 @@ main bundle, the three.js chunk and the DuckDB assets.
   summarisation, SQL read-only guard, fuzzy palette matching, market data
   fetchers/mappers, snapshot normalization and freshness, market view helpers,
   and the committed market snapshot file.
-- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 24
-  tests (parsers, GDELT retry rules, validation, content-change detection,
-  failure retention); the same command runs in CI and in the snapshot job.
+- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 29
+  tests (parsers, GDELT retry rules, local news feed rules, validation,
+  content-change detection, failure retention); the same command runs in CI
+  and in the snapshot job.
 - `npm run dev` was started and served HTTP 200 on `127.0.0.1:5173`.
 - Headless Edge checks at 1440×900 (software 2D fallback; no GPU):
   - Offline gateway: gateway-offline callout, empty charts, alert/replay panels
