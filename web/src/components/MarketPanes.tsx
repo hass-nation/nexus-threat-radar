@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createEffect, createSignal, on } from 'solid-js';
 import {
   fmtRelativeTime,
   fmtUtcCompact,
@@ -20,6 +20,7 @@ import {
   ALL_NEWS_SOURCES,
   filterNewsByQuery,
   filterNewsItems,
+  newsItemCountryCode,
   newsSourceIds,
   normalizeNewsQuery,
 } from '../lib/newsFilter';
@@ -59,6 +60,7 @@ function NewsRow(props: { item: SnapshotNewsItem; nowMs: number; onLocate?: () =
           <button
             type="button"
             class="news-locate"
+            aria-label={`Show ${props.item.country ?? 'this country'} on the map`}
             title={`Show ${props.item.country ?? 'this country'} on the map`}
             onClick={() => props.onLocate?.()}
           >
@@ -163,12 +165,17 @@ export function NewsPane(props: MarketPaneProps) {
     return current ? snapshotLocalCountries(current) : [];
   };
   const [pickedCountry, setPickedCountry] = createSignal('');
+  // Country chosen on the map, when the snapshot has local news for it.
+  const mapLinkedCode = () => {
+    const linked = (props.selectedCountry ?? '').trim().toUpperCase();
+    return linked && localCountries().some((country) => country.code === linked) ? linked : '';
+  };
   // The map selection drives the local news country; the picker can also move
   // the map selection.
   const selectedCountry = () => {
     const countries = localCountries();
-    const linked = (props.selectedCountry ?? '').trim().toUpperCase();
-    if (linked && countries.some((country) => country.code === linked)) return linked;
+    const linked = mapLinkedCode();
+    if (linked) return linked;
     const picked = pickedCountry();
     if (picked && countries.some((country) => country.code === picked)) return picked;
     return countries[0]?.code ?? '';
@@ -195,6 +202,22 @@ export function NewsPane(props: MarketPaneProps) {
     setQuery('');
     setSourceFilter(ALL_NEWS_SOURCES);
   };
+  let localNewsSection!: HTMLElement;
+  // When the map selection links to a new country, show its local headlines:
+  // clear a text filter that hides them all, and bring the block into view.
+  createEffect(
+    on(
+      mapLinkedCode,
+      (code, previous) => {
+        if (!code || code === previous) return;
+        if (queryActive() && selectedLocalNews().length > 0 && filteredLocalNews().length === 0) {
+          setQuery('');
+        }
+        localNewsSection?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      },
+      { defer: true },
+    ),
+  );
 
   return (
     <div class="tab-pane">
@@ -274,38 +297,27 @@ export function NewsPane(props: MarketPaneProps) {
             {selectedLocalNews().length}
           </Show>
         </div>
-        <Show
-          when={news().length > 0}
-          fallback={
-            <div class="empty-block compact">
-              <div class="empty-title">NO NEWS ITEMS</div>
-              <div class="empty-note">The snapshot has no valid news rows right now.</div>
-            </div>
-          }
+        <section
+          class="news-local-section"
+          ref={localNewsSection}
+          aria-label="Local news by country"
         >
+          <div class="pane-label-row">
+            <span class="section-label">LOCAL NEWS · BY COUNTRY</span>
+            <span class="pane-source">
+              {mapLinkedCode() ? `MAP · ${mapLinkedCode()} · GOOGLE NEWS` : 'GOOGLE NEWS'}
+            </span>
+          </div>
+          <p class="pane-note">
+            Countries with a Google News edition show local headlines in the local language. Other
+            countries show recent Google News search results that mention the country. Pick a
+            country to highlight it on the map; click a country on the map to show its local
+            headlines here.
+          </p>
           <Show
-            when={filteredNews().length > 0}
-            fallback={<div class="empty-inline">NO HEADLINES MATCH THE FILTER</div>}
+            when={localCountries().length > 0}
+            fallback={<div class="empty-inline">NO LOCAL NEWS IN THE SNAPSHOT</div>}
           >
-            <ul class="news-list">
-              <For each={filteredNews()}>{(item) => <NewsRow item={item} nowMs={props.nowMs} />}</For>
-            </ul>
-          </Show>
-        </Show>
-        <div class="pane-divider" />
-        <div class="pane-label-row">
-          <span class="section-label">LOCAL NEWS · BY COUNTRY</span>
-          <span class="pane-source">GOOGLE NEWS</span>
-        </div>
-        <p class="pane-note">
-          Countries with a Google News edition show local headlines in the local language. Other
-          countries show recent Google News search results that mention the country. Pick a country
-          to highlight it on the map; click a country on the map to open its local headlines.
-        </p>
-        <Show
-          when={localCountries().length > 0}
-          fallback={<div class="empty-inline">NO LOCAL NEWS IN THE SNAPSHOT</div>}
-        >
           <div class="local-picker-row">
             <label class="local-picker">
               <span>COUNTRY</span>
@@ -355,6 +367,48 @@ export function NewsPane(props: MarketPaneProps) {
                 </For>
               </ul>
             </Show>
+          </Show>
+          </Show>
+        </section>
+        <div class="pane-divider" />
+        <div class="pane-label-row">
+          <span class="section-label">WORLD HEADLINES</span>
+          <span class="pane-source">RSS · GDELT</span>
+        </div>
+        <Show
+          when={news().length > 0}
+          fallback={
+            <div class="empty-block compact">
+              <div class="empty-title">NO NEWS ITEMS</div>
+              <div class="empty-note">The snapshot has no valid news rows right now.</div>
+            </div>
+          }
+        >
+          <Show
+            when={filteredNews().length > 0}
+            fallback={<div class="empty-inline">NO HEADLINES MATCH THE FILTER</div>}
+          >
+            <ul class="news-list">
+              <For each={filteredNews()}>
+                {(item) => {
+                  const code = newsItemCountryCode(item, snapshot());
+                  return (
+                    <NewsRow
+                      item={item}
+                      nowMs={props.nowMs}
+                      onLocate={
+                        code
+                          ? () => {
+                              setQuery('');
+                              props.onSelectCountry(code);
+                            }
+                          : undefined
+                      }
+                    />
+                  );
+                }}
+              </For>
+            </ul>
           </Show>
         </Show>
         <div class="truth-note">

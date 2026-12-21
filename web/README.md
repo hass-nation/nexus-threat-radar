@@ -15,7 +15,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (13 files, 125 tests)
+npm test               # Vitest unit tests (13 files, 131 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -62,9 +62,12 @@ offline.
   for AS13335; legacy Cloudflare keys still supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
   country profiles (with local headlines and COPY BRIEF / DOWNLOAD JSON export),
-  provenance/freshness, news headlines (text search, source filter and
-  map-linked local news), maritime chokepoints and USGS earthquakes, markets
-  (snapshot quotes, crypto, FX, source status, "not investment advice"). Market
+  provenance/freshness, news headlines (map-linked local news first, then
+  world headlines with a text search and a source filter; clicking a map
+  country while on the NEWS tab keeps the tab open and shows that country's
+  local headlines, and world headlines with a known country carry a MAP
+  button), maritime chokepoints and USGS earthquakes, markets (snapshot
+  quotes, crypto, FX, source status, "not investment advice"). Market
   tabs poll every 65 s and keep the last good data on failure. The selected
   country and open tab are mirrored in the URL (`?country=DE&tab=news`), so a
   link opens the same view; the command palette has “Copy link to this view”.
@@ -195,7 +198,7 @@ main bundle, the three.js chunk and the DuckDB assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 13 files, 125 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 13 files, 131 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in

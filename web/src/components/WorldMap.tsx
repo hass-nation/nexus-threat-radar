@@ -312,7 +312,9 @@ export function WorldMap(props: WorldMapProps) {
     }
     const news = country.cc ? props.localNewsCounts?.get(country.cc) ?? 0 : 0;
     if (news > 0) {
-      lines.push(`${news} local headline${news === 1 ? '' : 's'} in the snapshot`);
+      lines.push(`${news} local headline${news === 1 ? '' : 's'} in the snapshot · click to show local news`);
+    } else if (country.cc) {
+      lines.push('No local headlines in the snapshot');
     }
     setHover({ title: share?.name || country.name, lines, ...cardPosition(ev) });
   }
@@ -355,7 +357,7 @@ export function WorldMap(props: WorldMapProps) {
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news."
+        aria-label="Flat world map with countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

@@ -4,11 +4,16 @@ import {
   filterNewsByQuery,
   filterNewsBySource,
   filterNewsItems,
+  newsItemCountryCode,
   newsItemMatches,
   newsSourceIds,
   normalizeNewsQuery,
 } from '../src/lib/newsFilter';
-import type { SnapshotLocalNewsItem, SnapshotNewsItem } from '../src/lib/marketLive';
+import type {
+  MarketSnapshot,
+  SnapshotLocalNewsItem,
+  SnapshotNewsItem,
+} from '../src/lib/marketLive';
 
 function item(overrides: Partial<SnapshotNewsItem> & { id: string }): SnapshotNewsItem {
   return {
@@ -110,6 +115,96 @@ describe('headline query filtering', () => {
     expect(filterNewsByQuery(DE, 'BERLIN').map((row) => row.id)).toEqual(['local:DE:1']);
     expect(filterNewsByQuery(DE, 'sportschau').map((row) => row.id)).toEqual(['local:DE:2']);
     expect(filterNewsByQuery(DE, 'united states')).toEqual([]);
+  });
+});
+
+function snapshotOf(localRows: SnapshotLocalNewsItem[]): MarketSnapshot {
+  return {
+    schema_version: 1,
+    fetched_at: 1_700_000_000_000,
+    checked_at: 1_700_000_000_000,
+    notice: 'test snapshot',
+    news: [],
+    local_news: localRows,
+    quotes: [],
+    sources: {},
+  };
+}
+
+describe('news to map country links', () => {
+  const SNAPSHOT = snapshotOf([
+    local({ id: 'local:DE:1', country: 'Germany', country_code: 'DE' }),
+    local({ id: 'local:CA:1', country: 'Canada', country_code: 'CA' }),
+    local({ id: 'local:US:1', country: 'United States of America', country_code: 'US' }),
+    local({ id: 'local:CN:1', country: "People's Republic of China", country_code: 'CN' }),
+    local({ id: 'local:GB:1', country: 'United Kingdom', country_code: 'GB' }),
+  ]);
+
+  it('uses the country code of a local headline', () => {
+    expect(newsItemCountryCode(local({ id: 'local:DE:2' }), SNAPSHOT)).toBe('DE');
+  });
+
+  it('resolves a world headline country name against the snapshot', () => {
+    const canada = item({ id: 'gdelt:ca', source_id: 'gdelt', country: 'Canada' });
+    expect(newsItemCountryCode(canada, SNAPSHOT)).toBe('CA');
+  });
+
+  it('maps common country-name variants to the snapshot code', () => {
+    const us = item({ id: 'gdelt:us', source_id: 'gdelt', country: 'United States' });
+    const china = item({ id: 'gdelt:cn', source_id: 'gdelt', country: 'China' });
+    const uk = item({ id: 'gdelt:gb', source_id: 'gdelt', country: 'UK' });
+    expect(newsItemCountryCode(us, SNAPSHOT)).toBe('US');
+    expect(newsItemCountryCode(china, SNAPSHOT)).toBe('CN');
+    expect(newsItemCountryCode(uk, SNAPSHOT)).toBe('GB');
+  });
+
+  it('maps further GDELT country-name variants to snapshot codes', () => {
+    const VARIANT_SNAPSHOT = snapshotOf([
+      local({ id: 'local:BS:1', country: 'The Bahamas', country_code: 'BS' }),
+      local({ id: 'local:GM:1', country: 'The Gambia', country_code: 'GM' }),
+      local({ id: 'local:SZ:1', country: 'Eswatini', country_code: 'SZ' }),
+      local({ id: 'local:MK:1', country: 'North Macedonia', country_code: 'MK' }),
+      local({ id: 'local:CD:1', country: 'Democratic Republic of the Congo', country_code: 'CD' }),
+      local({ id: 'local:CG:1', country: 'Republic of the Congo', country_code: 'CG' }),
+      local({ id: 'local:TL:1', country: 'East Timor', country_code: 'TL' }),
+      local({ id: 'local:VN:1', country: 'Vietnam', country_code: 'VN' }),
+      local({ id: 'local:CI:1', country: 'Ivory Coast', country_code: 'CI' }),
+      local({ id: 'local:TR:1', country: 'Turkey', country_code: 'TR' }),
+      local({ id: 'local:CZ:1', country: 'Czech Republic', country_code: 'CZ' }),
+      local({ id: 'local:MM:1', country: 'Myanmar', country_code: 'MM' }),
+    ]);
+    const cases: Array<[string, string]> = [
+      ['Bahamas', 'BS'],
+      ['Gambia', 'GM'],
+      ['Swaziland', 'SZ'],
+      ['Macedonia', 'MK'],
+      ['DR Congo', 'CD'],
+      ['Congo', 'CG'],
+      ['Timor-Leste', 'TL'],
+      ['Viet Nam', 'VN'],
+      ["Cote d'Ivoire", 'CI'],
+      ['Türkiye', 'TR'],
+      ['Czechia', 'CZ'],
+      ['Burma', 'MM'],
+    ];
+    for (const [country, code] of cases) {
+      const row = item({ id: `gdelt:${code}`, source_id: 'gdelt', country });
+      expect(newsItemCountryCode(row, VARIANT_SNAPSHOT)).toBe(code);
+    }
+  });
+
+  it('returns null when no map country matches', () => {
+    expect(newsItemCountryCode(WORLD[0], SNAPSHOT)).toBeNull();
+    const unknown = item({ id: 'gdelt:xx', source_id: 'gdelt', country: 'Atlantis' });
+    expect(newsItemCountryCode(unknown, SNAPSHOT)).toBeNull();
+    const unknownCode = local({ id: 'local:ZZ:1', country: 'Nowhere', country_code: 'ZZ' });
+    expect(newsItemCountryCode(unknownCode, SNAPSHOT)).toBeNull();
+  });
+
+  it('returns null without a snapshot or local countries', () => {
+    const canada = item({ id: 'gdelt:ca', source_id: 'gdelt', country: 'Canada' });
+    expect(newsItemCountryCode(canada, null)).toBeNull();
+    expect(newsItemCountryCode(canada, snapshotOf([]))).toBeNull();
   });
 });
 

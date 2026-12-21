@@ -442,11 +442,12 @@ export function App() {
     }
   }
 
+  /** Map click: keep the NEWS tab open so its local headlines follow the map. */
   function handleGlobeSelect(cc: string | null): void {
     if (cc) {
       setSelectedChokepoint(null);
       setSelectedCountry(cc.toUpperCase());
-      setRightTab('country');
+      if (rightTab() !== 'news') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
