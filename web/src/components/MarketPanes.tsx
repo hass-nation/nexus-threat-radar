@@ -1,10 +1,18 @@
-import { For, Show, createEffect, createSignal, on } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on } from 'solid-js';
 import {
   fmtRelativeTime,
   fmtUtcCompact,
   formatNumber,
   isHttpUrl,
 } from '../lib/format';
+import {
+  HISTORY_NOTICE,
+  historyTrend,
+  sparklinePath,
+  type HistoryTrendKey,
+  type MarketHistory,
+} from '../lib/history';
+import { isNewSince } from '../lib/watchlist';
 import {
   MARKET_NOTICE,
   SNAPSHOT_NEWS_SOURCE_IDS,
@@ -47,13 +55,24 @@ const NEWS_SOURCE_TAGS: Record<string, string> = {
   local: 'LOCAL',
 };
 
-function NewsRow(props: { item: SnapshotNewsItem; nowMs: number; onLocate?: () => void }) {
+function NewsRow(props: {
+  item: SnapshotNewsItem;
+  nowMs: number;
+  lastVisit?: number | null;
+  onLocate?: () => void;
+}) {
+  const isNew = () => isNewSince(props.item.published_at, props.lastVisit ?? null);
   return (
-    <li class="news-row">
+    <li class="news-row" classList={{ 'is-new': isNew() }}>
       <div class="news-meta">
         <span class="cat-badge">
           {NEWS_SOURCE_TAGS[props.item.source_id] ?? props.item.source_id.toUpperCase()}
         </span>
+        <Show when={isNew()}>
+          <span class="new-badge" title="Published since your last visit">
+            NEW
+          </span>
+        </Show>
         <Show when={props.item.domain}>
           <span class="news-domain">{props.item.domain}</span>
         </Show>
@@ -110,6 +129,17 @@ export interface MarketPaneProps {
   onSelectChokepoint: (portid: string | null) => void;
   selectedCountry: string | null;
   onSelectCountry: (cc: string) => void;
+  /** Previous visit time for NEW markers (local browser only). */
+  lastVisit?: number | null;
+  /** Controlled news filters (owned by the shell so they are shareable). */
+  query?: string;
+  onQueryChange?: (value: string) => void;
+  sourceFilter?: string;
+  onSourceFilterChange?: (value: string) => void;
+  /** Daily history file from the snapshot job. */
+  history?: MarketSourceResult<MarketHistory> | null;
+  historyLoading?: boolean;
+  onHistoryRetry?: () => void;
 }
 
 function Badge(props: { label: string; tone: string; title?: string }) {
@@ -191,8 +221,14 @@ export function NewsPane(props: MarketPaneProps) {
     const code = selectedCountry();
     return current && code ? localNewsForCountry(current, code) : [];
   };
-  const [query, setQuery] = createSignal('');
-  const [sourceFilter, setSourceFilter] = createSignal(ALL_NEWS_SOURCES);
+  const [localQuery, setLocalQuery] = createSignal('');
+  const [localSource, setLocalSource] = createSignal(ALL_NEWS_SOURCES);
+  // The shell owns the filters when it passes them (so the URL carries them).
+  const query = () => props.query ?? localQuery();
+  const setQuery = (value: string) => (props.onQueryChange ? props.onQueryChange(value) : setLocalQuery(value));
+  const sourceFilter = () => props.sourceFilter ?? localSource();
+  const setSourceFilter = (value: string) =>
+    props.onSourceFilterChange ? props.onSourceFilterChange(value) : setLocalSource(value);
   const queryActive = () => normalizeNewsQuery(query()) !== '';
   const filtersActive = () => queryActive() || sourceFilter() !== ALL_NEWS_SOURCES;
   const sourceOptions = () => {
@@ -382,6 +418,7 @@ export function NewsPane(props: MarketPaneProps) {
                     <NewsRow
                       item={item}
                       nowMs={props.nowMs}
+                      lastVisit={props.lastVisit}
                       onLocate={() => props.onSelectCountry(item.country_code)}
                     />
                   )}
@@ -417,6 +454,7 @@ export function NewsPane(props: MarketPaneProps) {
                     <NewsRow
                       item={item}
                       nowMs={props.nowMs}
+                      lastVisit={props.lastVisit}
                       onLocate={
                         code
                           ? () => {
@@ -458,6 +496,7 @@ export function CountryLocalNews(props: {
   cc: string;
   nowMs: number;
   onLocate: (cc: string) => void;
+  lastVisit?: number | null;
 }) {
   const snapshot = () =>
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data : null;
@@ -485,6 +524,7 @@ export function CountryLocalNews(props: {
               <NewsRow
                 item={item}
                 nowMs={props.nowMs}
+                lastVisit={props.lastVisit}
                 onLocate={() => props.onLocate(item.country_code)}
               />
             )}
@@ -647,7 +687,8 @@ export function MaritimePane(props: MarketPaneProps) {
       </Show>
       <div class="intel-footnote">
         PORTWATCH TRANSITS ARE A DAILY TRANSPORT INDICATOR, NOT A FORECAST · NO VESSEL-LEVEL
-        TRACKING · USGS EVENTS AS PUBLISHED
+        TRACKING · USGS EVENTS AS PUBLISHED · M≥4.5 EARTHQUAKES ALSO APPEAR AS AMBER MARKERS ON THE
+        FLAT MAP (QUAKES LAYER)
       </div>
     </div>
   );
@@ -657,7 +698,27 @@ export function MaritimePane(props: MarketPaneProps) {
 /* MARKETS                                                                   */
 /* ------------------------------------------------------------------------ */
 
+const HISTORY_TRENDS: Array<{ key: HistoryTrendKey; label: string; format: (value: number) => string }> = [
+  { key: 'news_count', label: 'WORLD HEADLINES', format: (value) => formatNumber(value, 0) },
+  { key: 'local_news_count', label: 'LOCAL HEADLINES', format: (value) => formatNumber(value, 0) },
+  { key: 'local_countries', label: 'LOCAL COVERAGE · COUNTRIES', format: (value) => formatNumber(value, 0) },
+  { key: 'BRENT', label: 'BRENT CRUDE', format: (value) => formatNumber(value, 2) },
+  { key: 'US10Y', label: 'US 10Y YIELD', format: (value) => `${formatNumber(value, 2)}%` },
+  { key: 'VIX', label: 'CBOE VIX', format: (value) => formatNumber(value, 2) },
+];
+
 export function MarketsPane(props: MarketPaneProps) {
+  const [historyWindowDays, setHistoryWindowDays] = createSignal<7 | 30>(7);
+  const historyResult = () => props.history ?? null;
+  const history = () => (historyResult()?.status === 'ok' ? historyResult()!.data : null);
+  const historyView = () => sourceFreshnessView(historyResult(), props.nowMs, props.historyLoading ?? false);
+  const historyDays = () => history()?.days ?? [];
+  const historyRows = createMemo(() =>
+    HISTORY_TRENDS.map((def) => ({
+      ...def,
+      trend: historyTrend(historyDays(), def.key, historyWindowDays()),
+    })),
+  );
   const snapshotResult = () => props.market?.snapshot ?? null;
   const snapshot = () => (snapshotResult()?.status === 'ok' ? snapshotResult()!.data : null);
   const snapshotView = () => sourceFreshnessView(snapshotResult(), props.nowMs, props.loading);
@@ -863,6 +924,89 @@ export function MarketsPane(props: MarketPaneProps) {
           )}
         </For>
       </Show>
+      <div class="pane-divider" />
+
+      <div class="pane-label-row">
+        <span class="section-label">DAILY HISTORY · 7 / 30-DAY TRENDS</span>
+        <Badge label={historyView().label} tone={historyView().tone} title={historyView().title} />
+      </div>
+      <p class="pane-note">
+        {history()?.notice ?? HISTORY_NOTICE} One record per UTC day comes from the scheduled snapshot job; days
+        without a record are skipped, never filled in.
+      </p>
+      <Show when={historyResult()?.status === 'error' || historyResult()?.status === 'missing'}>
+        <div class="inline-warn">
+          HISTORY {historyResult()?.status === 'missing' ? 'NOT PUBLISHED YET' : 'UNAVAILABLE'}:{' '}
+          {historyResult()?.error ?? 'unknown error'}{' '}
+          <Show when={props.onHistoryRetry}>
+            <button type="button" class="mini-button" onClick={() => props.onHistoryRetry?.()}>
+              RETRY
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show
+        when={historyDays().length > 0}
+        fallback={
+          <Show when={!props.historyLoading && !historyResult()?.error && historyResult()?.status !== 'missing'}>
+            <div class="empty-inline">NO DAILY HISTORY RECORDS YET</div>
+          </Show>
+        }
+      >
+        <div class="segmented history-window-toggle" role="group" aria-label="History window">
+          <For each={[7, 30] as const}>
+            {(days) => (
+              <button
+                type="button"
+                class="seg-button"
+                classList={{ active: historyWindowDays() === days }}
+                aria-pressed={historyWindowDays() === days}
+                onClick={() => setHistoryWindowDays(days)}
+              >
+                {days}D
+              </button>
+            )}
+          </For>
+        </div>
+        <div class="history-grid">
+          <For each={historyRows()}>
+            {(row) => {
+              const path = () => sparklinePath(row.trend.points, 120, 30);
+              return (
+                <article class="history-cell">
+                  <div class="history-top">
+                    <span class="history-label">{row.label}</span>
+                    <span class="history-latest">
+                      {row.trend.latest === null ? '—' : row.format(row.trend.latest)}
+                    </span>
+                  </div>
+                  <Show
+                    when={path()}
+                    fallback={<div class="history-empty">NO RECORD IN WINDOW</div>}
+                  >
+                    <svg
+                      class="history-spark"
+                      viewBox="0 0 120 30"
+                      role="img"
+                      aria-label={`${row.label}: ${row.trend.points.length} daily records, latest ${row.trend.latest === null ? 'none' : row.format(row.trend.latest)}`}
+                    >
+                      <path d={path()} />
+                    </svg>
+                  </Show>
+                  <div class="history-sub">
+                    {row.trend.change_pct === null
+                      ? row.trend.points.length === 1
+                        ? '1 DAY RECORDED · NO CHANGE YET'
+                        : 'NO CHANGE DATA'
+                      : `${row.trend.change_pct > 0 ? '+' : ''}${formatNumber(row.trend.change_pct, 2)}% OVER ${row.trend.points.length} RECORDED DAYS`}
+                  </div>
+                </article>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
+
       <div class="truth-box">
         <div class="truth-title">NOT INVESTMENT ADVICE</div>
         <p>{MARKET_NOTICE}</p>

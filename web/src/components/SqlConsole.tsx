@@ -8,6 +8,7 @@ import {
   type SqlQueryResult,
   type SqlTableLoad,
 } from '../lib/duckdb';
+import { installFocusTrap } from '../lib/focusTrap';
 import { animateOverlayPanel } from '../lib/motion';
 import { readOnlySqlError } from '../lib/sqlGuard';
 import type { DuckDbStatus, Overview } from '../lib/types';
@@ -28,6 +29,19 @@ function errorText(error: unknown): string {
 export function SqlConsole(props: SqlConsoleProps) {
   let session: DuckDbSession | null = null;
   let textareaRef: HTMLTextAreaElement | undefined;
+  let panelRef: HTMLElement | undefined;
+  let trapCleanup: (() => void) | undefined;
+
+  createEffect(() => {
+    if (!props.open) {
+      trapCleanup?.();
+      trapCleanup = undefined;
+      return;
+    }
+    queueMicrotask(() => {
+      if (props.open) trapCleanup = installFocusTrap(panelRef);
+    });
+  });
   let loadToken = 0;
 
   const [sql, setSql] = createSignal(DEFAULT_SQL_QUERY);
@@ -125,6 +139,8 @@ export function SqlConsole(props: SqlConsoleProps) {
   });
 
   onCleanup(() => {
+    trapCleanup?.();
+    trapCleanup = undefined;
     loadToken += 1;
     const old = session;
     session = null;
@@ -142,8 +158,10 @@ export function SqlConsole(props: SqlConsoleProps) {
       <div class="modal-backdrop sql-backdrop" onClick={() => props.onClose()}>
         <section
           ref={(el) => {
+            panelRef = el;
             queueMicrotask(() => animateOverlayPanel(el));
           }}
+          tabindex="-1"
           class="sql-panel"
           role="dialog"
           aria-modal="true"

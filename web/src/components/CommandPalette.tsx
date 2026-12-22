@@ -1,38 +1,68 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { installFocusTrap } from '../lib/focusTrap';
 import { animateOverlayPanel } from '../lib/motion';
 import { filterActions, type PaletteAction } from '../lib/palette';
 
 export interface CommandPaletteProps {
   open: boolean;
   actions: PaletteAction[];
+  /** Optional global search: countries, headlines, chokepoints, quakes. */
+  search?: (query: string) => PaletteAction[];
   onClose: () => void;
 }
 
 export function CommandPalette(props: CommandPaletteProps) {
   let inputRef: HTMLInputElement | undefined;
+  let panelRef: HTMLDivElement | undefined;
   let itemRefs: Array<HTMLButtonElement | undefined> = [];
   const [query, setQuery] = createSignal('');
   const [index, setIndex] = createSignal(0);
 
-  const filtered = createMemo(() => filterActions(props.actions, query()));
+  const actionMatches = createMemo(() => filterActions(props.actions, query()));
+  // Commands and global search results share one list; search rows follow the
+  // command rows so navigation keys, Enter and the count all stay in sync.
+  const filtered = createMemo<PaletteAction[]>(() => {
+    const commands = actionMatches();
+    const q = query().trim();
+    if (!props.search || q.length < 2) return commands;
+    const seen = new Set(commands.map((action) => action.id));
+    const extra = props.search(q).filter((action) => {
+      if (seen.has(action.id)) return false;
+      seen.add(action.id);
+      return true;
+    });
+    return [...commands, ...extra];
+  });
   const activeIndex = () => {
     const list = filtered();
     if (list.length === 0) return 0;
     return Math.min(Math.max(index(), 0), list.length - 1);
   };
 
+  let trapCleanup: (() => void) | undefined;
   createEffect(() => {
-    if (!props.open) return;
+    if (!props.open) {
+      trapCleanup?.();
+      trapCleanup = undefined;
+      return;
+    }
     setQuery('');
     setIndex(0);
     itemRefs = [];
-    queueMicrotask(() => inputRef?.focus());
+    queueMicrotask(() => {
+      if (props.open) trapCleanup = installFocusTrap(panelRef);
+    });
   });
 
   createEffect(() => {
     // Clamp after filtering; reading index() and filtered() keeps this reactive.
     if (index() > activeIndex()) setIndex(activeIndex());
     if (props.open) itemRefs[activeIndex()]?.scrollIntoView({ block: 'nearest' });
+  });
+
+  onCleanup(() => {
+    trapCleanup?.();
+    trapCleanup = undefined;
   });
 
   const execute = (action: PaletteAction | undefined) => {
@@ -67,11 +97,14 @@ export function CommandPalette(props: CommandPaletteProps) {
     }
   };
 
+  const matchCount = () => (props.search && query().trim().length >= 2 ? 'MATCH' : 'CMD');
+
   return (
     <Show when={props.open}>
       <div class="modal-backdrop palette-backdrop" onClick={() => props.onClose()}>
         <div
           ref={(el) => {
+            panelRef = el;
             queueMicrotask(() => animateOverlayPanel(el));
           }}
           class="palette-panel"
@@ -88,8 +121,8 @@ export function CommandPalette(props: CommandPaletteProps) {
               ref={inputRef}
               class="palette-input"
               type="text"
-              placeholder="TYPE A COMMAND OR SEARCH ACTIONS…"
-              aria-label="Search commands"
+              placeholder="TYPE A COMMAND OR SEARCH COUNTRIES, NEWS, CHOKEPOINTS…"
+              aria-label="Search commands, countries, headlines, chokepoints and earthquakes"
               autocomplete="off"
               spellcheck={false}
               value={query()}
@@ -99,19 +132,23 @@ export function CommandPalette(props: CommandPaletteProps) {
               }}
               onKeyDown={onInputKeyDown}
             />
-            <span class="palette-count">{filtered().length} CMD</span>
+            <span class="palette-count" aria-live="polite">
+              {filtered().length} {matchCount()}
+            </span>
             <button type="button" class="icon-button" onClick={() => props.onClose()} aria-label="Close command palette">
               ✕
             </button>
           </div>
 
-          <div class="palette-list" role="listbox" aria-label="Commands">
+          <div class="palette-list" role="listbox" aria-label="Commands and search results">
             <Show
               when={filtered().length > 0}
               fallback={
                 <div class="empty-block compact">
-                  <div class="empty-title">NO MATCHING COMMAND</div>
-                  <div class="empty-note">Try “globe”, “sql”, “replay”, “benchmark”, “alerts”, or “fullscreen”.</div>
+                  <div class="empty-title">NO MATCHING COMMAND OR RESULT</div>
+                  <div class="empty-note">
+                    Try “globe”, “sql”, “replay”, “benchmark”, “alerts”, “fullscreen”, or a country or headline word.
+                  </div>
                 </div>
               }
             >
@@ -147,7 +184,7 @@ export function CommandPalette(props: CommandPaletteProps) {
             <span><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE</span>
             <span><kbd>ENTER</kbd> EXECUTE</span>
             <span><kbd>ESC</kbd> CLOSE</span>
-            <span class="palette-foot-note">FUZZY MATCH · KEYBOARD FIRST</span>
+            <span class="palette-foot-note">FUZZY MATCH · GLOBAL SEARCH · KEYBOARD FIRST</span>
           </div>
         </div>
       </div>

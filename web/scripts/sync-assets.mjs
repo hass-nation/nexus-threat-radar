@@ -47,6 +47,14 @@ const assets = [
   },
 ];
 
+assets.push({
+  // Daily history layer written next to the market snapshot by the same job.
+  label: 'Static daily history',
+  from: resolve(webRoot, 'data', 'history.json'),
+  to: resolve(publicDir, 'data', 'history.json'),
+  required: false,
+});
+
 for (const asset of assets) {
   if (!existsSync(asset.from)) {
     console.warn(`[sync-assets] ${asset.label}: source missing (${asset.from}); continuing without it`);

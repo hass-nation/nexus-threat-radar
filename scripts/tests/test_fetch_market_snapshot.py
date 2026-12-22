@@ -536,6 +536,62 @@ class ChangeDetectionTests(unittest.TestCase):
         self.assertTrue(mod.should_write_snapshot(broken, candidate, NOW)[0])
 
 
+class HistoryTests(unittest.TestCase):
+    def test_build_history_day_records_raw_counts_and_quotes(self):
+        snapshot = sample_snapshot()
+        day = mod.build_history_day(snapshot, NOW)
+        self.assertEqual(day["date"], mod.history_date(NOW))
+        self.assertEqual(day["fetched_at"], NOW)
+        self.assertEqual(day["news_count"], 2)
+        self.assertEqual(day["local_news_count"], 2)
+        self.assertEqual(day["local_countries"], 2)
+        self.assertEqual(day["sources_ok"], len(mod.NEWS_SOURCE_IDS) + len(mod.QUOTE_SOURCE_IDS))
+        self.assertEqual(day["sources_total"], len(mod.NEWS_SOURCE_IDS) + len(mod.QUOTE_SOURCE_IDS))
+        self.assertEqual(day["quotes"]["BRENT"], 83.33)
+        self.assertEqual(day["quotes"]["VIX"], 17.39)
+
+    def test_build_history_day_drops_invalid_quotes_and_counts_failed_sources(self):
+        snapshot = sample_snapshot()
+        snapshot["quotes"] = [
+            quote_item("BRENT", 80.0),
+            quote_item("WTI", float("nan")),
+            {"symbol": "BAD", "value": True},
+        ]
+        snapshot["sources"]["gdelt"]["status"] = "error"
+        day = mod.build_history_day(snapshot, NOW)
+        self.assertEqual(sorted(day["quotes"]), ["BRENT"])
+        self.assertEqual(day["sources_ok"], day["sources_total"] - 1)
+
+    def test_update_history_replaces_same_day_keeps_30_sorted_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.json"
+            for index in range(35):
+                mod.update_history(path, sample_snapshot(NOW - index * DAY), NOW - index * DAY)
+            first = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(first["schema_version"], mod.HISTORY_SCHEMA_VERSION)
+            self.assertEqual(len(first["days"]), 30)
+            dates = [d["date"] for d in first["days"]]
+            self.assertEqual(dates, sorted(dates))
+            self.assertNotIn(mod.history_date(NOW - 34 * DAY), dates)
+
+            changed = sample_snapshot(NOW)
+            changed["news"] = [news_item("fed", 1)]
+            mod.update_history(path, changed, NOW + HOUR)
+            second = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(len(second["days"]), 30)
+            self.assertEqual([d["date"] for d in second["days"]].count(mod.history_date(NOW)), 1)
+            self.assertEqual(second["days"][-1]["news_count"], 1)
+            self.assertEqual(second["updated_at"], NOW + HOUR)
+
+    def test_update_history_ignores_a_corrupt_previous_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.json"
+            path.write_text("not-json", encoding="utf-8")
+            history = mod.update_history(path, sample_snapshot(), NOW)
+            self.assertEqual(len(history["days"]), 1)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["days"][0]["date"], mod.history_date(NOW))
+
+
 class MainTests(unittest.TestCase):
     def make_fetchers(self) -> dict:
         return {
@@ -607,6 +663,11 @@ class MainTests(unittest.TestCase):
                 ],
             )
             self.assertEqual([q["symbol"] for q in snapshot["quotes"]], ["BRENT", "WTI", "US10Y", "US2Y", "VIX"])
+            history = json.loads((Path(tmp) / "history.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(history["days"]), 1)
+            self.assertEqual(history["days"][0]["news_count"], 16)
+            self.assertEqual(history["days"][0]["local_countries"], 2)
+            self.assertEqual(history["days"][0]["quotes"]["US10Y"], 4.98)
             self.assertEqual(snapshot["fetched_at"], NOW)
             self.assertEqual(snapshot["checked_at"], NOW)
             self.assertEqual(len(snapshot["news"]), 16)
@@ -616,12 +677,15 @@ class MainTests(unittest.TestCase):
             )
             self.assertTrue(all(s["status"] == "ok" for s in snapshot["sources"].values()))
 
-            # Same content ten minutes later: no rewrite.
+            # Same content ten minutes later: no rewrite, and history is untouched
+            # (so the workflow sees no diff and makes no commit or Pages deploy).
+            history_written = (Path(tmp) / "history.json").read_text(encoding="utf-8")
             later = NOW + 10 * 60_000
             code, log = self.run_main(out, self.make_fetchers(), later)
             self.assertEqual(code, 0, log)
             self.assertIn("unchanged", log)
             self.assertEqual(out.read_text(encoding="utf-8"), written)
+            self.assertEqual((Path(tmp) / "history.json").read_text(encoding="utf-8"), history_written)
 
             # GDELT fails: previous GDELT items survive, marked error, others refresh.
             failing = self.make_fetchers()
@@ -651,6 +715,8 @@ class MainTests(unittest.TestCase):
             second = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(second["checked_at"], later)
             self.assertEqual(first["news"], second["news"])
+            history = json.loads((Path(tmp) / "history.json").read_text(encoding="utf-8"))
+            self.assertEqual(history["updated_at"], later)
 
     def test_all_sources_failing_keeps_previous_file_and_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:

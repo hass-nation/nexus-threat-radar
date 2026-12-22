@@ -32,11 +32,23 @@ export interface GlobeRendererOptions {
   onSelect?: (cc: string | null) => void;
 }
 
+export interface GlobeCameraView {
+  yaw: number;
+  pitch: number;
+  distance: number;
+}
+
 export interface GlobeRenderer {
   update(input: GlobeInput): void;
   setSyntheticBenchmark(active: boolean, primitives?: number): void;
   runSyntheticBenchmark(primitives?: number, durationMs?: number): Promise<BenchmarkResult>;
   resetView(): void;
   focusCountry(cc: string | null): void;
+  /** Orbit camera read/write for shareable view state (WebGPU only). */
+  getCamera?(): GlobeCameraView | null;
+  setCamera?(view: GlobeCameraView): void;
+  /** Keyboard orbit / zoom helpers. */
+  orbitBy?(dxPixels: number, dyPixels: number): void;
+  zoomBy?(deltaY: number): void;
   destroy(): void;
 }

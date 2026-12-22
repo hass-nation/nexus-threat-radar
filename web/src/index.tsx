@@ -8,3 +8,12 @@ if (!root) {
 }
 
 render(() => <App />, root);
+
+// Offline last view: register the service worker in production builds only.
+// It caches the app shell and the last good /data/ files; live API origins
+// are never cached. Registration failure is harmless and ignored.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
+  });
+}

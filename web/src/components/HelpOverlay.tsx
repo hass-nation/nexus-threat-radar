@@ -1,4 +1,5 @@
-import { Show } from 'solid-js';
+import { createEffect, onCleanup, Show } from 'solid-js';
+import { installFocusTrap } from '../lib/focusTrap';
 import { animateOverlayPanel } from '../lib/motion';
 
 export interface HelpOverlayProps {
@@ -8,7 +9,8 @@ export interface HelpOverlayProps {
 
 const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/⌘ + K  ·  :', action: 'Open command palette' },
-  { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click)' },
+  { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click; arrows orbit, + / − zoom, 0 reset)' },
+  { keys: 'Map arrows', action: 'In the flat map: arrows pan, + / − zoom, 0 reset, pinch on touch' },
   { keys: '1', action: 'Open DDoS & geographic concentration feed' },
   { keys: '2', action: 'Open IODA outage alerts feed' },
   { keys: '3', action: 'Open BGP routing events feed' },
@@ -26,13 +28,33 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
 ];
 
 export function HelpOverlay(props: HelpOverlayProps) {
+  let panelRef: HTMLDivElement | undefined;
+  let trap: (() => void) | undefined;
+
+  createEffect(() => {
+    if (!props.open) {
+      trap?.();
+      trap = undefined;
+      return;
+    }
+    queueMicrotask(() => {
+      if (props.open) trap = installFocusTrap(panelRef);
+    });
+  });
+  onCleanup(() => {
+    trap?.();
+    trap = undefined;
+  });
+
   return (
     <Show when={props.open}>
       <div class="modal-backdrop" onClick={() => props.onClose()}>
         <div
           ref={(el) => {
+            panelRef = el;
             queueMicrotask(() => animateOverlayPanel(el));
           }}
+          tabindex="-1"
           class="help-panel"
           role="dialog"
           aria-modal="true"
@@ -98,10 +120,13 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   picker highlights the country on the map, clicking a country on the flat map or the 3D globe shows
                   its local headlines (in the NEWS tab the tab stays open), and every headline with a known country
                   has a MAP button. The flat map uses Natural Earth 1:50m polygons with borders and country labels
-                  (237 countries with an ISO code); the 3D globe uses the same 1:50m coastlines and borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab can copy or download a
-                  brief of the selected country, and the selected country and tab are kept in the URL
-                  (`?country=DE&tab=news`) so a view can be shared with “Copy link to this view” in the command
-                  palette. A failed source keeps its last good rows
+                  (237 countries with an ISO code); the 3D globe uses the same 1:50m coastlines and borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby
+                  earthquakes and chokepoints, a side-by-side compare and a printable dossier; it can copy or
+                  download a brief of the selected country. The whole view (country, tab, map or globe, layers,
+                  map box, globe camera, compare, alert rules, news text and source filter) is kept in the URL
+                  so a view can be shared with “Copy link to this view” in the command palette; defaults are
+                  omitted. A production build also registers a service worker that keeps the last view
+                  available offline; live cross-origin feeds are never cached. A failed source keeps its last good rows
                   and is marked ERROR. Dated daily prints show their quote date. Informational only — not investment
                   advice.
                 </li>

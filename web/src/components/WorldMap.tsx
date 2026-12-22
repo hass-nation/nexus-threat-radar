@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { formatNumber, formatValue } from '../lib/format';
-import type { ChokepointTransit } from '../lib/marketLive';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { formatNumber, formatValue, fmtUtcCompact } from '../lib/format';
+import type { ChokepointTransit, EarthquakeEvent } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import {
   baseMapView,
@@ -21,10 +21,17 @@ export interface WorldMapProps {
   selectedCountry: string | null;
   onSelectCountry: (cc: string | null) => void;
   chokepoints: ChokepointTransit[];
+  quakes?: EarthquakeEvent[];
   localNewsCounts?: ReadonlyMap<string, number>;
   showChokepoints: boolean;
+  quakesLayer?: boolean;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
+  onSelectQuake?: (id: string) => void;
+  /** Restored share link map box; ignored when absent. */
+  initialView?: MapView | null;
+  /** Called (debounced) when the map box changes so the URL can follow. */
+  onViewChange?: (view: MapView) => void;
 }
 
 interface CountryShare {
@@ -50,6 +57,19 @@ interface OutageMarker {
   lon: number;
   active: boolean;
   count: number;
+}
+
+interface QuakeMarker {
+  id: string;
+  magnitude: number;
+  place: string;
+  time: number;
+  lat: number;
+  lon: number;
+  depth_km: number | null;
+  tsunami: boolean;
+  url: string | null;
+  radius: number;
 }
 
 interface HoverCard {
@@ -90,6 +110,9 @@ const SHORT_COUNTRY_LABELS: Record<string, string> = {
   KP: 'North Korea',
 };
 
+/** Maximum earthquake markers drawn on the map (newest first). */
+const MAX_QUAKE_MARKERS = 80;
+
 export function WorldMap(props: WorldMapProps) {
   let host!: HTMLDivElement;
   let svgEl!: SVGSVGElement;
@@ -97,8 +120,12 @@ export function WorldMap(props: WorldMapProps) {
   const graticule = getMapGraticule();
   const [centroids, setCentroids] = createSignal<Map<string, Centroid>>(new Map());
   const [hover, setHover] = createSignal<HoverCard | null>(null);
-  const [view, setView] = createSignal<MapView>(baseMapView());
+  const [view, setView] = createSignal<MapView>(
+    props.initialView ? clampMapView(props.initialView) : baseMapView(),
+  );
   const [panning, setPanning] = createSignal(false);
+  let reportTimer: ReturnType<typeof setTimeout> | undefined;
+  let firstViewReport = true;
   let drag: {
     clientX: number;
     clientY: number;
@@ -109,6 +136,41 @@ export function WorldMap(props: WorldMapProps) {
   } | null = null;
   let dragMoved = false;
   let suppressClick = false;
+  /* Active touch / pen pointers for pinch-zoom. */
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch: {
+    dist: number;
+    cx: number;
+    cy: number;
+    view: MapView;
+    scale: number;
+  } | null = null;
+
+  function svgScale(): number {
+    const rect = svgEl.getBoundingClientRect();
+    return Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
+  }
+
+  function svgToHost(x: number, y: number): { x: number; y: number } {
+    try {
+      const matrix = svgEl.getScreenCTM();
+      if (matrix) {
+        const point = svgEl.createSVGPoint();
+        point.x = x;
+        point.y = y;
+        const screen = point.matrixTransform(matrix);
+        const rect = host.getBoundingClientRect();
+        return {
+          x: Math.min(Math.max(screen.x - rect.left, 90), Math.max(90, rect.width - 90)),
+          y: Math.max(screen.y - rect.top, 64),
+        };
+      }
+    } catch {
+      // Fall through to the host centre.
+    }
+    const rect = host.getBoundingClientRect();
+    return { x: rect.width / 2, y: rect.height / 2 };
+  }
 
   onMount(() => {
     const onWheel = (ev: WheelEvent) => {
@@ -123,6 +185,8 @@ export function WorldMap(props: WorldMapProps) {
     // outside the svg. Clear that stale drag at window level so hover and
     // panning do not stay stuck.
     const onGlobalPointerEnd = (ev: PointerEvent) => {
+      pointers.delete(ev.pointerId);
+      if (pointers.size < 2) pinch = null;
       if (!drag) return;
       if (drag.captured) {
         try {
@@ -141,6 +205,7 @@ export function WorldMap(props: WorldMapProps) {
       svgEl.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointerup', onGlobalPointerEnd);
       window.removeEventListener('pointercancel', onGlobalPointerEnd);
+      if (reportTimer !== undefined) clearTimeout(reportTimer);
     });
 
     // Natural Earth label points. Used only to place markers for outage
@@ -172,6 +237,26 @@ export function WorldMap(props: WorldMapProps) {
       }
     })();
   });
+
+  // Report the map box to the shell (debounced) so the URL stays shareable.
+  createEffect(
+    on(
+      view,
+      (current) => {
+        if (!props.onViewChange) return;
+        if (firstViewReport) {
+          firstViewReport = false;
+          return;
+        }
+        if (reportTimer !== undefined) clearTimeout(reportTimer);
+        reportTimer = setTimeout(() => {
+          reportTimer = undefined;
+          props.onViewChange?.({ ...current });
+        }, 220);
+      },
+      { defer: true },
+    ),
+  );
 
   const shares = createMemo(() => {
     const map = new Map<string, CountryShare>();
@@ -279,6 +364,28 @@ export function WorldMap(props: WorldMapProps) {
     }));
   });
 
+  const quakeMarkers = createMemo<QuakeMarker[]>(() => {
+    if (props.quakesLayer === false) return [];
+    const rows = [...(props.quakes ?? [])]
+      .filter(
+        (row) =>
+          Number.isFinite(row.lat) &&
+          Number.isFinite(row.lon) &&
+          Number.isFinite(row.magnitude) &&
+          row.lat >= -90 &&
+          row.lat <= 90 &&
+          row.lon >= -180 &&
+          row.lon <= 180,
+      )
+      .sort((a, b) => b.time - a.time)
+      .slice(0, MAX_QUAKE_MARKERS);
+    return rows.map((row) => ({
+      ...row,
+      // Magnitude scale: M4.5 ≈ 2.4 px, M7.5 ≈ 8.4 px (plus tremor ring).
+      radius: 2.4 + Math.max(0, Math.min(6, (row.magnitude - 4.5) * 2)),
+    }));
+  });
+
   const labelSize = () => (9.5 * view().w) / 760;
 
   // Country name labels: Natural Earth label points where available, polygon
@@ -364,15 +471,78 @@ export function WorldMap(props: WorldMapProps) {
     setView(baseMapView());
   }
 
+  function panBy(dxView: number, dyView: number): void {
+    const current = view();
+    setView(clampMapView({ ...current, x: current.x + dxView, y: current.y + dyView }));
+  }
+
+  function onKeyDown(ev: KeyboardEvent): void {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const current = view();
+    const step = current.w * 0.1;
+    switch (ev.key) {
+      case 'ArrowLeft':
+        ev.preventDefault();
+        panBy(-step, 0);
+        break;
+      case 'ArrowRight':
+        ev.preventDefault();
+        panBy(step, 0);
+        break;
+      case 'ArrowUp':
+        ev.preventDefault();
+        panBy(0, -step / 2);
+        break;
+      case 'ArrowDown':
+        ev.preventDefault();
+        panBy(0, step / 2);
+        break;
+      case '+':
+      case '=':
+        ev.preventDefault();
+        zoomBy(1 / 1.4);
+        break;
+      case '-':
+      case '_':
+        ev.preventDefault();
+        zoomBy(1.4);
+        break;
+      case '0':
+      case 'Home':
+        ev.preventDefault();
+        resetZoom();
+        break;
+      default:
+        break;
+    }
+  }
+
   function onPointerDown(ev: PointerEvent): void {
-    if (ev.button !== 0) return;
-    const rect = svgEl.getBoundingClientRect();
-    const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pointers.size === 2) {
+      // Two fingers: pinch-zoom around the midpoint; stop any pan drag.
+      const pair = [...pointers.values()];
+      const rect = svgEl.getBoundingClientRect();
+      pinch = {
+        dist: Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y)),
+        cx: (pair[0].x + pair[1].x) / 2,
+        cy: (pair[0].y + pair[1].y) / 2,
+        view: view(),
+        scale: Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1,
+      };
+      drag = null;
+      dragMoved = false;
+      setPanning(false);
+      setHover(null);
+      return;
+    }
+    if (pointers.size > 2) return;
     drag = {
       clientX: ev.clientX,
       clientY: ev.clientY,
       view: view(),
-      scale,
+      scale: svgScale(),
       pointerId: ev.pointerId,
       captured: false,
     };
@@ -384,6 +554,32 @@ export function WorldMap(props: WorldMapProps) {
   }
 
   function onPointerMove(ev: PointerEvent): void {
+    if (pointers.has(ev.pointerId)) {
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    }
+    if (pinch && pointers.size >= 2) {
+      const pair = [...pointers.values()];
+      const dist = Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y));
+      const cx = (pair[0].x + pair[1].x) / 2;
+      const cy = (pair[0].y + pair[1].y) / 2;
+      const current = view();
+      // Fingers apart -> dist grows -> factor < 1 -> zoom in.
+      const factor = pinch.dist / dist;
+      const anchorVx = current.x + current.w / 2;
+      const anchorVy = current.y + current.h / 2;
+      const zoomed = zoomMapView(current, factor, anchorVx, anchorVy);
+      const nextW = zoomed.w;
+      const nextH = zoomed.h;
+      // Move with the midpoint using the current scale (approx. pinch scale).
+      const scale = pinch.scale * (current.w / pinch.view.w || 1);
+      const dx = (cx - pinch.cx) / (scale || 1);
+      const dy = (cy - pinch.cy) / (scale || 1);
+      setPanning(true);
+      setHover(null);
+      setView(clampMapView({ x: zoomed.x - dx, y: zoomed.y - dy, w: nextW, h: nextH }));
+      dragMoved = true;
+      return;
+    }
     if (!drag) return;
     const dx = ev.clientX - drag.clientX;
     const dy = ev.clientY - drag.clientY;
@@ -410,6 +606,18 @@ export function WorldMap(props: WorldMapProps) {
   }
 
   function onPointerUp(ev: PointerEvent): void {
+    pointers.delete(ev.pointerId);
+    if (pinch) {
+      if (pointers.size < 2) {
+        pinch = null;
+        setPanning(false);
+        suppressClick = true;
+        window.setTimeout(() => {
+          suppressClick = false;
+        }, 60);
+      }
+      return;
+    }
     if (!drag) return;
     const wasCaptured = drag.captured;
     drag = null;
@@ -489,6 +697,30 @@ export function WorldMap(props: WorldMapProps) {
     });
   }
 
+  function quakeLines(marker: QuakeMarker): string[] {
+    const lines = [
+      `M${marker.magnitude.toFixed(1)} earthquake · USGS`,
+      marker.place,
+      `${marker.depth_km !== null ? `DEPTH ${formatNumber(marker.depth_km, 1)} KM · ` : ''}${fmtUtcCompact(marker.time)}`,
+    ];
+    if (marker.tsunami) lines.push('TSUNAMI FLAG SET BY USGS');
+    return lines;
+  }
+
+  function hoverQuake(ev: MouseEvent, marker: QuakeMarker): void {
+    if (drag) return;
+    setHover({ title: `M${marker.magnitude.toFixed(1)} · EARTHQUAKE`, lines: quakeLines(marker), ...cardPosition(ev) });
+  }
+
+  function focusQuake(marker: QuakeMarker): void {
+    const [x, y] = projectLonLat(marker.lon, marker.lat);
+    setHover({
+      title: `M${marker.magnitude.toFixed(1)} · EARTHQUAKE`,
+      lines: quakeLines(marker),
+      ...svgToHost(x, y),
+    });
+  }
+
   return (
     <div class="world-map" ref={host}>
       <svg
@@ -497,12 +729,14 @@ export function WorldMap(props: WorldMapProps) {
         classList={{ 'is-panning': panning() }}
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
-        role="img"
-        aria-label="Flat world map (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, and optional cyan markers sized by daily tanker transits at chokepoints. Hover a country to see its local headline count. Drag to pan, use the wheel or buttons to zoom, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
+        role="application"
+        tabindex="0"
+        aria-label="Flat world map (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, and amber markers sized by USGS earthquake magnitude. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onKeyDown={onKeyDown}
         onClick={() => {
           if (suppressClick) return;
           props.onSelectCountry(null);
@@ -632,6 +866,58 @@ export function WorldMap(props: WorldMapProps) {
             </For>
           </g>
         </Show>
+
+        <Show when={quakeMarkers().length > 0}>
+          <g class="map-quakes" aria-label="USGS earthquakes">
+            <For each={quakeMarkers()}>
+              {(marker) => {
+                const [x, y] = projectLonLat(marker.lon, marker.lat);
+                const markerScale = view().w / MAP_WIDTH;
+                const open = () => {
+                  focusQuake(marker);
+                  props.onSelectQuake?.(marker.id);
+                };
+                return (
+                  <g>
+                    <circle
+                      class="map-quake-ring"
+                      classList={{ tsunami: marker.tsunami }}
+                      cx={x}
+                      cy={y}
+                      r={(marker.radius + 2.2) * markerScale}
+                    />
+                    <circle
+                      class="map-quake"
+                      classList={{ tsunami: marker.tsunami }}
+                      cx={x}
+                      cy={y}
+                      r={marker.radius * markerScale}
+                      tabindex="0"
+                      role="button"
+                      aria-label={`Magnitude ${marker.magnitude.toFixed(1)} earthquake, ${marker.place}, ${fmtUtcCompact(marker.time)} UTC`}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        if (suppressClick) return;
+                        open();
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          open();
+                        }
+                      }}
+                      onFocus={() => focusQuake(marker)}
+                      onBlur={() => setHover(null)}
+                      onPointerMove={(ev) => hoverQuake(ev, marker)}
+                      onPointerLeave={() => setHover(null)}
+                    />
+                  </g>
+                );
+              }}
+            </For>
+          </g>
+        </Show>
       </svg>
 
       <div class="map-zoom-controls" role="group" aria-label="Map zoom">
@@ -649,7 +935,7 @@ export function WorldMap(props: WorldMapProps) {
 
       <Show when={hover()}>
         {(card) => (
-          <div class="map-tooltip" style={{ left: `${card().x}px`, top: `${card().y}px` }}>
+          <div class="map-tooltip" role="status" style={{ left: `${card().x}px`, top: `${card().y}px` }}>
             <div class="map-tooltip-title">{card().title}</div>
             <For each={card().lines}>{(line) => <div class="map-tooltip-line">{line}</div>}</For>
           </div>

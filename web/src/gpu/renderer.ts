@@ -498,6 +498,24 @@ export class WebGpuGlobeRenderer implements GlobeRenderer {
     if (center) this.camera.focusLatLon(center.lat, center.lon);
   }
 
+  /** Orbit camera target for shareable view state. */
+  getCamera(): { yaw: number; pitch: number; distance: number } {
+    return this.camera.getView();
+  }
+
+  setCamera(view: { yaw: number; pitch: number; distance: number }): void {
+    this.camera.setView(view);
+  }
+
+  /** Keyboard orbit (degrees are converted to pixel-equivalent deltas by callers). */
+  orbitBy(dxPixels: number, dyPixels: number): void {
+    this.camera.orbit(dxPixels, dyPixels);
+  }
+
+  zoomBy(deltaY: number): void {
+    this.camera.zoom(deltaY);
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -578,6 +596,7 @@ export class WebGpuGlobeRenderer implements GlobeRenderer {
   private readonly onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
     this.dragging = true;
+    this.camera.autoRotate = false;
     this.camera.dragging = true;
     this.lastPointerX = ev.clientX;
     this.lastPointerY = ev.clientY;

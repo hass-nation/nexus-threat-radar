@@ -52,6 +52,8 @@ export const DEFAULT_ALERT_RULES: AlertRuleConfig = {
 };
 
 export const ALERT_RULES_STORAGE_KEY = 'nexus.alertRules.v1';
+export const ALERT_PRESETS_STORAGE_KEY = 'nexus.alertPresets.v1';
+export const MAX_USER_PRESETS = 16;
 export const ALERT_WINDOW = 24;
 export const ALERT_MIN_BASELINE = 8;
 
@@ -109,6 +111,198 @@ export function saveAlertRules(storage: Pick<Storage, 'setItem'> | null | undefi
   } catch {
     // Storage can be unavailable in private mode; rules stay in memory.
   }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Alert rule presets (built-in plus user-saved, local browser only)         */
+/* ------------------------------------------------------------------------ */
+
+export interface AlertPreset {
+  id: string;
+  name: string;
+  builtin: boolean;
+  rules: AlertRuleConfig;
+}
+
+export const BUILTIN_ALERT_PRESETS: AlertPreset[] = [
+  {
+    id: 'balanced',
+    name: 'Balanced (default)',
+    builtin: true,
+    rules: { ...DEFAULT_ALERT_RULES },
+  },
+  {
+    id: 'sensitive',
+    name: 'Sensitive',
+    builtin: true,
+    rules: {
+      zThreshold: 2.5,
+      staleSeconds: 1800,
+      anomalyEnabled: true,
+      outageEnabled: true,
+      bgpEnabled: true,
+      staleEnabled: true,
+    },
+  },
+  {
+    id: 'strict',
+    name: 'Strict',
+    builtin: true,
+    rules: {
+      zThreshold: 5,
+      staleSeconds: 7200,
+      anomalyEnabled: true,
+      outageEnabled: true,
+      bgpEnabled: true,
+      staleEnabled: true,
+    },
+  },
+  {
+    id: 'outages-stale',
+    name: 'Outages & staleness only',
+    builtin: true,
+    rules: {
+      zThreshold: DEFAULT_ALERT_RULES.zThreshold,
+      staleSeconds: DEFAULT_ALERT_RULES.staleSeconds,
+      anomalyEnabled: false,
+      outageEnabled: true,
+      bgpEnabled: false,
+      staleEnabled: true,
+    },
+  },
+];
+
+function normalizeRules(value: unknown): AlertRuleConfig {
+  try {
+    return parseAlertRules(JSON.stringify(value ?? {}));
+  } catch {
+    return { ...DEFAULT_ALERT_RULES };
+  }
+}
+
+function slugifyPresetName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return slug || 'preset';
+}
+
+/** Parse stored user presets defensively; malformed entries are dropped. */
+export function parseUserPresets(raw: string | null | undefined): AlertPreset[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: AlertPreset[] = [];
+  const names = new Set<string>();
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 40) : '';
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (names.has(key)) continue;
+    names.add(key);
+    const slug = slugifyPresetName(name);
+    out.push({
+      id: `user:${slug}`,
+      name,
+      builtin: false,
+      rules: normalizeRules(rec.rules),
+    });
+    if (out.length >= MAX_USER_PRESETS) break;
+  }
+  return out;
+}
+
+export function loadUserPresets(storage: Pick<Storage, 'getItem'> | null | undefined): AlertPreset[] {
+  if (!storage) return [];
+  try {
+    return parseUserPresets(storage.getItem(ALERT_PRESETS_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+export function saveUserPresets(
+  storage: Pick<Storage, 'setItem'> | null | undefined,
+  presets: readonly AlertPreset[],
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(
+      ALERT_PRESETS_STORAGE_KEY,
+      JSON.stringify(presets.filter((preset) => !preset.builtin).map((preset) => ({ name: preset.name, rules: preset.rules }))),
+    );
+  } catch {
+    // Storage unavailable; presets stay in memory for this session.
+  }
+}
+
+/** Reason a preset name is not usable, or null when it is valid. */
+export function presetNameError(name: string, presets: readonly AlertPreset[]): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'ENTER A PRESET NAME';
+  if (trimmed.length > 40) return 'NAME TOO LONG (40 CHARS MAX)';
+  if (presets.some((preset) => preset.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+    return 'NAME ALREADY EXISTS';
+  }
+  if (presets.filter((preset) => !preset.builtin).length >= MAX_USER_PRESETS) return 'PRESET LIMIT REACHED (16)';
+  return null;
+}
+
+/** Save the current rules under a name; an existing user preset with the same name is replaced. */
+export function upsertUserPreset(
+  presets: readonly AlertPreset[],
+  name: string,
+  rules: AlertRuleConfig,
+): AlertPreset[] {
+  const trimmed = name.trim().slice(0, 40);
+  if (!trimmed) return [...presets];
+  const slug = slugifyPresetName(trimmed);
+  const next: AlertPreset = {
+    id: `user:${slug}`,
+    name: trimmed,
+    builtin: false,
+    rules: {
+      zThreshold: clampZThreshold(rules.zThreshold),
+      staleSeconds: clampStaleSeconds(rules.staleSeconds),
+      anomalyEnabled: Boolean(rules.anomalyEnabled),
+      outageEnabled: Boolean(rules.outageEnabled),
+      bgpEnabled: Boolean(rules.bgpEnabled),
+      staleEnabled: Boolean(rules.staleEnabled),
+    },
+  };
+  const others = presets.filter(
+    (preset) => !preset.builtin && preset.name.trim().toLowerCase() !== trimmed.toLowerCase(),
+  );
+  const users = [...others, next].slice(-MAX_USER_PRESETS);
+  const builtins = presets.filter((preset) => preset.builtin);
+  return [...builtins, ...users];
+}
+
+/** Remove one user preset by id; built-in presets cannot be removed. */
+export function deleteUserPreset(presets: readonly AlertPreset[], id: string): AlertPreset[] {
+  return presets.filter((preset) => preset.builtin || preset.id !== id);
+}
+
+/** Two rule sets match on every field. */
+export function rulesEqual(a: AlertRuleConfig, b: AlertRuleConfig): boolean {
+  return (
+    clampZThreshold(a.zThreshold) === clampZThreshold(b.zThreshold) &&
+    clampStaleSeconds(a.staleSeconds) === clampStaleSeconds(b.staleSeconds) &&
+    a.anomalyEnabled === b.anomalyEnabled &&
+    a.outageEnabled === b.outageEnabled &&
+    a.bgpEnabled === b.bgpEnabled &&
+    a.staleEnabled === b.staleEnabled
+  );
 }
 
 function severityFromZ(z: number): AlertItem['severity'] {

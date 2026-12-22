@@ -119,10 +119,15 @@ const IODA_BASE = 'https://api.ioda.inetintel.cc.gatech.edu/v2';
 const IODA_DOCS_URL = 'https://api.ioda.inetintel.cc.gatech.edu/v2/docs';
 const LIVE_NOTICE =
   'LIVE PUBLIC-API DATA — IODA outage signals (Georgia Tech) and RIPE RIS Live BGP announcements. Not Cloudflare Radar telemetry.';
-const LIVE_SERIES_COUNTRIES = [
+export const LIVE_SERIES_COUNTRIES = [
   { cc: 'US', name: 'United States' },
   { cc: 'DE', name: 'Germany' },
   { cc: 'JP', name: 'Japan' },
+  { cc: 'FR', name: 'France' },
+  { cc: 'GB', name: 'United Kingdom' },
+  { cc: 'IN', name: 'India' },
+  { cc: 'BR', name: 'Brazil' },
+  { cc: 'AU', name: 'Australia' },
 ] as const;
 const LIVE_CACHE_MS = 60_000;
 

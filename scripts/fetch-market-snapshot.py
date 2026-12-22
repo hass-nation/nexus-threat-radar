@@ -203,13 +203,22 @@ QUOTE_SOURCE_BY_SYMBOL = {
 MAX_NEWS_ITEMS = 90
 MAX_NEWS_PER_SOURCE = 10
 MAX_GDELT_ITEMS = 15
-MAX_LOCAL_NEWS_PER_COUNTRY = 2
-MAX_LOCAL_NEWS_ITEMS = 400
+MAX_LOCAL_NEWS_PER_COUNTRY = 3
+MAX_LOCAL_NEWS_ITEMS = 522
 LOCAL_FETCH_WORKERS = 3
 MAX_ERROR_CHARS = 240
 # Rewrite the file at least this often so checked_at/fetched_at stay current
 # even when the source content did not change.
 MAX_SNAPSHOT_REFRESH_MS = 2 * 60 * 60 * 1000
+
+# Daily history layer: one real record per UTC day (last 30 days), written next
+# to the snapshot and served as web/data/history.json for 7/30-day trend lines.
+HISTORY_SCHEMA_VERSION = 1
+HISTORY_MAX_DAYS = 30
+HISTORY_NOTICE = (
+    "One record per UTC day written by the scheduled snapshot job from the real "
+    "snapshot counts and dated quotes. Counts are raw; no values are estimated."
+)
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 COUNTRY_CODE_RE = re.compile(r"^[A-Z]{2}$")
@@ -946,6 +955,97 @@ def previous_rows(
 
 
 # --------------------------------------------------------------------------
+# Daily history layer
+# --------------------------------------------------------------------------
+
+
+def history_date(ms: int) -> str:
+    """UTC date (`YYYY-MM-DD`) for an epoch-ms timestamp."""
+    return time.strftime("%Y-%m-%d", time.gmtime(ms / 1000))
+
+
+def build_history_day(snapshot: dict, now: int) -> dict:
+    """One raw-count history record for the UTC day of `now`."""
+    quotes: dict[str, float] = {}
+    for quote in snapshot.get("quotes") or []:
+        if not isinstance(quote, dict):
+            continue
+        symbol = quote.get("symbol")
+        value = quote.get("value")
+        if (
+            isinstance(symbol, str)
+            and symbol
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        ):
+            quotes[symbol] = float(value)
+    news = snapshot.get("news") if isinstance(snapshot.get("news"), list) else []
+    local_news = snapshot.get("local_news") if isinstance(snapshot.get("local_news"), list) else []
+    sources = snapshot.get("sources") if isinstance(snapshot.get("sources"), dict) else {}
+    fetched_at = snapshot.get("fetched_at")
+    return {
+        "date": history_date(now),
+        "fetched_at": fetched_at if is_positive_int(fetched_at) else None,
+        "news_count": len(news),
+        "local_news_count": len(local_news),
+        "local_countries": len(
+            {
+                item.get("country_code")
+                for item in local_news
+                if isinstance(item, dict) and isinstance(item.get("country_code"), str)
+            }
+        ),
+        "sources_ok": sum(
+            1 for entry in sources.values() if isinstance(entry, dict) and entry.get("status") == "ok"
+        ),
+        "sources_total": len(sources),
+        "quotes": quotes,
+    }
+
+
+def load_history(path: Path) -> list[dict]:
+    """Read previous valid day records; an invalid file is treated as empty."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if not isinstance(raw, dict) or raw.get("schema_version") != HISTORY_SCHEMA_VERSION:
+        return []
+    days = raw.get("days")
+    if not isinstance(days, list):
+        return []
+    out: list[dict] = []
+    for entry in days:
+        if not isinstance(entry, dict):
+            continue
+        date = entry.get("date")
+        if isinstance(date, str) and DATE_RE.match(date):
+            out.append(entry)
+    return out
+
+
+def update_history(path: Path, snapshot: dict, now: int) -> dict:
+    """Set today's (UTC) record, keep the last 30 sorted days, write the file."""
+    day = build_history_day(snapshot, now)
+    by_date = {entry["date"]: entry for entry in load_history(path)}
+    by_date[day["date"]] = day
+    days = [by_date[d] for d in sorted(by_date)][-HISTORY_MAX_DAYS:]
+    history = {
+        "schema_version": HISTORY_SCHEMA_VERSION,
+        "updated_at": now,
+        "notice": HISTORY_NOTICE,
+        "days": days,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(history, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return history
+
+
+# --------------------------------------------------------------------------
 # Snapshot assembly
 # --------------------------------------------------------------------------
 
@@ -1116,6 +1216,16 @@ def main() -> int:
         json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
         encoding="utf-8",
     )
+
+    # Record today's history row only when the snapshot is written (content
+    # change or the 2-hour liveness refresh). An unchanged 30-minute run must
+    # not bump `updated_at`, or every run would commit and redeploy Pages.
+    history_path = out_path.parent / "history.json"
+    try:
+        history = update_history(history_path, snapshot, now)
+        print(f"[market-snapshot] history updated: {history_path.name} ({len(history['days'])} days)")
+    except Exception as exc:  # never block the snapshot on the history layer
+        print(f"::warning::[market-snapshot] history update failed: {type(exc).__name__}: {exc}")
     print(
         f"[market-snapshot] wrote {out_path} ({out_path.stat().st_size} bytes, "
         f"{len(news)} news items, {len(local_news)} local news items, "

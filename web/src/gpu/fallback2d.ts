@@ -10,6 +10,7 @@ import { clamp, hash01, RAD2DEG } from './math';
 import { pickCountryAt, type LonLat } from '../lib/countryGeometry';
 import type {
   BenchmarkResult,
+  GlobeCameraView,
   GlobeInput,
   GlobeRenderer,
   GlobeRendererOptions,
@@ -27,11 +28,22 @@ interface Star2D {
   brightness: number;
 }
 
-function project(latDeg: number, lonDeg: number, rotation: number): [number, number, number] {
+function project(latDeg: number, lonDeg: number, rotation: number, pitch = 0): [number, number, number] {
   const lat = latDeg * DEG2RAD;
   const lon = lonDeg * DEG2RAD + rotation;
   const c = Math.cos(lat);
-  return [c * Math.sin(lon), Math.sin(lat), c * Math.cos(lon)];
+  const x = c * Math.sin(lon);
+  const y = Math.sin(lat);
+  const z = c * Math.cos(lon);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  return [x, y * cp - z * sp, y * sp + z * cp];
+}
+
+function normalizeAngle(rad: number): number {
+  let a = (rad + Math.PI) % TAU;
+  if (a < 0) a += TAU;
+  return a - Math.PI;
 }
 
 /**
@@ -69,12 +81,18 @@ export function orthographicToLatLon(
   nx: number,
   ny: number,
   rotationRad: number,
+  pitchRad = 0,
 ): { lat: number; lon: number } | null {
   const r2 = nx * nx + ny * ny;
   if (!Number.isFinite(r2) || r2 > 1) return null;
   const nz = Math.sqrt(1 - r2);
-  const lat = Math.asin(clamp(ny, -1, 1)) * RAD2DEG;
-  let lon = (Math.atan2(nx, nz) - rotationRad) * RAD2DEG;
+  // Undo the pitch tilt about the x axis, then the yaw rotation.
+  const cp = Math.cos(pitchRad);
+  const sp = Math.sin(pitchRad);
+  const y = ny * cp + nz * sp;
+  const z = -ny * sp + nz * cp;
+  const lat = Math.asin(clamp(y, -1, 1)) * RAD2DEG;
+  let lon = (Math.atan2(nx, z) - rotationRad) * RAD2DEG;
   while (lon > 180) lon -= 360;
   while (lon < -180) lon += 360;
   return { lat, lon };
@@ -95,8 +113,10 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
   private width = 1;
   private height = 1;
   private dpr = 1;
-  private rotation = 0.22;
-  private zoom = 1;
+  private rotation = 0.18;
+  private pitch = 0.27;
+  private distance = 2.72;
+  private autoRotate = true;
   private dragging = false;
   private dragX = 0;
   private dragY = 0;
@@ -190,13 +210,44 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     throw new Error(`WEBGPU_UNAVAILABLE: synthetic benchmark requires WebGPU (active backend: ${this.backend})`);
   }
 
+  private get zoom(): number {
+    // Same visual mapping as the WebGPU orbit camera: closer = larger globe.
+    return clamp(2.72 / this.distance, 0.5, 1.4);
+  }
+
   resetView(): void {
-    this.rotation = 0.22;
-    this.zoom = 1;
+    this.rotation = 0.18;
+    this.pitch = 0.27;
+    this.distance = 2.72;
+    this.autoRotate = true;
   }
 
   focusCountry(_cc: string | null): void {
     // No camera focus in the lightweight fallback.
+  }
+
+  /** Same shared camera contract as the WebGPU renderer (radians, distance). */
+  getCamera(): GlobeCameraView {
+    return { yaw: normalizeAngle(this.rotation), pitch: this.pitch, distance: this.distance };
+  }
+
+  /** Restore a shared camera and stop auto-rotation, like the WebGPU camera. */
+  setCamera(view: GlobeCameraView): void {
+    if (!Number.isFinite(view.yaw) || !Number.isFinite(view.pitch) || !Number.isFinite(view.distance)) return;
+    this.autoRotate = false;
+    this.rotation = normalizeAngle(view.yaw);
+    this.pitch = clamp(view.pitch, -1.22, 1.22);
+    this.distance = clamp(view.distance, 2.02, 5.6);
+  }
+
+  orbitBy(dxPixels: number, dyPixels: number): void {
+    this.autoRotate = false;
+    this.rotation = normalizeAngle(this.rotation - dxPixels * 0.006);
+    this.pitch = clamp(this.pitch + dyPixels * 0.0046, -1.22, 1.22);
+  }
+
+  zoomBy(deltaY: number): void {
+    this.distance = clamp(this.distance * Math.exp(deltaY * 0.0011), 2.02, 5.6);
   }
 
   destroy(): void {
@@ -225,6 +276,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     if (!this.ctx) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     this.dragging = true;
+    this.autoRotate = false;
     this.dragX = ev.clientX;
     this.dragY = ev.clientY;
     this.downAt = performance.now();
@@ -244,7 +296,10 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     this.dragX = ev.clientX;
     this.dragY = ev.clientY;
     this.pointerTravel += Math.hypot(dx, dy);
-    if (this.pointerTravel > 3) this.rotation -= dx * 0.006;
+    if (this.pointerTravel > 3) {
+      this.rotation = normalizeAngle(this.rotation - dx * 0.006);
+      this.pitch = clamp(this.pitch + dy * 0.0046, -1.22, 1.22);
+    }
   };
 
   /** Geographic point under the pointer, or null when it misses the globe. */
@@ -255,7 +310,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     if (!(radius > 0)) return null;
     const nx = (clientX - rect.left - rect.width * 0.5) / radius;
     const ny = (rect.height * 0.5 - (clientY - rect.top)) / radius;
-    return orthographicToLatLon(nx, ny, this.rotation);
+    return orthographicToLatLon(nx, ny, this.rotation, this.pitch);
   }
 
   private readonly onPointerUp = (ev: PointerEvent): void => {
@@ -291,7 +346,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
   private readonly onWheel = (ev: WheelEvent): void => {
     if (!this.ctx) return;
     ev.preventDefault();
-    this.zoom = clamp(this.zoom * Math.exp(-ev.deltaY * 0.001), 0.82, 1.28);
+    this.zoomBy(ev.deltaY);
   };
 
   private resize(): void {
@@ -319,8 +374,8 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     }
     const dt = clamp((now - this.lastTs) / 1000, 0, 0.1);
     this.lastTs = now;
-    if (!this.reducedMotion && !this.dragging) {
-      this.rotation += dt * 0.045;
+    if (!this.reducedMotion && !this.dragging && this.autoRotate) {
+      this.rotation = normalizeAngle(this.rotation + dt * 0.045);
       this.elapsed += dt;
     } else if (this.reducedMotion) {
       this.elapsed += dt;
@@ -404,7 +459,9 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     ctx.clip();
 
     const rot = this.rotation;
-    const plot = (xrel: number, latRad: number): [number, number] => [cx + xrel * R, cy - Math.sin(latRad) * R];
+    const tilt = this.pitch;
+    // project() already applies the tilt; y' is the screen-up component.
+    const plot = (xrel: number, yUp: number): [number, number] => [cx + xrel * R, cy - yUp * R];
 
     // Graticule.
     ctx.lineWidth = 0.8;
@@ -413,12 +470,12 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       ctx.beginPath();
       let pen = false;
       for (let lon = -180; lon <= 180; lon += 4) {
-        const p = project(lat, lon, rot);
+        const p = project(lat, lon, rot, tilt);
         if (p[2] <= 0.01) {
           pen = false;
           continue;
         }
-        const [x, y] = plot(p[0], lat * DEG2RAD);
+        const [x, y] = plot(p[0], p[1]);
         if (!pen) {
           ctx.moveTo(x, y);
           pen = true;
@@ -432,12 +489,12 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
       ctx.beginPath();
       let pen = false;
       for (let lat = -86; lat <= 86; lat += 4) {
-        const p = project(lat, lon, rot);
+        const p = project(lat, lon, rot, tilt);
         if (p[2] <= 0.01) {
           pen = false;
           continue;
         }
-        const [x, y] = plot(p[0], lat * DEG2RAD);
+        const [x, y] = plot(p[0], p[1]);
         if (!pen) {
           ctx.moveTo(x, y);
           pen = true;
@@ -451,10 +508,10 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     // Natural Earth 1:50m country borders, then coastlines on top.
     ctx.lineWidth = 0.7;
     ctx.strokeStyle = 'rgba(86, 224, 166, 0.42)';
-    this.strokeRings(ctx, this.borderRings, rot, cx, cy, R);
+    this.strokeRings(ctx, this.borderRings, rot, cx, cy, R, tilt);
     ctx.lineWidth = 1.25;
     ctx.strokeStyle = 'rgba(132, 255, 178, 0.92)';
-    this.strokeRings(ctx, this.rings, rot, cx, cy, R);
+    this.strokeRings(ctx, this.rings, rot, cx, cy, R, tilt);
 
     // Night-side shading overlay (toward lower right).
     const night = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
@@ -493,12 +550,13 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     cx: number,
     cy: number,
     radius: number,
+    tilt = 0,
   ): void {
     for (const ring of rings) {
       ctx.beginPath();
       let pen = false;
       for (const [lon, lat] of ring) {
-        const p = project(lat, lon, rot);
+        const p = project(lat, lon, rot, tilt);
         if (p[2] <= 0.02) {
           pen = false;
           continue;

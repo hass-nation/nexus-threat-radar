@@ -8,6 +8,36 @@ order, with the reason it was not done in this pass. Historical
 verification numbers in `README.md`/`milestones.md` (dated runs) are
 left as recorded evidence; this file records the new state.
 
+## Feature pass — implemented (2026-12-22)
+
+Ranked feature/fix list from the 2026-12-21 planning review, all landed in the
+web terminal and the snapshot job:
+
+- Watchlist (starred countries, NEW counts since the last visit;
+  `lib/watchlist.ts`, `WatchlistPanel.tsx`) and a "Now" strip of raw current
+  counts (`NowStrip.tsx`).
+- Global command-palette search over all Natural Earth countries, snapshot
+  headlines, chokepoints and earthquakes (`lib/search.ts`).
+- Country dossier: nearby USGS earthquakes (1000 km, max 5) and PortWatch
+  chokepoints (2500 km, max 3), escaped printable HTML dossier for PRINT / PDF
+  (`lib/countryBrief.ts`).
+- Earthquake markers on the flat map with a QUAKES layer toggle, keyboard
+  pan/zoom (map) and orbit/zoom (globe), pinch zoom on the flat map, and a
+  shared camera on both the WebGPU and Canvas2D globe renderers (`WorldMap.tsx`,
+  `GlobeViewport.tsx`, `gpu/`).
+- Full shareable URL view state (country, tab, view, layers, map box, camera,
+  compare, rules, news text/source) validated on load (`lib/urlState.ts`).
+- Side-by-side country compare, shared alert-rule presets (`lib/alerts.ts`),
+  touch-target and skip-link CSS, focus traps in palette/SQL/help
+  (`lib/focusTrap.ts`).
+- Daily history layer `web/data/history.json` written by the snapshot job (one
+  record per UTC day, max 30 days), 7/30-day sparklines in Markets
+  (`lib/history.ts`), local news cap raised to 3 per country / 522 total.
+- `SqlConsole` (and DuckDB JS) code-split with `lazy()`; PWA manifest, icon and
+  production-only service worker for the last view offline.
+- Docs updated: root `README.md`, `web/README.md`, `docs/data-provenance.md`
+  §2.3.
+
 ## P0 — implemented
 
 | # | Follow-up | Change |
@@ -122,11 +152,14 @@ left as recorded evidence; this file records the new state.
 
 ### P2 — polish
 
-11. **Frontend a11y/interaction:** focus trap + restore in modals
-    (palette/SQL/help), arrow-key tab navigation with
-    `aria-controls`, keyboard globe orbit/pick and pinch zoom,
-    keyboard chart tooltip, audit sub-10px type/touch targets, test
-    ≤560px layout on a real mobile viewport.
+11. **Frontend a11y/interaction — partly done (2026-12-22):** done: focus
+    trap + restore in the palette, SQL console and help overlays
+    (`lib/focusTrap.ts`), arrow-key tab navigation with `aria-controls`
+    (already present in `IntelligencePanel.tsx`), keyboard globe
+    orbit/zoom/reset and map pan/zoom/reset, two-pointer pinch zoom on the
+    flat map, larger touch targets under `@media (pointer: coarse)`, skip
+    link and reduced-motion handling. Remaining: keyboard chart tooltip,
+    audit sub-10px type, test ≤560px layout on a real mobile viewport.
 12. **Canvas2D fallback parity:** draw geo/flow/outage overlays in 2D
     (today: coastline only, `update()`/`focusCountry()` are no-ops) or
     banner the limitation more prominently. Blocked on a real
@@ -138,10 +171,11 @@ left as recorded evidence; this file records the new state.
     implement export or remove the knob; `anomalies` ClickHouse table
     is write-only (gateway reads snapshots) — read it or document as
     audit-only.
-14. **Code-split the DuckDB JS** via dynamic `import()` in
-    `SqlConsole` (only the 72MB of WASM assets are lazy today; ~669kB
-    JS ships in the entry chunk), and decide whether both DuckDB
-    engines belong in the Pages artifact.
+14. **Code-split the DuckDB JS — done (2026-12-22):** `SqlConsole` is loaded
+    with `lazy(() => import('./components/SqlConsole'))`; the production build
+    emits `SqlConsole-*.js` as a separate ~209 kB chunk (~50 kB gzip) and the
+    entry bundle is ~1,391 kB (~450 kB gzip). Still open: decide whether both
+    DuckDB engines belong in the Pages artifact.
 15. **Housekeeping:** commit the WebGPU CDP benchmark harness
     (screenshots/benchmarks are not reproducible from the repo today);
     cross-platform `analytics-wasm/build.mjs` instead of bash-only

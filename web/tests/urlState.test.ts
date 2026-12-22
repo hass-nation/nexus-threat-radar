@@ -1,14 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { buildUrlSearch, parseUrlState, RIGHT_TABS } from '../src/lib/urlState';
+import { DEFAULT_ALERT_RULES } from '../src/lib/alerts';
+import { MAP_HEIGHT, MAP_WIDTH } from '../src/lib/worldMap';
+import {
+  buildUrlSearch,
+  parseCameraParam,
+  parseMapParam,
+  parseRulesParam,
+  parseUrlState,
+  RIGHT_TABS,
+} from '../src/lib/urlState';
+
+const EMPTY = {
+  country: null,
+  tab: null,
+  view: null,
+  chokepoints: null,
+  quakes: null,
+  map: null,
+  globe: null,
+  compare: null,
+  rules: null,
+  query: null,
+  source: null,
+};
 
 describe('parseUrlState', () => {
   it('returns null state for an empty query string', () => {
-    expect(parseUrlState('')).toEqual({ country: null, tab: null });
+    expect(parseUrlState('')).toEqual(EMPTY);
   });
 
   it('accepts a valid country code and uppercases it', () => {
-    expect(parseUrlState('?country=de')).toEqual({ country: 'DE', tab: null });
-    expect(parseUrlState('?country=fr&tab=news')).toEqual({ country: 'FR', tab: 'news' });
+    expect(parseUrlState('?country=de')).toMatchObject({ country: 'DE', tab: null });
+    expect(parseUrlState('?country=fr&tab=news')).toMatchObject({ country: 'FR', tab: 'news' });
   });
 
   it('ignores an invalid country code', () => {
@@ -29,8 +52,98 @@ describe('parseUrlState', () => {
   });
 
   it('does not throw on malformed input', () => {
-    expect(parseUrlState('?%E0%A4%A=broken&&country=us')).toEqual({ country: 'US', tab: null });
-    expect(parseUrlState('not-a-query')).toEqual({ country: null, tab: null });
+    expect(parseUrlState('?%E0%A4%A=broken&&country=us')).toMatchObject({ country: 'US', tab: null });
+    expect(parseUrlState('not-a-query')).toEqual(EMPTY);
+  });
+
+  it('parses view mode, layers, compare, query and source', () => {
+    const state = parseUrlState('?view=globe&choke=0&quakes=1&compare=CN&q=oil%20prices&src=bbc');
+    expect(state.view).toBe('globe');
+    expect(state.chokepoints).toBe(false);
+    expect(state.quakes).toBe(true);
+    expect(state.compare).toBe('CN');
+    expect(state.query).toBe('oil prices');
+    expect(state.source).toBe('bbc');
+  });
+
+  it('ignores invalid view, layer, compare, query and source values', () => {
+    const state = parseUrlState('?view=orbit&choke=yes&quakes=2&compare=CHN&q=&src=BAD%20SRC');
+    expect(state.view).toBeNull();
+    expect(state.chokepoints).toBeNull();
+    expect(state.quakes).toBeNull();
+    expect(state.compare).toBeNull();
+    expect(state.query).toBeNull();
+    expect(state.source).toBeNull();
+  });
+
+  it('trims and caps a long query', () => {
+    const state = parseUrlState(`?q=${encodeURIComponent('  a  '.repeat(60))}`);
+    expect(state.query).not.toBeNull();
+    expect(state.query!.length).toBeLessThanOrEqual(80);
+    expect(state.query!.startsWith('a a')).toBe(true);
+  });
+});
+
+describe('parseMapParam', () => {
+  it('parses and clamps a view box', () => {
+    expect(parseMapParam('100,50,500')).toEqual({ x: 100, y: 50, w: 500, h: 250 });
+    const clamped = parseMapParam('-50,999,100000');
+    expect(clamped).toEqual({ x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT });
+  });
+
+  it('rejects malformed boxes', () => {
+    expect(parseMapParam(null)).toBeNull();
+    expect(parseMapParam('1,2')).toBeNull();
+    expect(parseMapParam('1,2,3,4')).toBeNull();
+    expect(parseMapParam('a,b,c')).toBeNull();
+    expect(parseMapParam('0,0,0')).toBeNull();
+    expect(parseMapParam('0,0,-5')).toBeNull();
+    // A tiny or oversized positive width is clamped into the map range.
+    expect(parseMapParam('0,0,10')).toMatchObject({ w: MAP_WIDTH / 8 });
+    expect(parseMapParam('0,0,5000')).toEqual({ x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT });
+  });
+});
+
+describe('parseCameraParam', () => {
+  it('converts degrees to radians and clamps', () => {
+    const cam = parseCameraParam('10.3,15.5,2.72')!;
+    expect(cam.yaw).toBeCloseTo(0.18, 2);
+    expect(cam.pitch).toBeCloseTo(0.27, 2);
+    expect(cam.distance).toBe(2.72);
+
+    const clamped = parseCameraParam('190,-72,2.72');
+    expect(clamped).not.toBeNull();
+    expect(clamped!.yaw).toBeLessThanOrEqual(Math.PI + 1e-9);
+    expect(clamped!.pitch).toBeCloseTo(-1.22, 5);
+  });
+
+  it('rejects malformed values and distances outside the camera range', () => {
+    expect(parseCameraParam(null)).toBeNull();
+    expect(parseCameraParam('1,2')).toBeNull();
+    expect(parseCameraParam('x,y,z')).toBeNull();
+    expect(parseCameraParam('0,0,1')).toBeNull();
+    expect(parseCameraParam('0,0,9')).toBeNull();
+    expect(parseCameraParam('0,80,2.7')).toBeNull();
+  });
+});
+
+describe('parseRulesParam', () => {
+  it('parses six fields and clamps thresholds', () => {
+    expect(parseRulesParam('3.5,3600,1,1,1,1')).toEqual(DEFAULT_ALERT_RULES);
+    const rules = parseRulesParam('99,1,0,1,0,1')!;
+    expect(rules.zThreshold).toBe(10);
+    expect(rules.staleSeconds).toBe(60);
+    expect(rules.anomalyEnabled).toBe(false);
+    expect(rules.outageEnabled).toBe(true);
+    expect(rules.bgpEnabled).toBe(false);
+    expect(rules.staleEnabled).toBe(true);
+  });
+
+  it('rejects malformed rule strings', () => {
+    expect(parseRulesParam(null)).toBeNull();
+    expect(parseRulesParam('3.5,3600,1')).toBeNull();
+    expect(parseRulesParam('x,3600,1,1,1,1')).toBeNull();
+    expect(parseRulesParam('3.5,3600,1,1,true,1')).toBeNull();
   });
 });
 
@@ -60,5 +173,58 @@ describe('buildUrlSearch', () => {
   it('ignores invalid country and tab values', () => {
     expect(buildUrlSearch({ country: 'X', tab: null }, '?country=DE')).toBe('');
     expect(buildUrlSearch({ country: null, tab: 'bogus' as never }, '?tab=news')).toBe('');
+  });
+
+  it('round-trips the full view state', () => {
+    const search = buildUrlSearch({
+      country: 'DE',
+      tab: 'news',
+      view: 'globe',
+      chokepoints: false,
+      quakes: false,
+      map: { x: 100, y: 50, w: 500, h: 250 },
+      globe: { yaw: 0.4, pitch: 0.2, distance: 2.5 },
+      compare: 'FR',
+      rules: { ...DEFAULT_ALERT_RULES, zThreshold: 4.5, outageEnabled: false },
+      query: 'oil prices',
+      source: 'bbc',
+    });
+    const state = parseUrlState(search);
+    expect(state.country).toBe('DE');
+    expect(state.tab).toBe('news');
+    expect(state.view).toBe('globe');
+    expect(state.chokepoints).toBe(false);
+    expect(state.quakes).toBe(false);
+    expect(state.map).toEqual({ x: 100, y: 50, w: 500, h: 250 });
+    expect(state.globe!.yaw).toBeCloseTo(0.4, 2);
+    expect(state.globe!.pitch).toBeCloseTo(0.2, 2);
+    expect(state.globe!.distance).toBe(2.5);
+    expect(state.compare).toBe('FR');
+    expect(state.rules).toEqual({ ...DEFAULT_ALERT_RULES, zThreshold: 4.5, outageEnabled: false });
+    expect(state.query).toBe('oil prices');
+    expect(state.source).toBe('bbc');
+  });
+
+  it('omits default values so a plain view has a clean URL', () => {
+    const search = buildUrlSearch({
+      country: null,
+      tab: null,
+      view: null,
+      chokepoints: true,
+      quakes: true,
+      map: { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT },
+      globe: { yaw: 0.18, pitch: 0.27, distance: 2.72 },
+      compare: null,
+      rules: DEFAULT_ALERT_RULES,
+      query: '   ',
+      source: 'all',
+    });
+    expect(search).toBe('');
+  });
+
+  it('removes view parameters when they are cleared', () => {
+    const previous =
+      '?view=globe&choke=0&quakes=0&map=0,0,500&cam=10,10,2.5&compare=FR&rules=4,3600,1,1,1,1&q=oil&src=bbc';
+    expect(buildUrlSearch({ country: null, tab: null }, previous)).toBe('');
   });
 });

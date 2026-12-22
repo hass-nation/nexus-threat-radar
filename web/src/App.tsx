@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { AlertPanel } from './components/AlertPanel';
 import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
@@ -11,31 +11,57 @@ import {
   type DdosLayer,
   type RightTab,
 } from './components/IntelligencePanel';
+import { NowStrip } from './components/NowStrip';
 import { ReplayPanel } from './components/ReplayPanel';
-import { SqlConsole } from './components/SqlConsole';
 import { StreamStrip } from './components/StreamStrip';
 import { TopBar } from './components/TopBar';
+import { WatchlistPanel } from './components/WatchlistPanel';
 import type { BenchmarkResult, GlobeRenderer, GlobeStats } from './gpu';
 import {
+  BUILTIN_ALERT_PRESETS,
   clampStaleSeconds,
   clampZThreshold,
+  deleteUserPreset,
   evaluateAlerts,
   loadAlertRules,
+  loadUserPresets,
   saveAlertRules,
+  saveUserPresets,
+  upsertUserPreset,
+  type AlertPreset,
   type AlertRuleConfig,
 } from './lib/alerts';
 import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
-import { fmtAge, fmtUtcCompact } from './lib/format';
+import { fmtAge, fmtUtcCompact, isHttpUrl } from './lib/format';
+import { loadMarketHistory, type MarketHistory } from './lib/history';
 import {
   clearMarketCache,
   fetchMarketOverview,
   snapshotLocalNewsCounts,
   type MarketOverview,
+  type MarketSourceResult,
 } from './lib/marketLive';
 import { animateBoot } from './lib/motion';
 import type { PaletteAction } from './lib/palette';
 import { buildReplayFrames, clampReplayCursor, overviewFromReplayFrame } from './lib/replay';
-import { buildUrlSearch, parseUrlState } from './lib/urlState';
+import {
+  clipLabel,
+  matchChokepoints,
+  matchCountries,
+  matchNews,
+  matchQuakes,
+  searchableCountries,
+} from './lib/search';
+import { buildUrlSearch, parseUrlState, type UrlGlobeView, type UrlStateInput, type ViewMode } from './lib/urlState';
+import {
+  MAX_WATCHLIST,
+  loadLastVisit,
+  loadWatchlist,
+  saveLastVisit,
+  saveWatchlist,
+  toggleWatchlist,
+} from './lib/watchlist';
+import type { MapView } from './lib/worldMap';
 import { modifiedZScore } from './lib/stats';
 import { StreamClient, transportLabel, type StreamStatus } from './lib/stream';
 import {
@@ -65,6 +91,11 @@ declare global {
     __nexusBenchmarkResult?: BenchmarkResult | null;
   }
 }
+
+/** DuckDB-Wasm is large; load the SQL console (and its JS bundle) on first open. */
+const SqlConsole = lazy(() =>
+  import('./components/SqlConsole').then((module) => ({ default: module.SqlConsole })),
+);
 
 const POLL_MS = 15_000;
 const MARKET_POLL_MS = 65_000;
@@ -129,21 +160,42 @@ export function App() {
   const [gpuStats, setGpuStats] = createSignal<GlobeStats | null>(null);
   const [gpuError, setGpuError] = createSignal<string | null>(null);
 
-  /* Defensive local rules */
-  const [alertRules, setAlertRules] = createSignal<AlertRuleConfig>(loadAlertRules(safeStorage()));
+  /* Shareable view state (initial values can come from the URL) */
+  const initialUrl = parseUrlState(typeof window !== 'undefined' ? window.location.search : '');
 
-  /* Intelligence navigation (initial state can come from a shareable URL) */
-  const initialUrl = typeof window !== 'undefined' ? parseUrlState(window.location.search) : { country: null, tab: null };
+  /* Defensive local rules (URL rules win; presets are saved in this browser) */
+  const [alertRules, setAlertRules] = createSignal<AlertRuleConfig>(
+    initialUrl.rules ?? loadAlertRules(safeStorage()),
+  );
+  const [userPresets, setUserPresets] = createSignal<AlertPreset[]>(loadUserPresets(safeStorage()));
+  const allPresets = createMemo<AlertPreset[]>(() => [...BUILTIN_ALERT_PRESETS, ...userPresets()]);
+
+  /* Local watchlist and previous-visit time (this browser only) */
+  const [watchlist, setWatchlist] = createSignal<string[]>(loadWatchlist(safeStorage()));
+  const [lastVisit, setLastVisit] = createSignal<number | null>(loadLastVisit(safeStorage()));
+
+  /* Intelligence navigation */
   const [rightTab, setRightTab] = createSignal<RightTab>(initialUrl.tab ?? 'ddos');
   const [selectedCountry, setSelectedCountry] = createSignal<string | null>(initialUrl.country);
   const [ddosLayer, setDdosLayer] = createSignal<DdosLayer>('L3');
   const [ddosDirection, setDdosDirection] = createSignal<DdosDirection>('origin');
+  const [compareCountry, setCompareCountry] = createSignal<string | null>(initialUrl.compare);
+  const [newsQuery, setNewsQuery] = createSignal(initialUrl.query ?? '');
+  const [newsSource, setNewsSource] = createSignal(initialUrl.source ?? 'all');
+
+  /* Map / globe view and layers (shareable) */
+  const [viewMode, setViewMode] = createSignal<ViewMode>(initialUrl.view ?? 'map');
+  const [mapView, setMapView] = createSignal<MapView | null>(initialUrl.map);
+  const [globeView, setGlobeView] = createSignal<UrlGlobeView | null>(initialUrl.globe);
 
   /* Market and maritime data (public browser APIs + static snapshot) */
   const [market, setMarket] = createSignal<MarketOverview | null>(null);
   const [marketLoading, setMarketLoading] = createSignal(true);
   const [marketError, setMarketError] = createSignal<string | null>(null);
-  const [showChokepoints, setShowChokepoints] = createSignal(true);
+  const [history, setHistory] = createSignal<MarketSourceResult<MarketHistory> | null>(null);
+  const [historyLoading, setHistoryLoading] = createSignal(true);
+  const [showChokepoints, setShowChokepoints] = createSignal(initialUrl.chokepoints ?? true);
+  const [showQuakes, setShowQuakes] = createSignal(initialUrl.quakes ?? true);
   const [selectedChokepoint, setSelectedChokepoint] = createSignal<string | null>(null);
 
   /* Replay */
@@ -191,21 +243,43 @@ export function App() {
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
   /* ---------------------------------------------------------------- */
-  const localNewsCounts = createMemo(() => {
+  const marketSnapshot = createMemo(() => {
     const result = market()?.snapshot;
-    return result?.status === 'ok' && result.data
-      ? snapshotLocalNewsCounts(result.data)
-      : new Map<string, number>();
+    return result?.status === 'ok' && result.data ? result.data : null;
   });
+  const localNewsCounts = createMemo(() => {
+    const snapshot = marketSnapshot();
+    return snapshot ? snapshotLocalNewsCounts(snapshot) : new Map<string, number>();
+  });
+  const marketQuakes = createMemo(() => {
+    const result = market()?.usgs;
+    return result?.status === 'ok' && result.data ? result.data : [];
+  });
+  const marketChokepoints = createMemo(() => {
+    const result = market()?.portwatch;
+    return result?.status === 'ok' && result.data ? result.data : [];
+  });
+
+  /** Everything the URL encodes; defaults are omitted inside buildUrlSearch. */
+  function currentUrlState(): UrlStateInput {
+    return {
+      country: selectedCountry(),
+      tab: rightTab() === 'ddos' ? null : rightTab(),
+      view: viewMode() === 'globe' ? 'globe' : null,
+      chokepoints: showChokepoints() ? null : false,
+      quakes: showQuakes() ? null : false,
+      map: mapView(),
+      globe: globeView(),
+      compare: compareCountry(),
+      rules: alertRules(),
+      query: newsQuery(),
+      source: newsSource() === 'all' ? null : newsSource(),
+    };
+  }
+
   createEffect(() => {
     if (typeof window === 'undefined') return;
-    const search = buildUrlSearch(
-      {
-        country: selectedCountry(),
-        tab: rightTab() === 'ddos' ? null : rightTab(),
-      },
-      window.location.search,
-    );
+    const search = buildUrlSearch(currentUrlState(), window.location.search);
     try {
       window.history.replaceState(null, '', `${window.location.pathname}${search}${window.location.hash}`);
     } catch {
@@ -382,6 +456,17 @@ export function App() {
     }
   }
 
+  async function refreshHistory(): Promise<void> {
+    if (!history()) setHistoryLoading(true);
+    try {
+      setHistory(await loadMarketHistory());
+    } catch (error) {
+      notify(`HISTORY LOAD FAILED: ${errorText(error)}`);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
   async function initWasm(): Promise<void> {
     try {
       const engine = await loadAnalyticsWasm();
@@ -409,6 +494,56 @@ export function App() {
       saveAlertRules(safeStorage(), next);
       return next;
     });
+  }
+
+  function applyAlertPreset(preset: AlertPreset): void {
+    updateRules({ ...preset.rules });
+    notify(`ALERT PRESET APPLIED · ${preset.name.toUpperCase()}`);
+  }
+
+  function saveAlertPreset(name: string): void {
+    const next = upsertUserPreset(allPresets(), name, alertRules());
+    const users = next.filter((preset) => !preset.builtin);
+    setUserPresets(users);
+    saveUserPresets(safeStorage(), users);
+    notify(`ALERT PRESET SAVED · ${name.trim().toUpperCase()}`);
+  }
+
+  function removeAlertPreset(id: string): void {
+    const next = deleteUserPreset(allPresets(), id).filter((preset) => !preset.builtin);
+    setUserPresets(next);
+    saveUserPresets(safeStorage(), next);
+    notify('ALERT PRESET REMOVED');
+  }
+
+  function toggleWatch(cc: string): void {
+    const code = cc.trim().toUpperCase();
+    const current = watchlist();
+    const next = toggleWatchlist(current, code);
+    const unchanged = next.length === current.length && next.every((item, index) => item === current[index]);
+    if (unchanged) {
+      if (current.length >= MAX_WATCHLIST) notify(`WATCHLIST FULL · ${MAX_WATCHLIST} COUNTRIES MAX`);
+      return;
+    }
+    setWatchlist(next);
+    saveWatchlist(safeStorage(), next);
+    notify(next.includes(code) ? `WATCHING ${code}` : `REMOVED ${code} FROM WATCHLIST`);
+  }
+
+  const persistLastVisit = (): void => {
+    saveLastVisit(safeStorage(), Date.now());
+  };
+
+  function selectWatchedCountry(cc: string): void {
+    locateCountry(cc);
+    setRightTab('country');
+  }
+
+  function handleSelectQuake(id: string): void {
+    const quake = marketQuakes().find((event) => event.id === id);
+    setRightTab('maritime');
+    focusSelector('.col-right');
+    if (quake) notify(`M${quake.magnitude.toFixed(1)} EARTHQUAKE · ${quake.place.toUpperCase()}`);
   }
 
   function focusSelector(selector: string): void {
@@ -694,6 +829,7 @@ export function App() {
   function resetGlobeCamera(): void {
     try {
       rendererRef?.resetView();
+      setGlobeView(null);
       notify('GLOBE CAMERA RESET');
     } catch (error) {
       notify(`CAMERA RESET FAILED: ${errorText(error)}`);
@@ -738,16 +874,10 @@ export function App() {
   async function copyViewLink(): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard API unavailable');
-      const search = buildUrlSearch(
-        {
-          country: selectedCountry(),
-          tab: rightTab() === 'ddos' ? null : rightTab(),
-        },
-        window.location.search,
-      );
+      const search = buildUrlSearch(currentUrlState(), window.location.search);
       const url = `${window.location.origin}${window.location.pathname}${search}${window.location.hash}`;
       await navigator.clipboard.writeText(url);
-      notify('COPIED LINK TO THIS VIEW');
+      notify('COPIED LINK TO THIS VIEW · COUNTRY, CAMERA, LAYERS, RULES, SEARCH');
     } catch (error) {
       notify(`COPY LINK FAILED: ${errorText(error)}`);
     }
@@ -859,6 +989,60 @@ export function App() {
     }
   }
 
+  /** Global search rows appended to the command palette (countries, news, chokepoints, quakes). */
+  function globalSearchActions(query: string): PaletteAction[] {
+    const out: PaletteAction[] = [];
+    const snapshot = marketSnapshot();
+    for (const country of matchCountries(searchableCountries(), query, 5)) {
+      out.push({
+        id: `search-country-${country.cc}`,
+        group: 'COUNTRY',
+        label: `${country.name} (${country.cc})`,
+        accent: watchlist().includes(country.cc) ? 'amber' : 'green',
+        keywords: country.cc,
+        run: () => {
+          locateCountry(country.cc);
+          setRightTab('country');
+        },
+      });
+    }
+    for (const item of matchNews(snapshot, query, 6)) {
+      const url = item.url;
+      const href = url && isHttpUrl(url) ? url : null;
+      out.push({
+        id: `search-news-${item.id}`,
+        group: 'NEWS',
+        label: clipLabel(item.title),
+        hint: (item.domain ?? item.source).toUpperCase().slice(0, 20),
+        keywords: `${item.source} ${item.country ?? ''}`,
+        run: () => {
+          if (href) window.open(href, '_blank', 'noopener,noreferrer');
+          else setRightTab('news');
+        },
+      });
+    }
+    for (const row of matchChokepoints(marketChokepoints(), query, 3)) {
+      out.push({
+        id: `search-chokepoint-${row.portid}`,
+        group: 'CHOKEPOINT',
+        label: `${row.portname} · ${row.tanker_transits} tankers`,
+        keywords: 'portwatch maritime',
+        run: () => handleSelectChokepoint(row.portid),
+      });
+    }
+    for (const quake of matchQuakes(marketQuakes(), query, 3)) {
+      out.push({
+        id: `search-quake-${quake.id}`,
+        group: 'EARTHQUAKE',
+        label: `M${quake.magnitude.toFixed(1)} · ${quake.place}`,
+        accent: 'amber',
+        keywords: 'usgs seismic',
+        run: () => handleSelectQuake(quake.id),
+      });
+    }
+    return out;
+  }
+
   function paletteActions(): PaletteAction[] {
     return [
       {
@@ -932,6 +1116,29 @@ export function App() {
           : 'Show chokepoint transits on map',
         keywords: 'map layer chokepoints portwatch tankers',
         run: () => setShowChokepoints((value) => !value),
+      },
+      {
+        id: 'toggle-quakes',
+        group: 'NAVIGATE',
+        label: showQuakes() ? 'Hide earthquake markers on map' : 'Show earthquake markers on map',
+        keywords: 'map layer quakes earthquakes usgs seismic',
+        run: () => setShowQuakes((value) => !value),
+      },
+      {
+        id: 'watch-selected',
+        group: 'NAVIGATE',
+        label: selectedCountry()
+          ? watchlist().includes(selectedCountry()!)
+            ? `Remove ${selectedCountry()} from watchlist`
+            : `Add ${selectedCountry()} to watchlist`
+          : 'Watchlist: select a country first',
+        accent: 'amber',
+        keywords: 'watchlist star monitor country follow',
+        run: () => {
+          const code = selectedCountry();
+          if (code) toggleWatch(code);
+          else notify('SELECT A COUNTRY FIRST');
+        },
       },
       {
         id: 'clear-country',
@@ -1026,10 +1233,17 @@ export function App() {
       {
         id: 'copy-link',
         group: 'INTERFACE',
-        label: 'Copy link to this view',
+        label: 'Copy link to this view (country, camera, layers, rules, search)',
         keywords: 'share link url deep link copy',
         run: () => void copyViewLink(),
       },
+      ...BUILTIN_ALERT_PRESETS.map<PaletteAction>((preset) => ({
+        id: `preset-${preset.id}`,
+        group: 'ALERTS',
+        label: `Apply alert preset: ${preset.name}`,
+        keywords: `alert rules preset threshold ${preset.name}`,
+        run: () => applyAlertPreset(preset),
+      })),
     ];
   }
 
@@ -1043,13 +1257,18 @@ export function App() {
 
     void refreshAll();
     void refreshMarket();
+    void refreshHistory();
     void initWasm();
 
     liveRefreshTimer = window.setInterval(() => setNowMs(Date.now()), 1000);
     pollTimer = window.setInterval(() => void refreshAll(), POLL_MS);
-    marketTimer = window.setInterval(() => void refreshMarket(), MARKET_POLL_MS);
+    marketTimer = window.setInterval(() => {
+      void refreshMarket();
+      void refreshHistory();
+    }, MARKET_POLL_MS);
 
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('pagehide', persistLastVisit);
     document.addEventListener('fullscreenchange', onFullscreenChange);
 
     streamClient = new StreamClient({
@@ -1119,6 +1338,8 @@ export function App() {
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('pagehide', persistLastVisit);
+    persistLastVisit();
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     streamClient?.close();
     streamClient = null;
@@ -1140,6 +1361,8 @@ export function App() {
         'is-synthetic': syntheticActive() || benchmarkRunning(),
       }}
     >
+      <a class="skip-link" href="#main-workspace">Skip to main content</a>
+
       <div class="vanta-bg" ref={vantaHost} aria-hidden="true" />
 
       <div class="crt-overlay" aria-hidden="true" />
@@ -1186,11 +1409,12 @@ export function App() {
         </div>
       </Show>
 
-      <main class="workspace">
-        <aside class="col-left" aria-label="Alert rules and replay">
+      <main class="workspace" id="main-workspace">
+        <aside class="col-left" aria-label="Alert rules, replay and watchlist">
           <AlertPanel
             rules={alertRules()}
             alerts={alertEvaluation().alerts}
+            presets={allPresets()}
             engineLabel={alertEngineLabel()}
             baselineCount={alertEvaluation().baselines.length}
             seriesCount={overview()?.series.length ?? 0}
@@ -1198,6 +1422,9 @@ export function App() {
             replayContext={usingReplay()}
             wasmError={wasmError()}
             onChange={updateRules}
+            onApplyPreset={applyAlertPreset}
+            onSavePreset={saveAlertPreset}
+            onDeletePreset={removeAlertPreset}
           />
 
           <ReplayPanel
@@ -1216,6 +1443,16 @@ export function App() {
             onStep={stepReplay}
             onCursor={setReplayIndex}
           />
+
+          <WatchlistPanel
+            countries={searchableCountries()}
+            watchlist={watchlist()}
+            lastVisit={lastVisit()}
+            snapshot={marketSnapshot()}
+            selectedCountry={selectedCountry()}
+            onSelect={selectWatchedCountry}
+            onToggle={toggleWatch}
+          />
         </aside>
 
         <section class="col-center" aria-label="Global observatory">
@@ -1229,12 +1466,22 @@ export function App() {
             benchmarkResult={benchmarkResult()}
             benchmarkError={benchmarkError()}
             gatewayError={gatewayError()}
-            chokepoints={market()?.portwatch.status === 'ok' ? market()!.portwatch.data ?? [] : []}
+            chokepoints={marketChokepoints()}
+            quakes={marketQuakes()}
             localNewsCounts={localNewsCounts()}
             showChokepoints={showChokepoints()}
             onToggleChokepoints={() => setShowChokepoints((value) => !value)}
+            quakesLayer={showQuakes()}
+            onToggleQuakes={() => setShowQuakes((value) => !value)}
+            viewMode={viewMode()}
+            onViewMode={setViewMode}
+            initialMapView={mapView()}
+            onMapViewChange={setMapView}
+            initialGlobeView={globeView()}
+            onGlobeViewChange={setGlobeView}
             selectedChokepoint={selectedChokepoint()}
             onSelectChokepoint={handleSelectChokepoint}
+            onSelectQuake={handleSelectQuake}
             selectedCountry={selectedCountry()}
             onSelectCountry={handleGlobeSelect}
             onReady={(renderer) => {
@@ -1250,6 +1497,8 @@ export function App() {
           />
 
           <MarketTicker market={market()} nowMs={nowMs()} loading={marketLoading()} />
+
+          <NowStrip overview={overview()} market={market()} watchlist={watchlist()} lastVisit={lastVisit()} />
 
           <section class="center-metrics" aria-label="Current buffer summary">
             <div class="metric-cell">
@@ -1339,6 +1588,18 @@ export function App() {
             onMarketRetry={() => void refreshMarket(true)}
             selectedChokepoint={selectedChokepoint()}
             onSelectChokepoint={handleSelectChokepoint}
+            watchlist={watchlist()}
+            onToggleWatch={toggleWatch}
+            lastVisit={lastVisit()}
+            compareCountry={compareCountry()}
+            onCompareCountry={setCompareCountry}
+            newsQuery={newsQuery()}
+            onNewsQuery={setNewsQuery}
+            newsSource={newsSource()}
+            onNewsSource={setNewsSource}
+            history={history()}
+            historyLoading={historyLoading()}
+            onHistoryRetry={() => void refreshHistory()}
           />
         </aside>
       </main>
@@ -1359,20 +1620,37 @@ export function App() {
         nowMs={nowMs()}
       />
 
-      <CommandPalette open={paletteOpen()} actions={paletteActions()} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette
+        open={paletteOpen()}
+        actions={paletteActions()}
+        search={globalSearchActions}
+        onClose={() => setPaletteOpen(false)}
+      />
 
       <HelpOverlay open={helpOpen()} onClose={() => setHelpOpen(false)} />
 
-      <SqlConsole
-        open={sqlOpen()}
-        overview={overview() ?? emptyOverview(nowMs())}
-        replay={usingReplay()}
-        onClose={() => setSqlOpen(false)}
-        onStatus={(status, message) => {
-          setDuckStatus(status);
-          setDuckMessage(message);
-        }}
-      />
+      <Show when={sqlOpen()}>
+        <Suspense
+          fallback={
+            <div class="modal-backdrop sql-backdrop">
+              <div class="sql-panel" role="status">
+                LOADING SQL CONSOLE…
+              </div>
+            </div>
+          }
+        >
+          <SqlConsole
+            open={sqlOpen()}
+            overview={overview() ?? emptyOverview(nowMs())}
+            replay={usingReplay()}
+            onClose={() => setSqlOpen(false)}
+            onStatus={(status, message) => {
+              setDuckStatus(status);
+              setDuckMessage(message);
+            }}
+          />
+        </Suspense>
+      </Show>
 
       <Show when={toast()}>{(message) => <div class="toast" role="status">{message()}</div>}</Show>
 

@@ -80,7 +80,7 @@ the API contract.
 The Pages client runs without a backend. Four sources allow direct browser
 fetches (CORS); the rest come from a static JSON snapshot refreshed every
 30 minutes by `.github/workflows/market-snapshot.yml` and committed to
-`web/data/market-snapshot.json` (copied to `public/data/` by
+`web/data/market-snapshot.json` and `web/data/history.json` (copied to
 `web/scripts/sync-assets.mjs`). No API keys are used or shipped.
 
 | Source | Fetch path | Data and semantics | Stale after |
@@ -91,7 +91,7 @@ fetches (CORS); the rest come from a static JSON snapshot refreshed every
 | USGS `all_day.geojson` | Browser | Earthquakes with `mag >= 4.5`; freshness from `metadata.generated`; rows link to the USGS event page. | 30 minutes |
 | Federal Reserve, ECB, U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News and CNBC RSS | Snapshot job | Headlines + links only (never summaries or images), max 10 per source, newest first. | source fetch within 3 h |
 | GDELT DOC API | Snapshot job | Best-effort English headlines, `timespan=24h`, max 15. GDELT rate-limits aggressively (HTTP 429 was observed from both a home IP and a GitHub runner); failures keep the last good items and set `sources.gdelt.status = "error"`. | source fetch within 3 h |
-| Google News country feeds | Snapshot job | One feed per country in `data/country_centroids.json` (174 countries), max 2 headlines per country. Countries with a Google News edition use that local-language edition (`hl`/`gl`/`ceid`); the others use a Google News search for the country name in English. Each item carries `country` and `country_code`; `domain` is the publisher host from the feed `<source>` tag because Google News links are redirects. A failed country keeps its previous items; a warning reports the failed count. | source fetch within 3 h |
+| Google News country feeds | Snapshot job | One feed per country in `data/country_centroids.json` (174 countries), max 3 headlines per country (capped at 522 items in total; the committed snapshot was written under the earlier 2-per-country cap until the next scheduled run). Countries with a Google News edition use that local-language edition (`hl`/`gl`/`ceid`); the others use a Google News search for the country name in English. Each item carries `country` and `country_code`; `domain` is the publisher host from the feed `<source>` tag because Google News links are redirects. A failed country keeps its previous items; a warning reports the failed count. | source fetch within 3 h |
 | U.S. EIA spot prices Brent/WTI (`RBRTEd.xls`, `RWTCd.xls`) | Snapshot job | Daily spot prints from the latest numeric row; date kept. | 5 days (quote date shown) |
 | U.S. Treasury daily par yield curve (10Y, 2Y CSV) | Snapshot job | Latest dated row with a yield; falls back to the previous UTC year around 1 January. | 5 days (quote date shown) |
 | Cboe VIX history CSV | Snapshot job | Latest daily close. | 5 days (quote date shown) |
@@ -100,10 +100,20 @@ Snapshot contract: `schema_version: 1`, `checked_at` (job write time),
 `fetched_at` (newest successful source fetch; anchor for the snapshot badge),
 `notice`, `sources { status, fetched_at, observed_at, error }` for `fed`, `ecb`,
 `eia`, `bbc`, `guardian`, `aljazeera`, `un`, `cnbc`, `gdelt`, `local`, `oil`,
-`macro`, `vol`, flat `news[]` (max 90, newest first), `local_news[]` (max 400,
-2 per country, with `country_code`) and `quotes[]` ordered
+`macro`, `vol`, flat `news[]` (max 90, newest first), `local_news[]` (max 522,
+3 per country, with `country_code`) and `quotes[]` ordered
 `BRENT, WTI, US10Y, US2Y, VIX`. Errors are capped at 240 characters; only
 `http(s)` URLs are kept.
+
+Daily history (`web/data/history.json`): written by the same job next to the
+snapshot whenever the snapshot file is written (content change or the 2-hour
+liveness refresh; unchanged 30-minute runs do not touch it). `schema_version: 1`,
+`updated_at`, `notice` and `days[]` — one record per UTC day with `date`,
+`fetched_at`, raw snapshot counts (`news_count`, `local_news_count`,
+`local_countries`, `sources_ok`, `sources_total`) and the dated quote values
+(`BRENT`, `WTI`, `US10Y`, `US2Y`, `VIX`). The file keeps at most 30 days; a
+day without a real value is omitted, never filled. The browser reads it from
+`data/history.json`; freshness comes from `updated_at` (STALE after 48 h).
 
 Failure behaviour:
 

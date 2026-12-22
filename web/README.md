@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (13 files, 138 tests)
+npm test               # Vitest unit tests (19 files, 204 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -51,33 +51,49 @@ offline.
 
 - **Top bar**: brand, data state, freshness, UTC clock, ClickHouse/NATS
   dependency state, stream transport, command palette, fullscreen ops mode, help.
-- **Left column**: configurable defensive alert rules (persisted to
-  `localStorage`) and the temporal replay engine.
+- **Left column**: configurable defensive alert rules with four built-in
+  presets plus user-saved presets (persisted to `localStorage`), the watchlist
+  (starred countries, NEW counts since the last visit, persisted locally) and
+  the temporal replay engine.
 - **Center**: flat world map (default; Natural Earth 1:50m polygons with
   country borders and labels, countries shaded by live share, rings at
   reported outage locations, cyan PortWatch chokepoint markers sized by daily
-  tanker transits with a CHOKEPOINTS layer toggle, hover details, click to
-  select, wheel or button zoom, drag to pan) with a MAP/GLOBE switch to the
-  WebGPU Earth / Canvas2D fallback (1:50m coastlines and borders; both globe
-  backends pick any country on click with the same 1:50m polygons as the flat
-  map), a five-cell market ticker (Brent, WTI,
-  US 10Y, US 2Y, BTC), buffer metric strip, and three dense SVG trend charts
-  (DShield daily attack records, DShield unique sources, RIPEstat BGP activity
-  for AS13335; legacy Cloudflare keys still supported).
+  tanker transits with a CHOKEPOINTS layer toggle, USGS M≥4.5 earthquake
+  markers with a QUAKES layer toggle, hover details, click to select, wheel or
+  button zoom, drag to pan, two-pointer pinch zoom, and arrow-key pan, + / −
+  zoom and 0 reset when the map has focus) with a MAP/GLOBE switch to the
+  WebGPU   Earth / Canvas2D fallback (1:50m coastlines and borders; both globe backends
+  pick any country on click with the same 1:50m polygons as the flat map, and
+  the flat map carries the earthquake markers and QUAKES toggle; the globe has drag orbit, wheel zoom, arrow-key orbit, + / − zoom,
+  0 reset and restores/captures the shared camera on both renderers), a Now
+  strip of raw current counts (outages, BGP events, series, USGS M≥4.5
+  quakes, chokepoints, world news, local news, watched-country NEW — counts
+  only, no score), a five-cell market
+  ticker (Brent, WTI, US 10Y, US 2Y, BTC), buffer metric strip, and three
+  dense SVG trend charts (DShield daily attack records, DShield unique
+  sources, RIPEstat BGP activity for AS13335; legacy Cloudflare keys still
+  supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
-  country profiles (with local headlines and COPY BRIEF / DOWNLOAD JSON export),
+  country profiles (local headlines, nearby USGS earthquakes and PortWatch
+  chokepoints within a straight-line radius of the country label point, a
+  PRINT / PDF dossier, COPY BRIEF / DOWNLOAD JSON export, and a compare
+  selector that shows a second country side by side),
   provenance/freshness, news headlines (map-linked local news first, then
   world headlines with a text search and a source filter; clicking a country
   on the flat map or the 3D globe while on the NEWS tab keeps the tab open and
   shows that country's local headlines, and world headlines with a known
   country carry a MAP button), maritime chokepoints and USGS earthquakes,
-  markets (snapshot
-  quotes, crypto, FX, source status, "not investment advice"). Market
-  tabs poll every 65 s and keep the last good data on failure. The selected
-  country and open tab are mirrored in the URL (`?country=DE&tab=news`), so a
-  link opens the same view; the command palette has “Copy link to this view”.
-  Deep links are read once on load and validated (2-letter country code and
-  known tab), and invalid values are ignored.
+  markets (snapshot quotes, crypto, FX, source status, 7-day and 30-day
+  sparklines from the daily history file, "not investment advice"). Market
+  tabs poll every 65 s and keep the last good data on failure.
+- **Shareable view state**: the URL mirrors the whole view — selected country,
+  open tab, map or globe mode, chokepoints/quakes layer state, flat map box,
+  globe camera, compare country, alert rules, news text and source filter
+  (`?country=DE&tab=news&view=globe&...`). Defaults are omitted, so a plain
+  view has a clean URL; the command palette has “Copy link to this view”.
+  URLs are validated on load and invalid values are ignored. The command
+  palette (Ctrl/⌘ + K) also searches all Natural Earth countries, snapshot
+  headlines, chokepoints and earthquakes when a query is typed.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
@@ -86,6 +102,11 @@ offline.
   animates overlays and tab panes; Lenis smooths wheel scrolling in the
   dashboard columns and on the responsive page; Vanta.js draws a subtle NET
   layer behind the terminal. All three are skipped for reduced-motion users.
+- **Watchlist, presets & offline**: the watchlist, last-visit time and saved
+  alert presets live in `localStorage`. In production builds a service worker
+  caches the app shell and the last good `/data/` files (snapshot, history,
+  centroids), so an offline reload shows the last view with its normal stale
+  labels; cross-origin live feeds are never cached.
 
 Keyboard shortcuts are ignored while typing in inputs, textareas, selects or
 contenteditable fields:
@@ -93,7 +114,8 @@ contenteditable fields:
 | Key | Action |
 | --- | --- |
 | `Ctrl/⌘ + K`, `:` | Command palette |
-| `G` | Focus globe viewport |
+| `G` | Focus globe viewport (arrows orbit, + / − zoom, 0 reset) |
+| Arrows / + / − / 0 | Pan, zoom or reset the focused flat map (same keys orbit the focused globe) |
 | `1` / `2` / `3` | Open DDoS-geo / outages / BGP intelligence tab |
 | `4` | Open DuckDB-Wasm SQL console |
 | `5` / `6` / `7` | Open news / maritime / markets intelligence tab |
@@ -132,17 +154,25 @@ contenteditable fields:
    browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
    U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and
    Google News country feeds (local headlines for the 174 countries in the
-   Natural Earth label-point list; other countries show NO LOCAL NEWS)
+   Natural Earth label-point list, up to 3 per country; other countries show
+   NO LOCAL NEWS)
    headlines, EIA oil, U.S. Treasury yields, Cboe VIX) written by
    `.github/workflows/market-snapshot.yml`. Each result carries its real source
    URL and freshness labels (`LIVE`, `STALE`, `AS OF <date>`, `ERROR`, `EMPTY`,
    `UNAVAILABLE`, `MISSING`); `lib/marketView.ts` holds the pure view helpers.
    Chokepoint marker coordinates come from the PortWatch `PortWatch_chokepoints_database`
    point layer and are only a map reference point, not vessel telemetry.
-8. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
-   calls `createGlobeRenderer(canvas, { onStats, onError, onSelect })`,
-   `update()`, `setSyntheticBenchmark()`, `runSyntheticBenchmark()`,
-   `resetView()`, `focusCountry()` and `destroy()`.
+8. `lib/history.ts` fetches `data/history.json`, one record per UTC day written
+   by the snapshot job (raw counts and dated quotes only, max 30 days). The
+   markets tab draws 7-day and 30-day sparklines from it; missing days are
+   skipped and never filled.
+9. `lib/watchlist.ts`, `lib/search.ts` and `lib/alerts.ts` hold the pure
+   watchlist/last-visit, global search and alert-preset logic. `gpu/**` and
+   `shaders/**` are owned by the WebGPU module; the shell only calls
+   `createGlobeRenderer(canvas, { onStats, onError, onSelect })`, `update()`,
+   `setSyntheticBenchmark()`, `runSyntheticBenchmark()`, `resetView()`,
+   `focusCountry()`, optional `getCamera()/setCamera()/orbitBy()/zoomBy()` and
+   `destroy()`.
 
 No attack events, flows, coordinates or baselines are fabricated. Source-
 reported outages and BGP events are shown as annotations/events, not local
@@ -194,19 +224,21 @@ benchmark harness.
 
 DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 ~36–41 MB WASM each) plus workers; these are lazy-fetched only when the SQL
-console is first opened, so the initial terminal loads without them. The main
-application bundle is ~1,544 kB (~482 kB gzip), including the Natural Earth
+console is first opened, so the initial terminal loads without them. The SQL
+console component and its DuckDB JS wrapper are also code-split: `SqlConsole`
+is a separate ~209 kB chunk (~50 kB gzip) loaded on first open. The main
+application bundle is ~1,391 kB (~450 kB gzip), including the Natural Earth
 1:50m country polygons (flat map, globe borders and click picking), GSAP and
 Lenis. Vanta.js (~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with
 dynamic imports in separate chunks after first paint, so they do not block the
-initial load. The stylesheet is ~63 kB (~13 kB gzip). Vite reports a
+initial load. The stylesheet is ~69 kB (~14 kB gzip). Vite reports a
 chunk-size warning for the main bundle, the three.js chunk and the DuckDB
 assets.
 
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 13 files, 138 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 19 files, 204 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -216,8 +248,17 @@ assets.
   the committed market snapshot file, news filter helpers (`lib/newsFilter.ts`),
   URL state helpers (`lib/urlState.ts`), flat map projection/zoom helpers and
   Natural Earth 1:50m country picking (`lib/worldMap.ts`,
-  `lib/countryGeometry.ts`) and country brief helpers (`lib/countryBrief.ts`).
-- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 29
+  `lib/countryGeometry.ts`), country brief helpers including nearby
+  quakes/chokepoints and the printable HTML dossier (`lib/countryBrief.ts`),
+  watchlist and last-visit helpers (`lib/watchlist.ts`), global search matchers
+  (`lib/search.ts`), daily history trends (`lib/history.ts`), modal focus trap
+  helpers (`lib/focusTrap.ts`) and alert presets (`lib/alerts.ts`).
+- Latest feature pass (2026-12-22): `npm test` passed with 19 files, 204
+  tests; `npm run build` passed with `SqlConsole` as a separate chunk; Python
+  snapshot tests passed (33 tests, 1 skipped). The new UI (watchlist, Now
+  strip, quake markers, palette search, compare, printable dossier, PWA) was
+  not viewed in a browser in this pass; see “Not verified here”.
+- Snapshot script tests: `python -m unittest discover -s scripts/tests` → 33
   tests (parsers, GDELT retry rules, local news feed rules, validation,
   content-change detection, failure retention); the same command runs in CI
   and in the snapshot job.
@@ -246,9 +287,9 @@ assets.
   behave the same; Firefox/Safari are **not yet verified**.
 - WebGPU is required for the primary globe and the synthetic benchmark; when
   it is unavailable the terminal uses a Canvas2D globe fallback (coastline
-  geometry only — no geo/flow/outage overlays or globe country picking) and
-  labels the backend `2D FALLBACK`. The terminal panels, lists and SQL
-  console remain usable.
+  and border geometry and country picking, but no geo/flow/outage/earthquake
+  overlays; the flat map has every layer) and labels the backend `2D
+  FALLBACK`. The terminal panels, lists and SQL console remain usable.
 - WebTransport is attempted only when configured over HTTPS and supported by
   the browser; otherwise the WebSocket fallback is used and reported.
 
@@ -267,8 +308,10 @@ announcements from RRC21 (BGP events, accumulated in-page) — labelled
 LIVE PUBLIC FEED with per-source provenance; the gateway stream client
 is disabled and replay reports no stored history. The market layer adds
 browser fetches of IMF PortWatch, Frankfurter, CoinGecko and USGS plus the
-committed static snapshot `data/market-snapshot.json`; see
-`docs/data-provenance.md` §2.3 for the contract and freshness rules. DuckDB-Wasm falls
+committed static snapshot `data/market-snapshot.json` and the daily
+`data/history.json`; see `docs/data-provenance.md` §2.3 for the contract
+and freshness rules. Production builds register `sw.js` (same-origin scope:
+app shell and `/data/` only) for the last view offline. DuckDB-Wasm falls
 back to its single-threaded MVP bundle where `SharedArrayBuffer`
 (COOP/COEP) is unavailable, as on Pages. Cloudflare Radar data still
 requires hosting the Zig gateway separately (with a Radar token)

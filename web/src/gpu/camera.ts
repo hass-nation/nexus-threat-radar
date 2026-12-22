@@ -64,6 +64,24 @@ export class OrbitCamera {
     this.targetDistance = DEFAULT_DISTANCE;
   }
 
+  /** Current target angles in radians, for shareable view state. */
+  getView(): { yaw: number; pitch: number; distance: number } {
+    return { yaw: this.targetYaw, pitch: this.targetPitch, distance: this.targetDistance };
+  }
+
+  /** Restore a shared camera immediately and stop auto-rotation. */
+  setView(view: { yaw: number; pitch: number; distance: number }): void {
+    if (!Number.isFinite(view.yaw) || !Number.isFinite(view.pitch) || !Number.isFinite(view.distance)) return;
+    this.autoRotate = false;
+    const yaw = this.yaw + shortestAngle(this.yaw, view.yaw);
+    this.yaw = yaw;
+    this.targetYaw = yaw;
+    this.pitch = clamp(view.pitch, MIN_PITCH, MAX_PITCH);
+    this.targetPitch = this.pitch;
+    this.distance = clamp(view.distance, MIN_DISTANCE, MAX_DISTANCE);
+    this.targetDistance = this.distance;
+  }
+
   focusLatLon(latDeg: number, lonDeg: number): void {
     if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) return;
     // Snap the target across the antimeridian to avoid a long spin.
@@ -74,6 +92,7 @@ export class OrbitCamera {
   }
 
   orbit(dxPixels: number, dyPixels: number): void {
+    this.autoRotate = false;
     this.targetYaw -= dxPixels * 0.0052;
     this.targetPitch = clamp(this.targetPitch + dyPixels * 0.0046, MIN_PITCH, MAX_PITCH);
   }

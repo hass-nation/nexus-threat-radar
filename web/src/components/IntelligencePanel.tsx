@@ -15,12 +15,17 @@ import { LIVE_PUBLIC } from '../lib/api';
 import {
   briefFilename,
   buildCountryBrief,
+  formatCountryBriefHtml,
   formatCountryBriefText,
   localNewsCountryName,
   type CountryBrief,
 } from '../lib/countryBrief';
-import type { MarketOverview } from '../lib/marketLive';
+import { getCountryCenter } from '../lib/countryGeometry';
+import type { MarketHistory } from '../lib/history';
+import type { ChokepointTransit, EarthquakeEvent, MarketOverview, MarketSourceResult } from '../lib/marketLive';
 import { animateTabPane } from '../lib/motion';
+import { searchableCountries } from '../lib/search';
+import { countNewLocalForCountry } from '../lib/watchlist';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
 import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane } from './MarketPanes';
 
@@ -55,6 +60,22 @@ export interface IntelligencePanelProps {
   onMarketRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
+  /** Local watchlist and previous-visit time (NEW markers). */
+  watchlist: string[];
+  onToggleWatch: (cc: string) => void;
+  lastVisit: number | null;
+  /** Side-by-side compare country (URL `compare`). */
+  compareCountry: string | null;
+  onCompareCountry: (cc: string | null) => void;
+  /** News text/source filter, owned by the shell so it is shareable. */
+  newsQuery: string;
+  onNewsQuery: (value: string) => void;
+  newsSource: string;
+  onNewsSource: (value: string) => void;
+  /** Daily history layer from the snapshot job (markets trend lines). */
+  history: MarketSourceResult<MarketHistory> | null;
+  historyLoading: boolean;
+  onHistoryRetry: () => void;
 }
 
 interface TabDef {
@@ -169,15 +190,78 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     if (briefTimer !== undefined) clearTimeout(briefTimer);
   });
 
-  function currentCountryBrief(): CountryBrief | null {
-    const cc = (props.selectedCountry ?? '').trim().toUpperCase();
-    if (cc.length !== 2) return null;
+  const marketQuakes = (): EarthquakeEvent[] =>
+    props.market?.usgs.status === 'ok' ? props.market.usgs.data ?? [] : [];
+  const marketChokepoints = (): ChokepointTransit[] =>
+    props.market?.portwatch.status === 'ok' ? props.market.portwatch.data ?? [] : [];
+
+  function briefFor(cc: string): CountryBrief | null {
+    const code = cc.trim().toUpperCase();
+    if (code.length !== 2) return null;
     return buildCountryBrief({
-      cc,
+      cc: code,
       overview: props.overview,
       snapshot: marketSnapshot(),
+      quakes: marketQuakes(),
+      chokepoints: marketChokepoints(),
+      center: getCountryCenter(code),
       generatedAt: Date.now(),
     });
+  }
+
+  const currentBrief = createMemo<CountryBrief | null>(() => briefFor(props.selectedCountry ?? ''));
+
+  function currentCountryBrief(): CountryBrief | null {
+    return currentBrief();
+  }
+
+  const compareBrief = createMemo<CountryBrief | null>(() => {
+    if (!props.selectedCountry || !props.compareCountry) return null;
+    const other = props.compareCountry.trim().toUpperCase();
+    if (other === props.selectedCountry.trim().toUpperCase()) return null;
+    return briefFor(other);
+  });
+
+  function shareValue(brief: CountryBrief, layer: string, direction: string): string {
+    const row = brief.geo.find((g) => g.layer.toUpperCase() === layer && g.direction.toLowerCase() === direction);
+    return row ? `${formatNumber(row.value, 2)}%` : '—';
+  }
+
+  function nearestChokepointName(brief: CountryBrief): string {
+    const port = brief.chokepoints[0];
+    return port ? `${port.portname} (${port.distance_km} km)` : '—';
+  }
+
+  function printCountryBrief(): void {
+    const brief = currentCountryBrief();
+    if (!brief) return;
+    try {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+      frame.style.position = 'fixed';
+      frame.style.right = '0';
+      frame.style.bottom = '0';
+      frame.style.width = '0';
+      frame.style.height = '0';
+      frame.style.border = '0';
+      frame.srcdoc = formatCountryBriefHtml(brief);
+      frame.onload = () => {
+        try {
+          const win = frame.contentWindow;
+          if (!win) throw new Error('print frame unavailable');
+          win.focus();
+          win.print();
+        } catch (error) {
+          flashBriefStatus(`PRINT FAILED: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        window.setTimeout(() => frame.remove(), 60_000);
+      };
+      document.body.appendChild(frame);
+      flashBriefStatus('PRINT VIEW READY — CHOOSE “SAVE AS PDF” TO EXPORT');
+    } catch (error) {
+      flashBriefStatus(`PRINT FAILED: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   async function copyCountryBrief(): Promise<void> {
@@ -655,8 +739,29 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                     <div class="country-code">{p().cc}</div>
                     <div class="country-head-text">
                       <div class="country-name">{p().name}</div>
-                      <div class="dim small">COUNTRY-LEVEL AGGREGATE PROFILE</div>
+                      <div class="dim small">
+                        COUNTRY DOSSIER · AGGREGATE PROFILE
+                        <Show when={props.watchlist.includes(p().cc)}>
+                          {' '}
+                          · ★ WATCHED
+                          <Show when={countNewLocalForCountry(marketSnapshot(), p().cc, props.lastVisit) > 0}>
+                            {' '}
+                            · NEW {countNewLocalForCountry(marketSnapshot(), p().cc, props.lastVisit)}
+                          </Show>
+                        </Show>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      class="icon-button watch-star"
+                      classList={{ active: props.watchlist.includes(p().cc) }}
+                      onClick={() => props.onToggleWatch(p().cc)}
+                      title={props.watchlist.includes(p().cc) ? 'Remove from watchlist' : 'Add to watchlist'}
+                      aria-pressed={props.watchlist.includes(p().cc)}
+                      aria-label={props.watchlist.includes(p().cc) ? `Remove ${p().name} from watchlist` : `Add ${p().name} to watchlist`}
+                    >
+                      {props.watchlist.includes(p().cc) ? '★' : '☆'}
+                    </button>
                     <button type="button" class="icon-button" onClick={() => select(null)} title="Clear country selection" aria-label="Clear country selection">
                       ✕
                     </button>
@@ -678,6 +783,14 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                       onClick={downloadCountryBrief}
                     >
                       DOWNLOAD JSON
+                    </button>
+                    <button
+                      type="button"
+                      class="news-locate"
+                      title="Open a printable dossier (choose Save as PDF in the print dialog)"
+                      onClick={printCountryBrief}
+                    >
+                      PRINT / PDF
                     </button>
                     <Show when={briefStatus()}>
                       <span class="pane-source" role="status">
@@ -816,11 +929,141 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                       COUNTRY-SCALE AGGREGATES ONLY · COORDINATES ARE NATURAL EARTH LABEL POINTS, NOT EVENT POSITIONS
                     </div>
                   </Show>
+                    <div class="section-label spaced">NEARBY EARTHQUAKES · USGS M≥4.5 (1000 KM OF LABEL POINT)</div>
+                    <Show
+                      when={currentCountryBrief()?.quakes.length}
+                      fallback={
+                        <div class="empty-inline">
+                          {currentCountryBrief()?.center
+                            ? 'NO M≥4.5 USGS EARTHQUAKES WITHIN 1000 KM OF THE LABEL POINT IN THE LOADED FEED'
+                            : 'NO COUNTRY LABEL POINT — NEARBY DISTANCE NOT COMPUTED'}
+                        </div>
+                      }
+                    >
+                      <ul class="mini-list">
+                        <For each={currentCountryBrief()?.quakes ?? []}>
+                          {(quake) => (
+                            <li class="mini-list-row">
+                              <span class="cat-badge tone-amber">M{quake.magnitude.toFixed(1)}</span>
+                              <span class="mini-list-text">
+                                <Show when={isHttpUrl(quake.url)} fallback={<span>{quake.place}</span>}>
+                                  <a href={quake.url!} target="_blank" rel="noopener noreferrer">
+                                    {quake.place} ↗
+                                  </a>
+                                </Show>
+                                <span class="dim"> · {quake.distance_km} km · {fmtRelativeTime(quake.time, props.nowMs)}</span>
+                              </span>
+                              <Show when={quake.tsunami}>
+                                <span class="cat-badge tone-red">TSUNAMI</span>
+                              </Show>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+
+                    <div class="section-label spaced">NEAREST CHOKEPOINTS · IMF PORTWATCH (2500 KM OF LABEL POINT)</div>
+                    <Show
+                      when={currentCountryBrief()?.chokepoints.length}
+                      fallback={<div class="empty-inline">NO CHOKEPOINT WITH A REFERENCE POINT WITHIN 2500 KM OF THE LABEL POINT</div>}
+                    >
+                      <ul class="mini-list">
+                        <For each={currentCountryBrief()?.chokepoints ?? []}>
+                          {(port) => (
+                            <li>
+                              <button
+                                type="button"
+                                class="mini-list-button"
+                                onClick={() => props.onSelectChokepoint(port.portid)}
+                                title="Open this chokepoint in the MARITIME tab"
+                              >
+                                <span>{port.portname}</span>
+                                <span class="dim">{port.distance_km} km</span>
+                                <b>{formatNumber(port.tanker_transits, 0)} tankers</b>
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+
+                    <div class="section-label spaced">COMPARE WITH ANOTHER COUNTRY</div>
+                    <div class="local-picker-row">
+                      <label class="local-picker">
+                        <span>COMPARE</span>
+                        <select
+                          aria-label="Select a country to compare side by side"
+                          value={props.compareCountry ?? ''}
+                          onChange={(event) => props.onCompareCountry(event.currentTarget.value || null)}
+                        >
+                          <option value="">NONE</option>
+                          <For each={searchableCountries().filter((country) => country.cc !== p().cc)}>
+                            {(country) => <option value={country.cc}>{country.name}</option>}
+                          </For>
+                        </select>
+                      </label>
+                    </div>
+                    <Show when={compareBrief()}>
+                      {(other) => (
+                        <div class="compare-table-wrap">
+                          <table class="compare-table">
+                            <thead>
+                              <tr>
+                                <th scope="col">METRIC</th>
+                                <th scope="col">{p().cc} · {p().name}</th>
+                                <th scope="col">{other().cc} · {other().name}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <th scope="row">L3 ORIGIN SHARE</th>
+                                <td>{shareValue(currentCountryBrief()!, 'L3', 'origin')}</td>
+                                <td>{shareValue(other(), 'L3', 'origin')}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">L3 TARGET SHARE</th>
+                                <td>{shareValue(currentCountryBrief()!, 'L3', 'target')}</td>
+                                <td>{shareValue(other(), 'L3', 'target')}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">L7 ORIGIN SHARE</th>
+                                <td>{shareValue(currentCountryBrief()!, 'L7', 'origin')}</td>
+                                <td>{shareValue(other(), 'L7', 'origin')}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">OUTAGE ANNOTATIONS</th>
+                                <td>{currentCountryBrief()!.outages.length}</td>
+                                <td>{other().outages.length}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">LOCAL HEADLINES</th>
+                                <td>{currentCountryBrief()!.local_news.length}</td>
+                                <td>{other().local_news.length}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">NEARBY QUAKES (1000 KM)</th>
+                                <td>{currentCountryBrief()!.quakes.length}</td>
+                                <td>{other().quakes.length}</td>
+                              </tr>
+                              <tr>
+                                <th scope="row">NEAREST CHOKEPOINT</th>
+                                <td>{nearestChokepointName(currentCountryBrief()!)}</td>
+                                <td>{nearestChokepointName(other())}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                          <div class="pane-source">
+                            SIDE-BY-SIDE · SAME LOADED DATA AS THE DOSSIER · DISTANCES FROM COUNTRY LABEL POINTS
+                          </div>
+                        </div>
+                      )}
+                    </Show>
                   <CountryLocalNews
                     market={props.market}
                     cc={p().cc}
                     nowMs={props.nowMs}
                     onLocate={props.onLocateCountry}
+                    lastVisit={props.lastVisit}
                   />
                 </>
               )}
@@ -920,6 +1163,11 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onSelectChokepoint={props.onSelectChokepoint}
             selectedCountry={props.selectedCountry}
             onSelectCountry={props.onLocateCountry}
+            lastVisit={props.lastVisit}
+            query={props.newsQuery}
+            onQueryChange={props.onNewsQuery}
+            sourceFilter={props.newsSource}
+            onSourceFilterChange={props.onNewsSource}
           />
         </Show>
 
@@ -935,6 +1183,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onSelectChokepoint={props.onSelectChokepoint}
             selectedCountry={props.selectedCountry}
             onSelectCountry={props.onLocateCountry}
+            lastVisit={props.lastVisit}
           />
         </Show>
 
@@ -950,6 +1199,10 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             onSelectChokepoint={props.onSelectChokepoint}
             selectedCountry={props.selectedCountry}
             onSelectCountry={props.onLocateCountry}
+            lastVisit={props.lastVisit}
+            history={props.history}
+            historyLoading={props.historyLoading}
+            onHistoryRetry={props.onHistoryRetry}
           />
         </Show>
       </div>

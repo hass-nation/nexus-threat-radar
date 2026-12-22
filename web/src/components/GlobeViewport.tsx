@@ -1,9 +1,11 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { createGlobeRenderer } from '../gpu';
-import type { BenchmarkResult, GlobeRenderer, GlobeStats } from '../gpu/public-types';
+import type { BenchmarkResult, GlobeCameraView, GlobeRenderer, GlobeStats } from '../gpu/public-types';
 import { LIVE_PUBLIC } from '../lib/api';
-import type { ChokepointTransit } from '../lib/marketLive';
+import type { ChokepointTransit, EarthquakeEvent } from '../lib/marketLive';
 import type { DataState, Overview } from '../lib/types';
+import type { UrlGlobeView, ViewMode } from '../lib/urlState';
+import type { MapView } from '../lib/worldMap';
 import { WorldMap } from './WorldMap';
 
 export interface GlobeViewportProps {
@@ -18,12 +20,22 @@ export interface GlobeViewportProps {
   benchmarkError: string | null;
   gatewayError: string | null;
   chokepoints: ChokepointTransit[];
+  quakes: EarthquakeEvent[];
   localNewsCounts?: ReadonlyMap<string, number>;
   showChokepoints: boolean;
   onToggleChokepoints: () => void;
+  quakesLayer: boolean;
+  onToggleQuakes: () => void;
+  viewMode: ViewMode;
+  onViewMode: (mode: ViewMode) => void;
+  initialMapView: MapView | null;
+  onMapViewChange: (view: MapView) => void;
+  initialGlobeView: UrlGlobeView | null;
+  onGlobeViewChange: (view: GlobeCameraView) => void;
   selectedChokepoint: string | null;
   onSelectCountry: (cc: string | null) => void;
   onSelectChokepoint: (portid: string | null) => void;
+  onSelectQuake: (id: string) => void;
   onReady: (renderer: GlobeRenderer | null) => void;
   onStats: (stats: GlobeStats | null) => void;
   onError: (message: string) => void;
@@ -36,12 +48,69 @@ export function GlobeViewport(props: GlobeViewportProps) {
   const [renderer, setRenderer] = createSignal<GlobeRenderer | null>(null);
   const [stats, setStats] = createSignal<GlobeStats | null>(null);
   const [gpuError, setGpuError] = createSignal<string | null>(null);
-  const [viewMode, setViewMode] = createSignal<'map' | 'globe'>('map');
   // The synthetic benchmark draws on the WebGPU globe, so it forces the globe
-  // view; every other mode follows the MAP / GLOBE switch.
+  // view; every other mode follows the MAP / GLOBE switch (owned by the shell
+  // so the view is shareable in the URL).
   const activeView = () =>
-    props.syntheticActive || props.benchmarkRunning ? 'globe' : viewMode();
+    props.syntheticActive || props.benchmarkRunning ? 'globe' : props.viewMode;
   let disposed = false;
+  let cameraTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function reportCameraNow(): void {
+    if (cameraTimer !== undefined) clearTimeout(cameraTimer);
+    cameraTimer = setTimeout(() => {
+      cameraTimer = undefined;
+      try {
+        const camera = renderer()?.getCamera?.();
+        if (camera) props.onGlobeViewChange(camera);
+      } catch {
+        // Camera reporting is best-effort.
+      }
+    }, 250);
+  }
+
+  function onViewportKeyDown(event: KeyboardEvent): void {
+    if (activeView() !== 'globe' || props.syntheticActive || props.benchmarkRunning) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const r = renderer();
+    if (!r) return;
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault();
+        r.orbitBy?.(-36, 0);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        r.orbitBy?.(36, 0);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        r.orbitBy?.(0, -28);
+        break;
+      case 'ArrowDown':
+        event.preventDefault();
+        r.orbitBy?.(0, 28);
+        break;
+      case '+':
+      case '=':
+        event.preventDefault();
+        r.zoomBy?.(-160);
+        break;
+      case '-':
+      case '_':
+        event.preventDefault();
+        r.zoomBy?.(160);
+        break;
+      case '0':
+      case 'Home':
+        event.preventDefault();
+        r.resetView?.();
+        break;
+      default:
+        return;
+    }
+    reportCameraNow();
+  }
 
   onMount(() => {
     void (async () => {
@@ -65,6 +134,13 @@ export function GlobeViewport(props: GlobeViewportProps) {
         }
         setRenderer(() => created);
         setGpuError(null);
+        if (props.initialGlobeView) {
+          try {
+            created.setCamera?.(props.initialGlobeView);
+          } catch {
+            // Shared camera restore is best-effort.
+          }
+        }
         props.onReady(created);
       } catch (error) {
         if (disposed) return;
@@ -78,6 +154,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
 
   onCleanup(() => {
     disposed = true;
+    if (cameraTimer !== undefined) clearTimeout(cameraTimer);
     const current = renderer();
     setRenderer(null);
     props.onReady(null);
@@ -171,7 +248,10 @@ export function GlobeViewport(props: GlobeViewportProps) {
       class="globe-viewport"
       classList={{ 'is-synthetic': props.syntheticActive || props.benchmarkRunning, 'is-replay': props.usingReplay }}
       tabindex="0"
-      aria-label="Interactive world map and 3D Earth with aggregate telemetry overlays. Click a country on the map, or drag, zoom and click on the globe."
+      aria-label="Interactive world map and 3D Earth with aggregate telemetry overlays. Click a country on the map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view."
+      onKeyDown={onViewportKeyDown}
+      onPointerUp={() => activeView() === 'globe' && reportCameraNow()}
+      onWheel={() => activeView() === 'globe' && reportCameraNow()}
     >
       <canvas ref={canvas} class="globe-canvas" aria-label="WebGPU Earth renderer" />
       <Show when={activeView() === 'map'}>
@@ -180,10 +260,15 @@ export function GlobeViewport(props: GlobeViewportProps) {
           selectedCountry={props.selectedCountry}
           onSelectCountry={props.onSelectCountry}
           chokepoints={props.chokepoints}
+          quakes={props.quakes}
           localNewsCounts={props.localNewsCounts}
           showChokepoints={props.showChokepoints}
+          quakesLayer={props.quakesLayer}
           selectedChokepoint={props.selectedChokepoint}
           onSelectChokepoint={props.onSelectChokepoint}
+          onSelectQuake={props.onSelectQuake}
+          initialView={props.initialMapView}
+          onViewChange={props.onMapViewChange}
         />
       </Show>
       <div class="globe-scan" aria-hidden="true" />
@@ -207,7 +292,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
               type="button"
               classList={{ active: activeView() === 'map' }}
               aria-pressed={activeView() === 'map'}
-              onClick={() => setViewMode('map')}
+              onClick={() => props.onViewMode('map')}
             >
               MAP
             </button>
@@ -215,7 +300,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
               type="button"
               classList={{ active: activeView() === 'globe' }}
               aria-pressed={activeView() === 'globe'}
-              onClick={() => setViewMode('globe')}
+              onClick={() => props.onViewMode('globe')}
             >
               GLOBE
             </button>
@@ -230,6 +315,15 @@ export function GlobeViewport(props: GlobeViewportProps) {
                 title="Show or hide IMF PortWatch chokepoint transits (map view only)"
               >
                 CHOKEPOINTS
+              </button>
+              <button
+                type="button"
+                classList={{ active: props.quakesLayer }}
+                aria-pressed={props.quakesLayer}
+                onClick={() => props.onToggleQuakes()}
+                title="Show or hide USGS M≥4.5 earthquakes (map view only)"
+              >
+                QUAKES
               </button>
             </div>
           </Show>
@@ -274,17 +368,23 @@ export function GlobeViewport(props: GlobeViewportProps) {
             <span class="legend-dot chokepoint" aria-hidden="true" />
             <span class="legend-label">CHOKEPOINT TRANSITS · SIZE = TANKERS</span>
           </Show>
+          <Show when={activeView() === 'map' && props.quakesLayer}>
+            <span class="legend-dot quake" aria-hidden="true" />
+            <span class="legend-label">USGS EARTHQUAKES · SIZE = MAGNITUDE</span>
+          </Show>
         </div>
       </div>
 
       <div class="globe-hud hud-bottom-right">
         <Show
           when={activeView() === 'map'}
-          fallback={
+                      fallback={
             <>
               <span>DRAG ORBIT</span>
               <span class="hud-sep">·</span>
               <span>WHEEL ZOOM</span>
+              <span class="hud-sep">·</span>
+              <span>ARROWS ORBIT</span>
               <span class="hud-sep">·</span>
               <span>CLICK COUNTRY</span>
             </>

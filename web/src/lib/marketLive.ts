@@ -687,7 +687,7 @@ export const SNAPSHOT_SOURCE_ORDER = [
 
 /** Caps applied at the runtime boundary; the script enforces larger limits. */
 export const MAX_SNAPSHOT_NEWS = 100;
-export const MAX_SNAPSHOT_LOCAL_NEWS = 400;
+export const MAX_SNAPSHOT_LOCAL_NEWS = 600;
 export const MAX_SNAPSHOT_QUOTES = 50;
 
 export interface SnapshotSourceHealth {

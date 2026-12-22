@@ -124,9 +124,9 @@ throughout. No synthetic snapshot is used on Pages. It also shows a
 backend-free market layer: browser fetches of IMF PortWatch chokepoint
 transits, Frankfurter (ECB) rates, CoinGecko crypto and USGS M≥4.5
 earthquakes, plus a static snapshot committed by the scheduled
-`market-snapshot` workflow (Fed/ECB/EIA RSS, BBC News, The Guardian, Al
-Jazeera, UN News, CNBC, GDELT and Google News local headlines for every
-country, EIA oil, U.S. Treasury yields, Cboe VIX) with per-source freshness
+`market-snapshot` workflow (Fed/ECB/EIA RSS, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News local headlines for 174
+countries (up to 3 each), EIA oil, U.S. Treasury yields, Cboe VIX) plus a daily
+history file, with per-source freshness
 labels; see
 [`docs/data-provenance.md`](docs/data-provenance.md) §2.3. (A static demo
 snapshot mode remains available locally via `VITE_STATIC_DEMO=1`.) For
@@ -292,6 +292,8 @@ the GitHub-hosted Actions run. Raw benchmark files are under
 | Synthetic WebGPU benchmark, 100,000 primitives | **114.2 FPS** (Intel gen-12lp, default headless Edge), **157.4 FPS** (NVIDIA Blackwell RTX 5070 Laptop, `--force_high_performance_gpu`); Edge 159 headless, 1600×1000 |
 | UI review | Earlier empty-feed state and labelled synthetic benchmark screenshots inspected; live free-feed UI inspected in the local browser preview on 2026-12-17 with no console exception (only Chromium's Windows `powerPreference` warning) |
 | GitHub Actions `ci` (hosted) | **passed** — [run 50083837777](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50083837777) on commit `8cd4bea` (four original jobs); [run 50088259047](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50088259047) on commit `f39e94c` passed all five jobs, including the new labelled synthetic fixture integration job; latest [run 50091551097](https://github.com/hass-nation/nexus-threat-radar/actions/runs/50091551097) passed all five jobs on rewritten commit `11fc359` |
+
+| Web terminal feature pass (2026-12-22) | `npm test`: **204 passed** in 19 files; `npm run build` passed (`SqlConsole` and DuckDB JS split into a separate chunk); Python snapshot tests **33 passed** (1 skipped); the new UI was not viewed in a browser for this pass — see `web/README.md` |
 
 ### Not verified, blocked, or out of scope
 

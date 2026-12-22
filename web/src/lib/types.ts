@@ -242,17 +242,28 @@ export const SERIES_META: Record<string, { label: string; short: string; accent:
 export const SERIES_KEY_ORDER: string[] = [SERIES_KEYS.l3, SERIES_KEYS.l7, SERIES_KEYS.bgp];
 
 /** Live public-API mode (see lib/api.ts LIVE_PUBLIC): IODA BGP visibility
- * signals for three reference countries, fetched directly in the browser. */
+ * signals for eight reference countries across regions, fetched directly in
+ * the browser (no key). */
 export const LIVE_SERIES_KEY_ORDER: string[] = [
   'ioda.bgp.visibility.us',
   'ioda.bgp.visibility.de',
   'ioda.bgp.visibility.jp',
+  'ioda.bgp.visibility.fr',
+  'ioda.bgp.visibility.gb',
+  'ioda.bgp.visibility.in',
+  'ioda.bgp.visibility.br',
+  'ioda.bgp.visibility.au',
 ];
 
 export const LIVE_SERIES_META: Record<string, { label: string; short: string; accent: 'green' | 'amber' | 'cyan' }> = {
   'ioda.bgp.visibility.us': { label: 'IODA BGP visibility — United States', short: 'IODA BGP · US', accent: 'green' },
   'ioda.bgp.visibility.de': { label: 'IODA BGP visibility — Germany', short: 'IODA BGP · DE', accent: 'amber' },
   'ioda.bgp.visibility.jp': { label: 'IODA BGP visibility — Japan', short: 'IODA BGP · JP', accent: 'cyan' },
+  'ioda.bgp.visibility.fr': { label: 'IODA BGP visibility — France', short: 'IODA BGP · FR', accent: 'green' },
+  'ioda.bgp.visibility.gb': { label: 'IODA BGP visibility — United Kingdom', short: 'IODA BGP · GB', accent: 'amber' },
+  'ioda.bgp.visibility.in': { label: 'IODA BGP visibility — India', short: 'IODA BGP · IN', accent: 'cyan' },
+  'ioda.bgp.visibility.br': { label: 'IODA BGP visibility — Brazil', short: 'IODA BGP · BR', accent: 'green' },
+  'ioda.bgp.visibility.au': { label: 'IODA BGP visibility — Australia', short: 'IODA BGP · AU', accent: 'amber' },
 };
 
 export type DiagDir = 'RX' | 'SYS' | 'CTL' | 'ERR';
