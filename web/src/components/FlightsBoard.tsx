@@ -19,7 +19,7 @@ import {
 } from '../lib/flights';
 import { getFlightMapGeometry, pickNearestFlight, projectFlightLonLat } from '../lib/flightMap';
 import type { MarketSourceResult } from '../lib/marketLive';
-import { baseMapView, clampMapView, MAP_WIDTH, zoomMapView, type MapView } from '../lib/worldMap';
+import { baseMapView, clampMapView, MAP_HEIGHT, MAP_WIDTH, zoomMapView, type MapView } from '../lib/worldMap';
 
 export interface FlightsBoardProps {
   result: MarketSourceResult<FlightSnapshot> | null;
@@ -158,7 +158,7 @@ export function FlightsBoard(props: FlightsBoardProps) {
     if (result.status === 'missing') {
       return {
         title: 'FLIGHT SNAPSHOT NOT PUBLISHED YET',
-        note: 'The flight-data branch is created by the first scheduled OpenSky snapshot run (every 15 minutes).',
+        note: 'The flight-data branch is created by the first scheduled OpenSky snapshot run (every 20 minutes).',
         retry: true,
       };
     }
@@ -183,7 +183,7 @@ export function FlightsBoard(props: FlightsBoardProps) {
     if (baseCache) return baseCache;
     const cache = document.createElement('canvas');
     cache.width = MAP_WIDTH * BASE_SCALE;
-    cache.height = 500 * BASE_SCALE;
+    cache.height = MAP_HEIGHT * BASE_SCALE;
     const g = cache.getContext('2d');
     if (g) {
       g.scale(BASE_SCALE, BASE_SCALE);
@@ -678,13 +678,21 @@ export function FlightsBoard(props: FlightsBoardProps) {
               </div>
             </dl>
             <div class="flights-card-note">
-              OPENSKY NETWORK SNAPSHOT · OBSERVED {fmtUtcCompact(snapshot()?.observed_at ?? 0)}
+              OPENSKY NETWORK SNAPSHOT · OBSERVED {fmtUtcCompact(snapshot()?.observed_at ?? 0)} ·{' '}
+              <a
+                href={snapshot()?.source_url ?? 'https://opensky-network.org/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={snapshot()?.notice || FLIGHT_SOURCE_NOTE}
+              >
+                SOURCE ↗
+              </a>
             </div>
           </aside>
         )}
       </Show>
 
-      <div class="flights-legend" title={FLIGHT_SOURCE_NOTE}>
+      <div class="flights-legend" title={snapshot()?.notice || FLIGHT_SOURCE_NOTE}>
         <span class="flights-legend-title">AIRCRAFT BY ALTITUDE</span>
         <For each={['ground', 'low', 'mid', 'high'] as const}>
           {(band) => (
@@ -694,7 +702,9 @@ export function FlightsBoard(props: FlightsBoardProps) {
             </span>
           )}
         </For>
-        <span class="flights-legend-note">MOLLWEIDE MAP · OPENSKY SNAPSHOT · NOT REAL-TIME TRACKING</span>
+        <span class="flights-legend-note">
+          MOLLWEIDE MAP · OPENSKY SNAPSHOT EVERY 20 MIN · NOT REAL-TIME · COVERAGE = AIRCRAFT OPENSKY RECEIVERS REPORT
+        </span>
       </div>
 
       <div class="flights-zoom" role="group" aria-label="Flight board zoom">

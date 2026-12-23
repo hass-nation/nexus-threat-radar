@@ -2,7 +2,7 @@
 //
 // The browser cannot fetch OpenSky directly (its CORS header allows only
 // opensky-network.org). `.github/workflows/flight-snapshot.yml` fetches
-// /states/all server-side every 15 minutes and force-pushes a compact JSON
+// /states/all server-side every 20 minutes and force-pushes a compact JSON
 // file to the orphan `flight-data` branch, served by raw.githubusercontent.com
 // with `Access-Control-Allow-Origin: *`. Every result carries its real source
 // and observation age; the data is a snapshot, never real-time tracking.
@@ -11,14 +11,13 @@ import { formatNumber } from './format';
 import { assessFreshness, type Freshness, type MarketSourceResult } from './marketLive';
 
 export const OPENSKY_SOURCE_URL = 'https://opensky-network.org/';
-export const OPENSKY_DOCS_URL = 'https://openskynetwork.github.io/opensky-api/';
 export const FLIGHT_SNAPSHOT_URL =
   'https://raw.githubusercontent.com/hass-nation/nexus-threat-radar/flight-data/flight-snapshot.json';
 export const FLIGHT_SNAPSHOT_SCHEMA_VERSION = 1;
 export const FLIGHT_STALE_AFTER_MS = 45 * 60_000;
 export const MAX_FLIGHT_AIRCRAFT = 20_000;
 export const FLIGHT_SOURCE_NOTE =
-  'OpenSky Network global state vectors · server snapshot refreshed every 15 minutes · a snapshot, not real-time tracking';
+  'OpenSky Network global state vectors · server snapshot refreshed every 20 minutes · a snapshot, not real-time tracking · only aircraft OpenSky reports';
 
 export const FLIGHT_BAND_LABELS = {
   ground: 'ON GROUND',
@@ -244,15 +243,6 @@ export function countFlights(aircraft: readonly FlightAircraft[]): {
   let airborne = 0;
   for (const item of aircraft) if (!item.on_ground) airborne += 1;
   return { all: aircraft.length, airborne, ground: aircraft.length - airborne };
-}
-
-export function filterFlights(
-  aircraft: readonly FlightAircraft[],
-  filter: FlightFilter,
-): FlightAircraft[] {
-  if (filter === 'airborne') return aircraft.filter((item) => !item.on_ground);
-  if (filter === 'ground') return aircraft.filter((item) => item.on_ground);
-  return [...aircraft];
 }
 
 export function matchesFlightQuery(item: FlightAircraft, needleLower: string): boolean {

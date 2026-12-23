@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { formatNumber, formatValue, fmtUtcCompact } from '../lib/format';
+import { MAX_TANKERS } from '../lib/marketLive';
 import type { ChokepointTransit, EarthquakeEvent, TankerPosition } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import {
@@ -406,7 +407,7 @@ export function WorldMap(props: WorldMapProps) {
         row.lon >= -180 &&
         row.lon <= 180,
     );
-    return rows.slice(0, 200);
+    return rows.slice(0, MAX_TANKERS);
   });
 
   const labelSize = () => (9.5 * view().w) / 760;

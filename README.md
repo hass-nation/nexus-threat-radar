@@ -132,7 +132,7 @@ labels; see
 [`docs/data-provenance.md`](docs/data-provenance.md) §2.3. A separate
 **FLIGHTS** view plots every aircraft in the OpenSky Network global
 snapshot on a Mollweide map; `.github/workflows/flight-snapshot.yml` writes
-that snapshot to the orphan `flight-data` branch every 15 minutes (OpenSky
+that snapshot to the orphan `flight-data` branch every 20 minutes (OpenSky
 blocks direct browser requests), and the browser reads it with its source
 and observation age. (A static demo
 snapshot mode remains available locally via `VITE_STATIC_DEMO=1`.) For

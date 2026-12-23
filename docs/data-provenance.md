@@ -82,7 +82,7 @@ fetches (CORS); the rest come from a static JSON snapshot refreshed every
 30 minutes by `.github/workflows/market-snapshot.yml` and committed to
 `web/data/market-snapshot.json` and `web/data/history.json` (copied to
 `web/scripts/sync-assets.mjs`). The OpenSky flight snapshot is written every
-15 minutes by `.github/workflows/flight-snapshot.yml` to the orphan
+20 minutes by `.github/workflows/flight-snapshot.yml` to the orphan
 `flight-data` branch. No API keys are used or shipped.
 
 | Source | Fetch path | Data and semantics | Stale after |
@@ -92,7 +92,7 @@ fetches (CORS); the rest come from a static JSON snapshot refreshed every
 | Frankfurter `/v1/latest?base=USD` (ECB reference rates) | Browser | 12 FX rates with their daily reference date. | 5 days |
 | CoinGecko `/simple/price` (BTC, ETH in USD + 24 h change) | Browser | Spot crypto values; observation time is the browser fetch time. | 5 minutes |
 | USGS `all_day.geojson` | Browser | Earthquakes with `mag >= 4.5`; freshness from `metadata.generated`; rows link to the USGS event page. | 30 minutes |
-| OpenSky Network `/api/states/all` | GitHub Actions (`flight-snapshot.yml`) → `flight-data` branch → browser (`flights.ts`) | Global aircraft state vectors fetched server-side every 15 minutes (anonymous API; OpenSky blocks browser CORS), validated and compacted to `schema_version: 1`: `observed_at`, `fetched_at`, `countries[]`, `notice`, and rows `[icao24, callsign, countryIdx, lon, lat, alt_m, speed_ms, track_deg, on_ground, vertical_rate_ms, squawk]`. Rows without a valid ICAO24 hex or position are dropped; `-1` marks unknown altitude/speed/track, null marks unknown vertical rate, invalid squawk becomes null. The file is force-pushed to the orphan `flight-data` branch and read from `raw.githubusercontent.com` with a cache buster. It is a **periodic snapshot, not real-time tracking**, and it covers only aircraft OpenSky reports. The browser marks it STALE after 45 minutes; a 404 shows NOT PUBLISHED until the first workflow run. | 45 minutes (browser freshness) |
+| OpenSky Network `/api/states/all` | GitHub Actions (`flight-snapshot.yml`) → `flight-data` branch → browser (`flights.ts`) | Global aircraft state vectors fetched server-side every 20 minutes (anonymous API; 72 calls × 4 credits = 288 of the 400 daily credits; OpenSky blocks browser CORS), validated and compacted to `schema_version: 1`: `observed_at`, `fetched_at`, `countries[]`, `notice`, and rows `[icao24, callsign, countryIdx, lon, lat, alt_m, speed_ms, track_deg, on_ground, vertical_rate_ms, squawk]`. Rows without a valid ICAO24 hex or position are dropped; `-1` marks unknown altitude/speed/track, null marks unknown vertical rate, invalid squawk becomes null. The file is force-pushed to the orphan `flight-data` branch and read from `raw.githubusercontent.com` with a cache buster. It is a **periodic snapshot, not real-time tracking**, and it covers only aircraft OpenSky reports. The browser marks it STALE after 45 minutes; a 404 shows NOT PUBLISHED until the first workflow run. | 45 minutes (browser freshness) |
 | Federal Reserve, ECB, U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News and CNBC RSS | Snapshot job | Headlines + links only (never summaries or images), max 10 per source, newest first. | source fetch within 3 h |
 | GDELT DOC API | Snapshot job | Best-effort English headlines, `timespan=24h`, max 15. GDELT rate-limits aggressively (HTTP 429 was observed from both a home IP and a GitHub runner); failures keep the last good items and set `sources.gdelt.status = "error"`. | source fetch within 3 h |
 | Google News country feeds | Snapshot job | One feed per country in `data/country_centroids.json` (174 countries), max 3 headlines per country (capped at 522 items in total; the committed snapshot was written under the earlier 2-per-country cap until the next scheduled run). Countries with a Google News edition use that local-language edition (`hl`/`gl`/`ceid`); the others use a Google News search for the country name in English. Each item carries `country` and `country_code`; `domain` is the publisher host from the feed `<source>` tag because Google News links are redirects. A failed country keeps its previous items; a warning reports the failed count. | source fetch within 3 h |
@@ -118,6 +118,10 @@ liveness refresh; unchanged 30-minute runs do not touch it). `schema_version: 1`
 (`BRENT`, `WTI`, `US10Y`, `US2Y`, `VIX`). The file keeps at most 30 days; a
 day without a real value is omitted, never filled. The browser reads it from
 `data/history.json`; freshness comes from `updated_at` (STALE after 48 h).
+
+Flight snapshot cadence: every 20 minutes (72 runs/day = 288 anonymous credits,
+leaving headroom under the 400-credit limit); a missed run leaves the previous
+snapshot in place and it shows STALE after 45 minutes.
 
 Flight snapshot failure behaviour: the workflow exits 1 on HTTP, parse,
 validation or empty-snapshot errors and leaves the previous `flight-data`

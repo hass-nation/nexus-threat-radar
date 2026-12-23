@@ -5095,6 +5095,11 @@ kbd {
   letter-spacing: 0.08em;
   line-height: 1.5;
 }
+.flights-card-note a {
+  color: #7de3ff;
+  text-decoration: underline;
+  pointer-events: auto;
+}
 .flights-legend {
   position: absolute;
   left: 14px;

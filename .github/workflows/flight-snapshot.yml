@@ -6,12 +6,12 @@ name: flight-snapshot
 # to the orphan `flight-data` branch. The web app reads it from
 # raw.githubusercontent.com (CORS `*`), so no Pages rebuild is needed.
 # Anonymous OpenSky quota: 400 credits/day; a global /states/all costs 4
-# credits, so every 15 minutes (96 runs/day) stays inside the quota. On a
-# failed or empty fetch the job exits non-zero and the last good snapshot
-# stays in place.
+# credits, so every 20 minutes (72 runs/day = 288 credits) leaves headroom
+# under the quota. On a failed or empty fetch the job exits non-zero and the
+# last good snapshot stays in place.
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/20 * * * *'
   workflow_dispatch:
 
 permissions:

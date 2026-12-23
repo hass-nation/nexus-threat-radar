@@ -489,6 +489,12 @@ export function App() {
     try {
       const next = await loadFlightSnapshot();
       if (request !== flightsRequest) return;
+      const previous = flights();
+      if (next.status !== 'ok' && previous?.status === 'ok' && previous.data) {
+        // A failed refresh keeps the last good snapshot; freshness still ages to STALE.
+        notify(`FLIGHT SNAPSHOT REFRESH FAILED — SHOWING LAST GOOD SNAPSHOT (${next.error ?? 'request failed'})`);
+        return;
+      }
       setFlights(next);
     } catch (error) {
       if (request !== flightsRequest) return;
@@ -657,6 +663,8 @@ export function App() {
   function openFlights(): void {
     setViewMode('flights');
     focusGlobe();
+    // The board mounts on the next render; hand it keyboard focus then.
+    window.setTimeout(focusGlobe, 40);
   }
 
   function clearCountry(): void {
@@ -879,6 +887,14 @@ export function App() {
   function focusGlobe(): void {
     const element = document.getElementById('globe-viewport');
     if (!element) return;
+    if (viewMode() === 'flights') {
+      const board = element.querySelector<HTMLCanvasElement>('.flights-canvas');
+      if (board) {
+        board.focus({ preventScroll: true });
+        element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
+    }
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }

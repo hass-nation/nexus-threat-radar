@@ -189,7 +189,7 @@ contenteditable fields:
    speed or course as null, never zero.
 8. `lib/flights.ts` and `lib/flightMap.ts` load and validate the OpenSky Network
    flight snapshot from the orphan `flight-data` branch
-   (`raw.githubusercontent.com`, CORS `*`, written every 15 minutes by
+   (`raw.githubusercontent.com`, CORS `*`, written every 20 minutes by
    `.github/workflows/flight-snapshot.yml`) and project it with a Mollweide
    equal-area projection; rows without a valid ICAO24 hex or position are
    dropped, and `-1` sentinels for unknown altitude, speed or track decode to
@@ -301,8 +301,10 @@ assets.
   390×844: the live Digitraffic feed returned 106 tanker markers with a working
   TANKERS toggle (`tankers=0`), TANKERS tab and row selection; the FLIGHTS board
   was exercised with a routed test snapshot (search, filters, zoom, details
-  card, URL restore, phone layout) because the `flight-data` branch is created
-  by the first workflow run.
+  card, URL restore, phone layout), then verified on the live GitHub Pages site
+  with the real OpenSky snapshot (7,334 aircraft, LIVE chip, search and details
+  card) and live Digitraffic data (106 tanker markers and rows, selection
+  highlight).
 - Latest feature pass (2026-12-22): `npm test` passed with 19 files, 204
   tests; `npm run build` passed with `SqlConsole` as a separate chunk; Python
   snapshot tests passed (33 tests, 1 skipped). The new UI (watchlist, Now
@@ -322,7 +324,7 @@ assets.
     query; with populated fixture data it loads 72 series rows / 16 geo rows /
     4 flows / 2 outages / 2 BGP events / 1 anomaly and returns 3 grouped rows
     with headers.
-  - Help overlay shows 13 shortcuts; synthetic overlay is refused on 2D fallback
+  - Help overlay shows 15 shortcuts; synthetic overlay is refused on 2D fallback
     with `SYNTHETIC GPU BENCHMARK REQUIRES WEBGPU`.
   - No runtime exceptions or console errors were recorded.
 - Not verified here: real WebGPU rendering/FPS and the 100k synthetic benchmark

@@ -3,11 +3,11 @@
 
 OpenSky blocks direct browser requests (its CORS header only allows
 https://opensky-network.org), so `.github/workflows/flight-snapshot.yml` fetches
-the global state vector in CI every 15 minutes and force-pushes this compact
+the global state vector in CI every 20 minutes and force-pushes this compact
 JSON to the orphan `flight-data` branch. The web app reads the file from
 raw.githubusercontent.com, which allows any origin. Anonymous OpenSky quota is
-400 credits per day; a global /states/all call costs 4 credits, so 96 runs per
-day (every 15 minutes) stay inside the quota.
+400 credits per day; a global /states/all call costs 4 credits, so 72 runs per
+day (every 20 minutes) use 288 credits and leave headroom under the quota.
 
 Compact rows keep the file small. Each aircraft row is:
 
@@ -47,17 +47,14 @@ UA = (
 )
 
 SCHEMA_VERSION = 1
-MAX_AIRCRAFT = 15000
+MAX_AIRCRAFT = 20000
 
 SNAPSHOT_NOTICE = (
     "Global aircraft state vectors from the OpenSky Network (opensky-network.org), "
-    "fetched server-side by GitHub Actions every 15 minutes. This is a snapshot, "
+    "fetched server-side by GitHub Actions every 20 minutes. This is a snapshot, "
     "not real-time tracking; coverage varies with volunteer receiver locations. "
     "OpenSky data is for non-commercial research use."
 )
-
-HEX_RE = None  # compiled lazily to keep imports side-effect free
-
 
 def _finite(value: object) -> bool:
     return (

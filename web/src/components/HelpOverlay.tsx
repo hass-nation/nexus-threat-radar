@@ -118,7 +118,7 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Tanker-class vessels are AIS ship
                   types 80–89 (oil, chemical and gas tankers) and appear as violet glyphs when the TANKERS layer is on. The
                   FLIGHTS view is a separate Mollweide-projection board that draws every aircraft in the OpenSky Network
-                  global snapshot; a GitHub Actions job writes that snapshot every 15 minutes because OpenSky blocks direct
+                  global snapshot; a GitHub Actions job writes that snapshot every 20 minutes because OpenSky blocks direct
                   browser requests. It is a periodic snapshot, not real-time tracking, and it covers only aircraft OpenSky
                   reports. Fed, ECB and U.S. EIA RSS, BBC
                   News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,

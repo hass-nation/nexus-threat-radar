@@ -4,7 +4,6 @@ import {
   FLIGHT_STALE_AFTER_MS,
   altitudeBand,
   countFlights,
-  filterFlights,
   flightFreshness,
   formatFlightAltitude,
   formatFlightSpeed,
@@ -62,6 +61,8 @@ describe('normalizeFlightSnapshot', () => {
     expect(snapshot!.source).toBe('OpenSky Network');
     expect(snapshot!.observed_at).toBe(NOW - MINUTE);
     expect(snapshot!.fetched_at).toBe(NOW - MINUTE + 5_000);
+    expect(snapshot!.notice).toContain('OpenSky');
+    expect(snapshot!.source_url).toBe('https://opensky-network.org/');
     expect(snapshot!.aircraft.map((item) => item.hex)).toEqual(['a39be7', '4ca123', 'abc124']);
 
     const first = snapshot!.aircraft[0];
@@ -182,9 +183,9 @@ describe('flight filters and search', () => {
 
   it('counts and filters airborne and ground aircraft', () => {
     expect(countFlights(aircraft)).toEqual({ all: 3, airborne: 2, ground: 1 });
-    expect(filterFlights(aircraft, 'all')).toHaveLength(3);
-    expect(filterFlights(aircraft, 'airborne').map((item) => item.hex)).toEqual(['a39be7', 'abc124']);
-    expect(filterFlights(aircraft, 'ground').map((item) => item.hex)).toEqual(['4ca123']);
+    expect(visibleFlights(aircraft, 'all', '')).toHaveLength(3);
+    expect(visibleFlights(aircraft, 'airborne', '').map((item) => item.hex)).toEqual(['a39be7', 'abc124']);
+    expect(visibleFlights(aircraft, 'ground', '').map((item) => item.hex)).toEqual(['4ca123']);
   });
 
   it('matches callsign, hex, country and squawk text', () => {
