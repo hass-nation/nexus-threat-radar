@@ -37,6 +37,8 @@ export function NowStrip(props: NowStripProps) {
     const snap = snapshot();
     const usgs = market?.usgs;
     const portwatch = market?.portwatch;
+    const tankers = market?.tankers;
+    const tankersOk = tankers?.status === 'ok' && tankers.data !== null;
     const quakesOk = usgs?.status === 'ok' && usgs.data !== null;
     const portOk = portwatch?.status === 'ok' && portwatch.data !== null;
     const watchedNew = countNewLocalForCodes(snap, props.watchlist, props.lastVisit);
@@ -76,6 +78,17 @@ export function NowStrip(props: NowStripProps) {
         sub: portOk ? `PORTWATCH · ${portwatch!.freshness.state.toUpperCase()}` : portwatch?.status === 'error' ? 'PORTWATCH · ERROR' : 'PORTWATCH · NO DATA',
         tone: portOk ? 'cyan' : portwatch?.status === 'error' ? 'red' : 'dim',
         title: 'IMF PortWatch chokepoint rows in the loaded feed (raw count)',
+      },
+      {
+        key: 'AIS TANKERS',
+        value: tankersOk ? num(tankers!.data!.length) : '—',
+        sub: tankersOk
+          ? `DIGITRAFFIC · ${tankers!.freshness.state.toUpperCase()}`
+          : tankers?.status === 'error'
+            ? 'DIGITRAFFIC · ERROR'
+            : 'DIGITRAFFIC · NO DATA',
+        tone: tankersOk ? 'cyan' : tankers?.status === 'error' ? 'red' : 'dim',
+        title: 'Live tanker-class vessels (AIS ship type 80–89) in Digitraffic Finnish waterway coverage (raw count)',
       },
       {
         key: 'NEWS',

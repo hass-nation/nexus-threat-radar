@@ -122,13 +122,19 @@ signals (Georgia Tech) plus RIPE RIS Live BGP announcements over
 WebSocket — labelled **LIVE PUBLIC FEED** with per-source provenance
 throughout. No synthetic snapshot is used on Pages. It also shows a
 backend-free market layer: browser fetches of IMF PortWatch chokepoint
-transits, Frankfurter (ECB) rates, CoinGecko crypto and USGS M≥4.5
-earthquakes, plus a static snapshot committed by the scheduled
+transits, live AIS tanker positions from Digitraffic (Fintraffic; Finnish
+waterways / Baltic Sea only), Frankfurter (ECB) rates, CoinGecko crypto and
+USGS M≥4.5 earthquakes, plus a static snapshot committed by the scheduled
 `market-snapshot` workflow (Fed/ECB/EIA RSS, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News local headlines for 174
 countries (up to 3 each), EIA oil, U.S. Treasury yields, Cboe VIX) plus a daily
 history file, with per-source freshness
 labels; see
-[`docs/data-provenance.md`](docs/data-provenance.md) §2.3. (A static demo
+[`docs/data-provenance.md`](docs/data-provenance.md) §2.3. A separate
+**FLIGHTS** view plots every aircraft in the OpenSky Network global
+snapshot on a Mollweide map; `.github/workflows/flight-snapshot.yml` writes
+that snapshot to the orphan `flight-data` branch every 15 minutes (OpenSky
+blocks direct browser requests), and the browser reads it with its source
+and observation age. (A static demo
 snapshot mode remains available locally via `VITE_STATIC_DEMO=1`.) For
 Cloudflare Radar data specifically, host `nexus-gateway` yourself
 (behind TLS + access control — it is a loopback-only service by

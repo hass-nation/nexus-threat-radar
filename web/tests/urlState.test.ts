@@ -16,6 +16,7 @@ const EMPTY = {
   view: null,
   chokepoints: null,
   quakes: null,
+  tankers: null,
   map: null,
   globe: null,
   compare: null,
@@ -70,6 +71,21 @@ describe('parseUrlState', () => {
     expect(parseUrlState('?view=tilt').view).toBe('tilt');
     expect(buildUrlSearch({ country: null, tab: null, view: 'tilt' }, '')).toBe('?view=tilt');
     expect(buildUrlSearch({ country: null, tab: null, view: 'map' }, '?view=tilt')).toBe('');
+  });
+
+  it('parses and builds the flights board view', () => {
+    expect(parseUrlState('?view=flights').view).toBe('flights');
+    expect(buildUrlSearch({ country: null, tab: null, view: 'flights' }, '')).toBe('?view=flights');
+    expect(buildUrlSearch({ country: null, tab: null, view: 'map' }, '?view=flights')).toBe('');
+  });
+
+  it('parses and builds the tankers layer flag and tab', () => {
+    expect(parseUrlState('?tankers=0').tankers).toBe(false);
+    expect(parseUrlState('?tankers=1').tankers).toBe(true);
+    expect(parseUrlState('?tankers=yes').tankers).toBeNull();
+    expect(buildUrlSearch({ country: null, tab: null, tankers: false }, '')).toBe('?tankers=0');
+    expect(buildUrlSearch({ country: null, tab: null, tankers: true }, '')).toBe('');
+    expect(parseUrlState('?tab=tankers').tab).toBe('tankers');
   });
 
   it('ignores invalid view, layer, compare, query and source values', () => {
@@ -230,7 +246,7 @@ describe('buildUrlSearch', () => {
 
   it('removes view parameters when they are cleared', () => {
     const previous =
-      '?view=globe&choke=0&quakes=0&map=0,0,500&cam=10,10,2.5&compare=FR&rules=4,3600,1,1,1,1&q=oil&src=bbc';
+      '?view=globe&choke=0&quakes=0&tankers=0&map=0,0,500&cam=10,10,2.5&compare=FR&rules=4,3600,1,1,1,1&q=oil&src=bbc';
     expect(buildUrlSearch({ country: null, tab: null }, previous)).toBe('');
   });
 });

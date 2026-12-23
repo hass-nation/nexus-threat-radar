@@ -11,6 +11,7 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/⌘ + K  ·  :', action: 'Open command palette' },
   { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click; arrows orbit, + / − zoom, 0 reset)' },
   { keys: 'Map arrows', action: 'In the flat or tilted map: arrows pan, + / − zoom, 0 reset, pinch on touch' },
+  { keys: 'Flights board', action: 'In the FLIGHTS view: drag pan, wheel or + / − zoom, arrows pan, 0 reset, click a marker for details, search callsign / hex / country' },
   { keys: '1', action: 'Open DDoS & geographic concentration feed' },
   { keys: '2', action: 'Open IODA outage alerts feed' },
   { keys: '3', action: 'Open BGP routing events feed' },
@@ -18,6 +19,8 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: '5', action: 'Open news headlines (scheduled snapshot)' },
   { keys: '6', action: 'Open maritime chokepoints & USGS earthquakes' },
   { keys: '7', action: 'Open markets, crypto & FX' },
+  { keys: '8', action: 'Open live AIS tanker activity (Digitraffic, Baltic Sea)' },
+  { keys: '9', action: 'Open the flights board (OpenSky snapshot on a Mollweide map)' },
   { keys: 'R', action: 'Load or exit historical replay' },
   { keys: '[  /  ]', action: 'Step replay backward / forward' },
   { keys: 'Space', action: 'Play or pause replay while active' },
@@ -110,8 +113,14 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   BGP hijack/leak event feed is configured. NEXUS does not independently verify source reports.
                 </li>
                 <li>
-                  <b>Markets, maritime & news:</b> IMF PortWatch chokepoint transits, Frankfurter (ECB) rates, CoinGecko
-                  crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Fed, ECB and U.S. EIA RSS, BBC
+                  <b>Markets, maritime & news:</b> IMF PortWatch chokepoint transits, live AIS tanker positions from Digitraffic
+                  (Fintraffic; Finnish waterways / Baltic Sea only), Frankfurter (ECB) rates, CoinGecko
+                  crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Tanker-class vessels are AIS ship
+                  types 80–89 (oil, chemical and gas tankers) and appear as violet glyphs when the TANKERS layer is on. The
+                  FLIGHTS view is a separate Mollweide-projection board that draws every aircraft in the OpenSky Network
+                  global snapshot; a GitHub Actions job writes that snapshot every 15 minutes because OpenSky blocks direct
+                  browser requests. It is a periodic snapshot, not real-time tracking, and it covers only aircraft OpenSky
+                  reports. Fed, ECB and U.S. EIA RSS, BBC
                   News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,
                   U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub
                   Actions. Local news covers the 174 countries in the Natural Earth label-point list: a Google News
@@ -123,7 +132,7 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   (237 countries with an ISO code); the tilted map shows the same polygons in a pitched perspective with
                   the same layers, picking, pan and zoom; the 3D globe uses the same 1:50m coastlines and borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby
                   earthquakes and chokepoints, a side-by-side compare and a printable dossier; it can copy or
-                  download a brief of the selected country. The whole view (country, tab, map, tilt or globe, layers,
+                  download a brief of the selected country. The whole view (country, tab, map, tilt, globe or flights, layers,
                   map box, globe camera, compare, alert rules, news text and source filter) is kept in the URL
                   so a view can be shared with “Copy link to this view” in the command palette; defaults are
                   omitted. A production build also registers a service worker that keeps the last view

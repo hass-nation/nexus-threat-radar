@@ -1,0 +1,63 @@
+name: flight-snapshot
+
+# Global aircraft snapshot for the FLIGHTS board. OpenSky blocks direct
+# browser requests (CORS allows only opensky-network.org), so this scheduled
+# job fetches /states/all server-side and force-pushes one compact JSON file
+# to the orphan `flight-data` branch. The web app reads it from
+# raw.githubusercontent.com (CORS `*`), so no Pages rebuild is needed.
+# Anonymous OpenSky quota: 400 credits/day; a global /states/all costs 4
+# credits, so every 15 minutes (96 runs/day) stays inside the quota. On a
+# failed or empty fetch the job exits non-zero and the last good snapshot
+# stays in place.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flight-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Refresh OpenSky flight snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run flight snapshot tests
+        run: python -m unittest discover -s scripts/tests -p 'test_fetch_flight_snapshot.py' -v
+      - name: Fetch OpenSky snapshot
+        run: python scripts/fetch-flight-snapshot.py --out "$RUNNER_TEMP/flight-snapshot.json"
+      - name: Publish snapshot to the flight-data branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/flight-snapshot.json" flight-snapshot.json
+          git checkout --orphan flight-data
+          git rm -rf --cached . >/dev/null
+          git add -f flight-snapshot.json
+          git commit -m "chore(flights): refresh OpenSky flight snapshot"
+          pushed=0
+          for attempt in 1 2 3; do
+            if git push --force origin flight-data; then
+              pushed=1
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "$pushed" != "1" ]; then
+            echo "::error::Could not push the flight-data branch after 3 attempts"
+            exit 1
+          fi
+          echo "Published flight-snapshot.json to the flight-data branch."

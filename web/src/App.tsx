@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, lazy, onCleanup, onMount, Show, Suspense } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { AlertPanel } from './components/AlertPanel';
 import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
@@ -33,6 +33,7 @@ import {
 } from './lib/alerts';
 import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact, isHttpUrl } from './lib/format';
+import { loadFlightSnapshot, type FlightSnapshot } from './lib/flights';
 import { loadMarketHistory, type MarketHistory } from './lib/history';
 import {
   clearMarketCache,
@@ -196,7 +197,11 @@ export function App() {
   const [historyLoading, setHistoryLoading] = createSignal(true);
   const [showChokepoints, setShowChokepoints] = createSignal(initialUrl.chokepoints ?? true);
   const [showQuakes, setShowQuakes] = createSignal(initialUrl.quakes ?? true);
+  const [showTankers, setShowTankers] = createSignal(initialUrl.tankers ?? true);
   const [selectedChokepoint, setSelectedChokepoint] = createSignal<string | null>(null);
+  const [selectedTanker, setSelectedTanker] = createSignal<string | null>(null);
+  const [flights, setFlights] = createSignal<MarketSourceResult<FlightSnapshot> | null>(null);
+  const [flightsLoading, setFlightsLoading] = createSignal(false);
 
   /* Replay */
   const [replayActive, setReplayActive] = createSignal(false);
@@ -231,6 +236,7 @@ export function App() {
   let liveRefreshTimer: number | undefined;
   let pollTimer: number | undefined;
   let marketTimer: number | undefined;
+  let flightsTimer: number | undefined;
   let refetchTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false;
@@ -239,6 +245,7 @@ export function App() {
   let frameTimes: number[] = [];
   let lastStreamDiag = '';
   let replayRequest = 0;
+  let flightsRequest = 0;
 
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
@@ -259,6 +266,10 @@ export function App() {
     const result = market()?.portwatch;
     return result?.status === 'ok' && result.data ? result.data : [];
   });
+  const marketTankers = createMemo(() => {
+    const result = market()?.tankers;
+    return result?.status === 'ok' && result.data ? result.data : [];
+  });
 
   /** Everything the URL encodes; defaults are omitted inside buildUrlSearch. */
   function currentUrlState(): UrlStateInput {
@@ -268,6 +279,7 @@ export function App() {
       view: viewMode() === 'map' ? null : viewMode(),
       chokepoints: showChokepoints() ? null : false,
       quakes: showQuakes() ? null : false,
+      tankers: showTankers() ? null : false,
       map: mapView(),
       globe: globeView(),
       compare: compareCountry(),
@@ -471,6 +483,31 @@ export function App() {
     }
   }
 
+  async function refreshFlights(): Promise<void> {
+    const request = ++flightsRequest;
+    setFlightsLoading(true);
+    try {
+      const next = await loadFlightSnapshot();
+      if (request !== flightsRequest) return;
+      setFlights(next);
+    } catch (error) {
+      if (request !== flightsRequest) return;
+      notify(`FLIGHT SNAPSHOT FAILED: ${errorText(error)}`);
+    } finally {
+      if (request === flightsRequest) setFlightsLoading(false);
+    }
+  }
+
+  /** Fetch the snapshot only while the flights board is on screen. */
+  function maybeRefreshFlights(): void {
+    if (flightsLoading()) return;
+    const current = flights();
+    if (current && current.status === 'ok' && current.observed_at !== null && Date.now() - current.observed_at <= 240_000) {
+      return;
+    }
+    void refreshFlights();
+  }
+
   async function initWasm(): Promise<void> {
     try {
       const engine = await loadAnalyticsWasm();
@@ -564,6 +601,7 @@ export function App() {
     const code = cc.trim().toUpperCase();
     if (!code) return;
     setSelectedChokepoint(null);
+    setSelectedTanker(null);
     setSelectedCountry(code);
     try {
       rendererRef?.focusCountry(code);
@@ -585,6 +623,7 @@ export function App() {
   function handleGlobeSelect(cc: string | null): void {
     if (cc) {
       setSelectedChokepoint(null);
+      setSelectedTanker(null);
       setSelectedCountry(cc.toUpperCase());
       if (rightTab() !== 'news') setRightTab('country');
     } else {
@@ -595,6 +634,7 @@ export function App() {
   function handleSelectChokepoint(portid: string | null): void {
     if (portid) {
       setSelectedCountry(null);
+      setSelectedTanker(null);
       setSelectedChokepoint(portid);
       setRightTab('maritime');
     } else {
@@ -602,9 +642,27 @@ export function App() {
     }
   }
 
+  function handleSelectTanker(mmsi: string | null): void {
+    if (mmsi) {
+      setSelectedCountry(null);
+      setSelectedChokepoint(null);
+      setSelectedTanker(mmsi);
+      setRightTab('tankers');
+      focusSelector('.col-right');
+    } else {
+      setSelectedTanker(null);
+    }
+  }
+
+  function openFlights(): void {
+    setViewMode('flights');
+    focusGlobe();
+  }
+
   function clearCountry(): void {
     setSelectedCountry(null);
     setSelectedChokepoint(null);
+    setSelectedTanker(null);
     try {
       rendererRef?.focusCountry(null);
     } catch {
@@ -971,6 +1029,12 @@ export function App() {
       case '7':
         showTab('markets');
         break;
+      case '8':
+        showTab('tankers');
+        break;
+      case '9':
+        openFlights();
+        break;
       case 'r':
         toggleReplay();
         break;
@@ -1044,6 +1108,20 @@ export function App() {
         run: () => handleSelectQuake(quake.id),
       });
     }
+    const tankerNeedle = query.trim().toLowerCase();
+    if (tankerNeedle) {
+      for (const tanker of marketTankers()
+        .filter((row) => row.name.toLowerCase().includes(tankerNeedle) || row.mmsi.includes(tankerNeedle))
+        .slice(0, 3)) {
+        out.push({
+          id: `search-tanker-${tanker.mmsi}`,
+          group: 'TANKER',
+          label: `${tanker.name} · ${tanker.type_label}`,
+          keywords: `mmsi ${tanker.mmsi} ais digitraffic tanker vessel ship`,
+          run: () => handleSelectTanker(tanker.mmsi),
+        });
+      }
+    }
     return out;
   }
 
@@ -1056,6 +1134,17 @@ export function App() {
         hint: 'G',
         keywords: 'earth camera orbit focus',
         run: focusGlobe,
+      },
+      {
+        id: 'view-flights',
+        group: 'NAVIGATE',
+        label:
+          viewMode() === 'flights'
+            ? 'Leave flights board (return to atlas map)'
+            : 'Open flights board (OpenSky aircraft snapshot)',
+        hint: '9',
+        keywords: 'flights planes aircraft opensky adsb flight radar mollweide board',
+        run: viewMode() === 'flights' ? () => setViewMode('map') : openFlights,
       },
       {
         id: 'tab-ddos',
@@ -1105,6 +1194,14 @@ export function App() {
         run: () => showTab('maritime'),
       },
       {
+        id: 'tab-tankers',
+        group: 'NAVIGATE',
+        label: 'Open live tanker activity (AIS)',
+        hint: '8',
+        keywords: 'tankers oil vessels ships ais digitraffic baltic maritime',
+        run: () => showTab('tankers'),
+      },
+      {
         id: 'tab-markets',
         group: 'NAVIGATE',
         label: 'Open markets, crypto & FX',
@@ -1127,6 +1224,13 @@ export function App() {
         label: showQuakes() ? 'Hide earthquake markers on map' : 'Show earthquake markers on map',
         keywords: 'map layer quakes earthquakes usgs seismic',
         run: () => setShowQuakes((value) => !value),
+      },
+      {
+        id: 'toggle-tankers',
+        group: 'NAVIGATE',
+        label: showTankers() ? 'Hide live AIS tankers on map' : 'Show live AIS tankers on map',
+        keywords: 'map layer tankers ais oil vessels digitraffic',
+        run: () => setShowTankers((value) => !value),
       },
       {
         id: 'watch-selected',
@@ -1251,6 +1355,13 @@ export function App() {
     ];
   }
 
+  // Load the OpenSky snapshot only when the flights board is shown.
+  createEffect(
+    on(viewMode, (mode) => {
+      if (mode === 'flights') maybeRefreshFlights();
+    }),
+  );
+
   /* ---------------------------------------------------------------- */
   /* Lifecycle                                                         */
   /* ---------------------------------------------------------------- */
@@ -1270,6 +1381,9 @@ export function App() {
       void refreshMarket();
       void refreshHistory();
     }, MARKET_POLL_MS);
+    flightsTimer = window.setInterval(() => {
+      if (viewMode() === 'flights') maybeRefreshFlights();
+    }, 180_000);
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('pagehide', persistLastVisit);
@@ -1339,6 +1453,7 @@ export function App() {
     if (liveRefreshTimer !== undefined) window.clearInterval(liveRefreshTimer);
     if (pollTimer !== undefined) window.clearInterval(pollTimer);
     if (marketTimer !== undefined) window.clearInterval(marketTimer);
+    if (flightsTimer !== undefined) window.clearInterval(flightsTimer);
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
@@ -1477,6 +1592,15 @@ export function App() {
             onToggleChokepoints={() => setShowChokepoints((value) => !value)}
             quakesLayer={showQuakes()}
             onToggleQuakes={() => setShowQuakes((value) => !value)}
+            tankers={marketTankers()}
+            showTankers={showTankers()}
+            onToggleTankers={() => setShowTankers((value) => !value)}
+            selectedTanker={selectedTanker()}
+            onSelectTanker={handleSelectTanker}
+            flights={flights()}
+            flightsLoading={flightsLoading()}
+            nowMs={nowMs()}
+            onFlightsRetry={() => void refreshFlights()}
             viewMode={viewMode()}
             onViewMode={setViewMode}
             initialMapView={mapView()}
@@ -1592,6 +1716,8 @@ export function App() {
             onMarketRetry={() => void refreshMarket(true)}
             selectedChokepoint={selectedChokepoint()}
             onSelectChokepoint={handleSelectChokepoint}
+            selectedTanker={selectedTanker()}
+            onSelectTanker={handleSelectTanker}
             watchlist={watchlist()}
             onToggleWatch={toggleWatch}
             lastVisit={lastVisit()}

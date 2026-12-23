@@ -2,10 +2,17 @@ import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { createGlobeRenderer } from '../gpu';
 import type { BenchmarkResult, GlobeCameraView, GlobeRenderer, GlobeStats } from '../gpu/public-types';
 import { LIVE_PUBLIC } from '../lib/api';
-import type { ChokepointTransit, EarthquakeEvent } from '../lib/marketLive';
+import type { FlightSnapshot } from '../lib/flights';
+import type {
+  ChokepointTransit,
+  EarthquakeEvent,
+  MarketSourceResult,
+  TankerPosition,
+} from '../lib/marketLive';
 import type { DataState, Overview } from '../lib/types';
 import type { UrlGlobeView, ViewMode } from '../lib/urlState';
 import type { MapView } from '../lib/worldMap';
+import { FlightsBoard } from './FlightsBoard';
 import { WorldMap } from './WorldMap';
 
 export interface GlobeViewportProps {
@@ -26,6 +33,15 @@ export interface GlobeViewportProps {
   onToggleChokepoints: () => void;
   quakesLayer: boolean;
   onToggleQuakes: () => void;
+  tankers: TankerPosition[];
+  showTankers: boolean;
+  onToggleTankers: () => void;
+  selectedTanker: string | null;
+  onSelectTanker: (mmsi: string | null) => void;
+  flights: MarketSourceResult<FlightSnapshot> | null;
+  flightsLoading: boolean;
+  nowMs: number;
+  onFlightsRetry: () => void;
   viewMode: ViewMode;
   onViewMode: (mode: ViewMode) => void;
   initialMapView: MapView | null;
@@ -49,10 +65,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
   const [stats, setStats] = createSignal<GlobeStats | null>(null);
   const [gpuError, setGpuError] = createSignal<string | null>(null);
   // The synthetic benchmark draws on the WebGPU globe, so it forces the globe
-  // view; every other mode follows the MAP / TILT / GLOBE switch (owned by
-  // the shell so the view is shareable in the URL).
+  // view; every other mode follows the MAP / TILT / GLOBE / FLIGHTS switch
+  // (owned by the shell so the view is shareable in the URL).
   const activeView = () =>
     props.syntheticActive || props.benchmarkRunning ? 'globe' : props.viewMode;
+  const flatView = () => activeView() === 'map' || activeView() === 'tilt';
   let disposed = false;
   let cameraTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -253,15 +270,16 @@ export function GlobeViewport(props: GlobeViewportProps) {
       classList={{
         'is-synthetic': props.syntheticActive || props.benchmarkRunning,
         'is-replay': props.usingReplay,
+        'is-flights': activeView() === 'flights',
       }}
       tabindex="0"
-      aria-label="Interactive world map, tilted perspective map and 3D Earth with aggregate telemetry overlays. Click a country on a map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view."
+      aria-label="Interactive world map, tilted perspective map, flight board on a Mollweide map, and 3D Earth with aggregate telemetry overlays. Click a country on a map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view; the flight board has its own pan and zoom keys."
       onKeyDown={onViewportKeyDown}
       onPointerUp={() => activeView() === 'globe' && reportCameraNow()}
       onWheel={() => activeView() === 'globe' && reportCameraNow()}
     >
       <canvas ref={canvas} class="globe-canvas" aria-label="WebGPU Earth renderer" />
-      <Show when={activeView() !== 'globe'}>
+      <Show when={flatView()}>
         <WorldMap
           projection={activeView() === 'tilt' ? 'tilt' : 'atlas'}
           overview={props.overview}
@@ -275,8 +293,20 @@ export function GlobeViewport(props: GlobeViewportProps) {
           selectedChokepoint={props.selectedChokepoint}
           onSelectChokepoint={props.onSelectChokepoint}
           onSelectQuake={props.onSelectQuake}
+          tankers={props.tankers}
+          showTankers={props.showTankers}
+          selectedTanker={props.selectedTanker}
+          onSelectTanker={props.onSelectTanker}
           initialView={props.initialMapView}
           onViewChange={props.onMapViewChange}
+        />
+      </Show>
+      <Show when={activeView() === 'flights'}>
+        <FlightsBoard
+          result={props.flights}
+          loading={props.flightsLoading}
+          nowMs={props.nowMs}
+          onRetry={() => props.onFlightsRetry()}
         />
       </Show>
       <div class="globe-scan" aria-hidden="true" />
@@ -285,13 +315,15 @@ export function GlobeViewport(props: GlobeViewportProps) {
       <div class="corner bl" aria-hidden="true" />
       <div class="corner br" aria-hidden="true" />
 
-      <div class="globe-hud hud-top-left">
-        <div class={`globe-mode tone-${modeTone()}`}>
-          <span class="mode-dot" aria-hidden="true" />
-          {modeLabel()}
+      <Show when={activeView() !== 'flights'}>
+        <div class="globe-hud hud-top-left">
+          <div class={`globe-mode tone-${modeTone()}`}>
+            <span class="mode-dot" aria-hidden="true" />
+            {modeLabel()}
+          </div>
+          <div class="globe-mode-sub">{modeSub()}</div>
         </div>
-        <div class="globe-mode-sub">{modeSub()}</div>
-      </div>
+      </Show>
 
       <div class="globe-hud hud-top-right">
         <Show when={!props.syntheticActive && !props.benchmarkRunning}>
@@ -323,8 +355,17 @@ export function GlobeViewport(props: GlobeViewportProps) {
             >
               GLOBE
             </button>
+            <button
+              type="button"
+              classList={{ active: activeView() === 'flights' }}
+              aria-pressed={activeView() === 'flights'}
+              title="Flights board: all aircraft from the OpenSky snapshot on a Mollweide map"
+              onClick={() => props.onViewMode('flights')}
+            >
+              FLIGHTS
+            </button>
           </div>
-          <Show when={activeView() !== 'globe'}>
+          <Show when={flatView()}>
             <div class="globe-view-toggle layer-toggle" role="group" aria-label="Map layers">
               <button
                 type="button"
@@ -344,78 +385,110 @@ export function GlobeViewport(props: GlobeViewportProps) {
               >
                 QUAKES
               </button>
+              <button
+                type="button"
+                classList={{ active: props.showTankers }}
+                aria-pressed={props.showTankers}
+                onClick={() => props.onToggleTankers()}
+                title="Show or hide live AIS tankers from Digitraffic (map and tilt views)"
+              >
+                TANKERS
+              </button>
             </div>
           </Show>
         </Show>
-        <div class="gpu-line">
-          <span class="gpu-key">GPU</span>
-          <span class={`gpu-backend backend-${(stats()?.backend ?? 'none').replace(/[^a-z0-9]/g, '')}`}>{gpuLabel()}</span>
-          <span class="gpu-key">FPS</span>
-          <span class="gpu-value">{stats() ? stats()!.fps.toFixed(0) : '—'}</span>
-          <span class="gpu-key">PRIMS</span>
-          <span class="gpu-value">{stats() ? stats()!.primitives.toLocaleString('en-US') : '—'}</span>
-        </div>
-        <div class="gpu-adapter" title={stats()?.adapter ?? 'Renderer adapter pending'}>
-          {stats()?.adapter || 'ADAPTER PENDING'}
-        </div>
-        <Show when={activeView() === 'globe'}>
-          <button type="button" class="globe-mini-button" onClick={() => renderer()?.resetView()} title="Reset globe camera">
-            ⟲ RESET VIEW
-          </button>
+        <Show when={activeView() !== 'flights'}>
+          <div class="gpu-line">
+            <span class="gpu-key">GPU</span>
+            <span class={`gpu-backend backend-${(stats()?.backend ?? 'none').replace(/[^a-z0-9]/g, '')}`}>{gpuLabel()}</span>
+            <span class="gpu-key">FPS</span>
+            <span class="gpu-value">{stats() ? stats()!.fps.toFixed(0) : '—'}</span>
+            <span class="gpu-key">PRIMS</span>
+            <span class="gpu-value">{stats() ? stats()!.primitives.toLocaleString('en-US') : '—'}</span>
+          </div>
+          <div class="gpu-adapter" title={stats()?.adapter ?? 'Renderer adapter pending'}>
+            {stats()?.adapter || 'ADAPTER PENDING'}
+          </div>
+          <Show when={activeView() === 'globe'}>
+            <button type="button" class="globe-mini-button" onClick={() => renderer()?.resetView()} title="Reset globe camera">
+              ⟲ RESET VIEW
+            </button>
+          </Show>
         </Show>
       </div>
 
-      <div class="globe-hud hud-bottom-left">
-        <div class="globe-legend-row">
-          <span class="legend-label">COUNTRY SHARE</span>
-          <span class="legend-grad" aria-hidden="true" />
-          <span class="legend-range">LOW → HIGH</span>
+      <Show when={activeView() !== 'flights'}>
+        <div class="globe-hud hud-bottom-left">
+          <div class="globe-legend-row">
+            <span class="legend-label">COUNTRY SHARE</span>
+            <span class="legend-grad" aria-hidden="true" />
+            <span class="legend-range">LOW → HIGH</span>
+          </div>
+          <div class="globe-legend-note">
+            {flatView()
+              ? `${activeView() === 'tilt' ? 'TILTED PERSPECTIVE · ' : ''}NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE${
+                  props.showChokepoints ? ' · CYAN = PORTWATCH CHOKEPOINT TRANSITS' : ''
+                }${props.showTankers ? ' · VIOLET = LIVE AIS TANKERS (DIGITRAFFIC, FINNISH WATERWAYS)' : ''}`
+              : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
+          </div>
+          <div class="globe-legend-row secondary">
+            <span class="legend-line flow" aria-hidden="true" />
+            <span class="legend-label">AGGREGATE FLOWS</span>
+            <span class="legend-line hex" aria-hidden="true" />
+            <span class="legend-label">OUTAGE MARKERS</span>
+            <Show when={flatView() && props.showChokepoints}>
+              <span class="legend-dot chokepoint" aria-hidden="true" />
+              <span class="legend-label">CHOKEPOINT TRANSITS · SIZE = TANKERS</span>
+            </Show>
+            <Show when={flatView() && props.quakesLayer}>
+              <span class="legend-dot quake" aria-hidden="true" />
+              <span class="legend-label">USGS EARTHQUAKES · SIZE = MAGNITUDE</span>
+            </Show>
+            <Show when={flatView() && props.showTankers}>
+              <span class="legend-dot tanker" aria-hidden="true" />
+              <span class="legend-label">AIS TANKERS · BALTIC SEA (LIVE)</span>
+            </Show>
+          </div>
         </div>
-        <div class="globe-legend-note">
-          {activeView() !== 'globe'
-            ? `${activeView() === 'tilt' ? 'TILTED PERSPECTIVE · ' : ''}NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE${
-                props.showChokepoints ? ' · CYAN = PORTWATCH CHOKEPOINT TRANSITS' : ''
-              }`
-            : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
-        </div>
-        <div class="globe-legend-row secondary">
-          <span class="legend-line flow" aria-hidden="true" />
-          <span class="legend-label">AGGREGATE FLOWS</span>
-          <span class="legend-line hex" aria-hidden="true" />
-          <span class="legend-label">OUTAGE MARKERS</span>
-          <Show when={activeView() !== 'globe' && props.showChokepoints}>
-            <span class="legend-dot chokepoint" aria-hidden="true" />
-            <span class="legend-label">CHOKEPOINT TRANSITS · SIZE = TANKERS</span>
-          </Show>
-          <Show when={activeView() !== 'globe' && props.quakesLayer}>
-            <span class="legend-dot quake" aria-hidden="true" />
-            <span class="legend-label">USGS EARTHQUAKES · SIZE = MAGNITUDE</span>
-          </Show>
-        </div>
-      </div>
+      </Show>
 
       <div class="globe-hud hud-bottom-right">
         <Show
-          when={activeView() !== 'globe'}
-                      fallback={
+          when={activeView() !== 'flights'}
+          fallback={
             <>
-              <span>DRAG ORBIT</span>
+              <span>DRAG PAN</span>
               <span class="hud-sep">·</span>
               <span>WHEEL ZOOM</span>
               <span class="hud-sep">·</span>
-              <span>ARROWS ORBIT</span>
+              <span>CLICK AIRCRAFT</span>
               <span class="hud-sep">·</span>
-              <span>CLICK COUNTRY</span>
+              <span>0 RESET</span>
             </>
           }
         >
-          <span>DRAG PAN</span>
-          <span class="hud-sep">·</span>
-          <span>WHEEL ZOOM</span>
-          <span class="hud-sep">·</span>
-          <span>CLICK COUNTRY</span>
-          <span class="hud-sep">·</span>
-          <span>RINGS = REPORTED OUTAGES</span>
+          <Show
+            when={flatView()}
+            fallback={
+              <>
+                <span>DRAG ORBIT</span>
+                <span class="hud-sep">·</span>
+                <span>WHEEL ZOOM</span>
+                <span class="hud-sep">·</span>
+                <span>ARROWS ORBIT</span>
+                <span class="hud-sep">·</span>
+                <span>CLICK COUNTRY</span>
+              </>
+            }
+          >
+            <span>DRAG PAN</span>
+            <span class="hud-sep">·</span>
+            <span>WHEEL ZOOM</span>
+            <span class="hud-sep">·</span>
+            <span>CLICK COUNTRY</span>
+            <span class="hud-sep">·</span>
+            <span>RINGS = REPORTED OUTAGES</span>
+          </Show>
         </Show>
       </div>
 
@@ -534,10 +607,20 @@ export function GlobeViewport(props: GlobeViewportProps) {
       <div class="globe-frame-label" aria-hidden="true">
         {activeView() === 'globe'
           ? 'EARTH // ORBITAL VIEW'
-          : activeView() === 'tilt'
-            ? 'ATLAS // TILTED PERSPECTIVE'
-            : 'ATLAS // EQUIRECTANGULAR MAP'}{' '}
-        <span>{activeView() === 'globe' ? 'NXS-GEO-01' : activeView() === 'tilt' ? 'NXS-TILT-01' : 'NXS-MAP-01'}</span>
+          : activeView() === 'flights'
+            ? 'FLIGHTS // OPENSKY SNAPSHOT'
+            : activeView() === 'tilt'
+              ? 'ATLAS // TILTED PERSPECTIVE'
+              : 'ATLAS // EQUIRECTANGULAR MAP'}{' '}
+        <span>
+          {activeView() === 'globe'
+            ? 'NXS-GEO-01'
+            : activeView() === 'flights'
+              ? 'NXS-FLT-01'
+              : activeView() === 'tilt'
+                ? 'NXS-TILT-01'
+                : 'NXS-MAP-01'}
+        </span>
       </div>
     </div>
   );

@@ -2,10 +2,10 @@
  * Shareable deep-link state for the static NEXUS terminal.
  *
  * The query string encodes the whole view: selected country and open tab,
- * map, tilt or globe mode, map layers, map zoom box, globe camera, compare
- * country,
- * local alert rules and the news text/source filter. Every helper is pure,
- * validates its inputs and never throws on malformed values.
+ * map, tilt, globe or flights mode, map layers (chokepoints, quakes,
+ * tankers), map zoom box, globe camera, compare country, local alert rules
+ * and the news text/source filter. Every helper is pure, validates its
+ * inputs and never throws on malformed values.
  */
 
 import {
@@ -25,11 +25,12 @@ export const RIGHT_TABS = [
   'provenance',
   'news',
   'maritime',
+  'tankers',
   'markets',
 ] as const;
 
 export type RightTab = (typeof RIGHT_TABS)[number];
-export type ViewMode = 'map' | 'tilt' | 'globe';
+export type ViewMode = 'map' | 'tilt' | 'globe' | 'flights';
 
 /** Globe orbit camera in radians. */
 export interface UrlGlobeView {
@@ -45,6 +46,7 @@ export interface UrlState {
   /** null = default (layer on); true/false = explicit layer state. */
   chokepoints: boolean | null;
   quakes: boolean | null;
+  tankers: boolean | null;
   map: MapView | null;
   globe: UrlGlobeView | null;
   compare: string | null;
@@ -59,6 +61,7 @@ export interface UrlStateInput {
   view?: ViewMode | null;
   chokepoints?: boolean | null;
   quakes?: boolean | null;
+  tankers?: boolean | null;
   map?: MapView | null;
   globe?: UrlGlobeView | null;
   compare?: string | null;
@@ -164,6 +167,7 @@ export function parseUrlState(search: string): UrlState {
       view: null,
       chokepoints: null,
       quakes: null,
+      tankers: null,
       map: null,
       globe: null,
       compare: null,
@@ -181,7 +185,9 @@ export function parseUrlState(search: string): UrlState {
 
   const rawView = (params.get('view') ?? '').trim().toLowerCase();
   const view: ViewMode | null =
-    rawView === 'map' || rawView === 'tilt' || rawView === 'globe' ? (rawView as ViewMode) : null;
+    rawView === 'map' || rawView === 'tilt' || rawView === 'globe' || rawView === 'flights'
+      ? (rawView as ViewMode)
+      : null;
 
   const rawCompare = (params.get('compare') ?? '').trim();
   const compare = COUNTRY_RE.test(rawCompare) ? rawCompare.toUpperCase() : null;
@@ -195,6 +201,7 @@ export function parseUrlState(search: string): UrlState {
     view,
     chokepoints: parseBoolParam((params.get('choke') ?? '').trim()),
     quakes: parseBoolParam((params.get('quakes') ?? '').trim()),
+    tankers: parseBoolParam((params.get('tankers') ?? '').trim()),
     map: parseMapParam(params.get('map')),
     globe: parseCameraParam(params.get('cam')),
     compare,
@@ -264,11 +271,15 @@ export function buildUrlSearch(state: UrlStateInput, currentSearch = ''): string
   const rawTab = (state.tab ?? '').trim().toLowerCase();
   setOrDelete('tab', state.tab && isRightTab(rawTab) ? rawTab : null);
 
-  setOrDelete('view', state.view === 'globe' || state.view === 'tilt' ? state.view : null);
+  setOrDelete(
+    'view',
+    state.view === 'globe' || state.view === 'tilt' || state.view === 'flights' ? state.view : null,
+  );
 
   // Layer on (true) is the default and is omitted; only an explicit off is encoded.
   setOrDelete('choke', state.chokepoints === false ? '0' : null);
   setOrDelete('quakes', state.quakes === false ? '0' : null);
+  setOrDelete('tankers', state.tankers === false ? '0' : null);
 
   if (state.map && finite(state.map.x) && finite(state.map.y) && finite(state.map.w) && state.map.w > 0) {
     const clamped = clampMapView(state.map);

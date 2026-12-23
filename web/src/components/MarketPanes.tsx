@@ -127,6 +127,9 @@ export interface MarketPaneProps {
   onRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
+  /** Live AIS tanker selection (shared with the map layer). */
+  selectedTanker?: string | null;
+  onSelectTanker?: (mmsi: string | null) => void;
   selectedCountry: string | null;
   onSelectCountry: (cc: string) => void;
   /** Previous visit time for NEW markers (local browser only). */
@@ -689,6 +692,126 @@ export function MaritimePane(props: MarketPaneProps) {
         PORTWATCH TRANSITS ARE A DAILY TRANSPORT INDICATOR, NOT A FORECAST · NO VESSEL-LEVEL
         TRACKING · USGS EVENTS AS PUBLISHED · M≥4.5 EARTHQUAKES ALSO APPEAR AS AMBER MARKERS ON THE
         FLAT MAP (QUAKES LAYER)
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* TANKERS (Digitraffic AIS, Finnish waterways)                              */
+/* ------------------------------------------------------------------------ */
+
+export function TankersPane(props: MarketPaneProps) {
+  const result = () => props.market?.tankers ?? null;
+  const tankers = () => (result()?.status === 'ok' ? result()!.data ?? [] : []);
+  const view = () => sourceFreshnessView(result(), props.nowMs, props.loading);
+  const maxSpeed = () => tankers().reduce((max, row) => Math.max(max, row.speed_kn ?? 0), 0) || 1;
+  const moving = () => tankers().filter((row) => (row.speed_kn ?? 0) >= 0.5).length;
+  const slow = () => tankers().filter((row) => (row.speed_kn ?? 0) < 0.5).length;
+  const observed = () => result()?.observed_at ?? null;
+  const updatedLabel = () =>
+    observed() !== null
+      ? `${fmtRelativeTime(observed()!, props.nowMs)} · ${fmtUtcCompact(observed()!)}`
+      : 'TIME UNKNOWN';
+
+  return (
+    <div class="tab-pane">
+      <div class="pane-label-row">
+        <span class="section-label">LIVE TANKER ACTIVITY · DIGITRAFFIC AIS</span>
+        <Badge label={view().label} tone={view().tone} title={view().title} />
+      </div>
+      <p class="pane-note">
+        Tanker-class vessels (AIS ship type 80–89: oil, chemical and gas tankers) that broadcast a
+        position in Digitraffic's Finnish waterway coverage (Baltic Sea). Positions update about
+        once a minute. Select a row to highlight the vessel on the flat or tilted map; violet tanker
+        glyphs show when the TANKERS layer is on.
+      </p>
+      <Show when={props.usingReplay}>
+        <div class="inline-warn">
+          REPLAY REWINDS CYBER TELEMETRY ONLY · AIS TANKER POSITIONS STAY AT THE LATEST FETCH
+        </div>
+      </Show>
+      <Show when={result()?.status === 'error'}>
+        <div class="inline-error">
+          DIGITRAFFIC AIS FAILED: {result()?.error ?? 'request failed'}{' '}
+          <button type="button" class="mini-button" onClick={() => props.onRetry()}>
+            RETRY
+          </button>
+        </div>
+      </Show>
+      <Show
+        when={tankers().length > 0}
+        fallback={
+          <Show when={!props.loading && result()?.status !== 'error'}>
+            <div class="empty-block compact">
+              <div class="empty-title">NO LIVE TANKERS REPORTED</div>
+              <div class="empty-note">
+                Digitraffic AIS returned no tanker-class vessels with a valid position.
+              </div>
+            </div>
+          </Show>
+        }
+      >
+        <div class="tanker-stats" aria-label="Tanker activity summary">
+          <div class="tanker-stat">
+            <span class="tanker-stat-key">TANKERS</span>
+            <span class="tanker-stat-val">{formatNumber(tankers().length, 0)}</span>
+          </div>
+          <div class="tanker-stat">
+            <span class="tanker-stat-key">UNDERWAY · ≥ 0.5 KN</span>
+            <span class="tanker-stat-val tone-green">{formatNumber(moving(), 0)}</span>
+          </div>
+          <div class="tanker-stat">
+            <span class="tanker-stat-key">STOPPED / SLOW</span>
+            <span class="tanker-stat-val">{formatNumber(slow(), 0)}</span>
+          </div>
+          <div class="tanker-stat wide">
+            <span class="tanker-stat-key">POSITION UPDATE</span>
+            <span class="tanker-stat-val small">{updatedLabel()}</span>
+          </div>
+        </div>
+        <ol class="rank-list">
+          <For each={tankers()}>
+            {(row, index) => (
+              <li>
+                <button
+                  type="button"
+                  class="rank-row tanker-row"
+                  classList={{ selected: props.selectedTanker === row.mmsi }}
+                  onClick={() => props.onSelectTanker?.(props.selectedTanker === row.mmsi ? null : row.mmsi)}
+                  title={`Select ${row.name} on the map`}
+                >
+                  <span class="rank-num">{String(index() + 1).padStart(2, '0')}</span>
+                  <span class="rank-main">
+                    <span class="rank-top">
+                      <span class="rank-name">{row.name}</span>
+                      <span class="rank-value">
+                        {row.speed_kn !== null ? `${formatNumber(row.speed_kn, 1)} kn` : 'NO SPEED'}
+                      </span>
+                    </span>
+                    <span class="rank-bar tanker-bar" aria-hidden="true">
+                      <span
+                        style={{
+                          width: `${Math.max(2, Math.min(100, ((row.speed_kn ?? 0) / maxSpeed()) * 100))}%`,
+                        }}
+                      />
+                    </span>
+                    <span class="rank-sub">
+                      {row.type_label} · MMSI {row.mmsi}
+                      {row.course_deg !== null ? ` · ${Math.round(row.course_deg)}°` : ''}
+                      {row.destination ? ` · → ${row.destination}` : ''}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )}
+          </For>
+        </ol>
+      </Show>
+      <div class="intel-footnote">
+        AIS TANKER POSITIONS FROM DIGITRAFFIC (FINTRAFFIC) · COVERAGE LIMITED TO FINNISH WATERWAYS /
+        BALTIC SEA — NOT A GLOBAL AIS PICTURE · GLOBAL CHOKEPOINT TRANSITS ARE IN THE MARITIME TAB ·
+        SPEED ≥ 0.5 KN COUNTED AS UNDERWAY · NO SYNTHETIC VESSELS
       </div>
     </div>
   );

@@ -27,7 +27,7 @@ import { animateTabPane } from '../lib/motion';
 import { searchableCountries } from '../lib/search';
 import { countNewLocalForCountry } from '../lib/watchlist';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
-import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane } from './MarketPanes';
+import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, TankersPane } from './MarketPanes';
 
 export type RightTab =
   | 'ddos'
@@ -37,6 +37,7 @@ export type RightTab =
   | 'provenance'
   | 'news'
   | 'maritime'
+  | 'tankers'
   | 'markets';
 export type DdosDirection = 'origin' | 'target';
 export type DdosLayer = 'L3' | 'L7';
@@ -60,6 +61,8 @@ export interface IntelligencePanelProps {
   onMarketRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
+  selectedTanker: string | null;
+  onSelectTanker: (mmsi: string | null) => void;
   /** Local watchlist and previous-visit time (NEW markers). */
   watchlist: string[];
   onToggleWatch: (cc: string) => void;
@@ -300,6 +303,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.news.length ?? 0 : 0;
   const chokepointCount = () =>
     props.market?.portwatch.status === 'ok' ? props.market.portwatch.data?.length ?? 0 : 0;
+  const tankerCount = () =>
+    props.market?.tankers.status === 'ok' ? props.market.tankers.data?.length ?? 0 : 0;
   const marketQuoteCount = () =>
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.quotes.length ?? 0 : 0;
 
@@ -311,11 +316,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'provenance', label: 'SOURCE', count: provenance().length },
     { id: 'news', label: 'NEWS', count: newsCount() },
     { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
+    { id: 'tankers', label: 'TANKERS', count: tankerCount() },
     { id: 'markets', label: 'MARKETS', count: marketQuoteCount() },
   ]);
 
   const isMarketTab = () =>
-    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'markets';
+    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'tankers' || props.tab === 'markets';
   const headerChip = () => {
     if (isMarketTab()) {
       if (props.market) return { label: 'PUBLIC APIS · LIVE', tone: 'green' };
@@ -1184,6 +1190,24 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             selectedCountry={props.selectedCountry}
             onSelectCountry={props.onLocateCountry}
             lastVisit={props.lastVisit}
+          />
+        </Show>
+
+        <Show when={props.tab === 'tankers'}>
+          <TankersPane
+            market={props.market}
+            loading={props.marketLoading}
+            error={props.marketError}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onMarketRetry}
+            selectedChokepoint={props.selectedChokepoint}
+            onSelectChokepoint={props.onSelectChokepoint}
+            selectedCountry={props.selectedCountry}
+            onSelectCountry={props.onLocateCountry}
+            lastVisit={props.lastVisit}
+            selectedTanker={props.selectedTanker}
+            onSelectTanker={props.onSelectTanker}
           />
         </Show>
 

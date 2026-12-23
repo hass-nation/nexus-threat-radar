@@ -10,15 +10,18 @@ import {
   SNAPSHOT_SOURCE_STALE_AFTER_MS,
   assessFreshness,
   clearMarketCache,
+  fetchAisTankers,
   fetchCoinGeckoQuotes,
   fetchFrankfurterRates,
   fetchMarketOverview,
   fetchMarketOverviewUncached,
   fetchPortWatchChokepoints,
   fetchUsgsEarthquakes,
+  isTankerShipType,
   loadMarketSnapshot,
   localNewsForCountry,
   mapCoinGeckoQuotes,
+  mapDigitrafficTankers,
   mapFrankfurterRates,
   mapPortWatchChokepointCoords,
   mapPortWatchChokepoints,
@@ -30,6 +33,7 @@ import {
   snapshotLocalNewsCounts,
   snapshotSourceHealth,
   snapshotSourceHealthList,
+  tankerTypeLabel,
   type SnapshotQuote,
 } from '../src/lib/marketLive';
 
@@ -46,7 +50,7 @@ function response(status: number, body: unknown): Response {
 }
 
 function stubRoutes(routes: Record<string, Response | (() => Response)>) {
-  const fetchMock = vi.fn(async (input: unknown) => {
+  const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit) => {
     const url = String(input);
     for (const [needle, value] of Object.entries(routes)) {
       if (url.includes(needle)) {
@@ -635,9 +639,117 @@ describe('static market snapshot', () => {
   });
 });
 
+function digitrafficLocations(now: number) {
+  return {
+    dataUpdatedTime: new Date(now - 30_000).toISOString(),
+    features: [
+      { mmsi: 230000001, geometry: { type: 'Point', coordinates: [24.95, 60.15] }, properties: { sog: 12.34, cog: 359.8 } },
+      { mmsi: 230000002, geometry: { type: 'Point', coordinates: [25.5, 60.5] }, properties: { sog: 0, cog: 0 } },
+      { mmsi: 230000003, geometry: { type: 'Point', coordinates: [20.1, 59.9] }, properties: { sog: 8.1, cog: 90 } },
+      { mmsi: 230000004, geometry: { type: 'Point', coordinates: [200, 60] }, properties: { sog: 5, cog: 10 } },
+    ],
+  };
+}
+
+function digitrafficVessels() {
+  return [
+    { mmsi: 230000001, imo: 9876543, name: 'OIL TEST', shipType: 86, destination: 'helsinki' },
+    { mmsi: 230000002, imo: 1234567, name: 'GAS TEST', shipType: 84, destination: null },
+    { mmsi: 230000003, imo: 1111111, name: 'CARGO TEST', shipType: 70, destination: 'turku' },
+    { mmsi: 230000004, imo: 2222222, name: 'BAD POS', shipType: 80, destination: 'kotka' },
+  ];
+}
+
+describe('Digitraffic AIS tankers', () => {
+  it('classifies AIS ship types 80-89 as tankers and labels the main classes', () => {
+    expect(isTankerShipType(80)).toBe(true);
+    expect(isTankerShipType(86)).toBe(true);
+    expect(isTankerShipType(89)).toBe(true);
+    expect(isTankerShipType(79)).toBe(false);
+    expect(isTankerShipType(90)).toBe(false);
+    expect(isTankerShipType(null)).toBe(false);
+    expect(tankerTypeLabel(80)).toBe('Tanker');
+    expect(tankerTypeLabel(84)).toBe('Liquefied gas tanker');
+    expect(tankerTypeLabel(85)).toBe('Chemical tanker');
+    expect(tankerTypeLabel(86)).toBe('Oil tanker');
+  });
+
+  it('joins locations with vessel metadata, keeps only tankers with valid positions and sorts by speed', () => {
+    const rows = mapDigitrafficTankers(digitrafficLocations(NOW), digitrafficVessels());
+    expect(rows.map((row) => row.mmsi)).toEqual(['230000001', '230000002']);
+    expect(rows[0]).toMatchObject({
+      name: 'OIL TEST',
+      ship_type: 86,
+      type_label: 'Oil tanker',
+      lat: 60.15,
+      lon: 24.95,
+      speed_kn: 12.3,
+      course_deg: 359.8,
+      destination: 'HELSINKI',
+      imo: '9876543',
+    });
+    expect(rows[0].observed_at).toBe(NOW - 30_000);
+    expect(rows[1]).toMatchObject({
+      name: 'GAS TEST',
+      type_label: 'Liquefied gas tanker',
+      speed_kn: 0,
+      destination: null,
+    });
+  });
+
+  it('drops malformed payloads instead of inventing positions', () => {
+    expect(mapDigitrafficTankers(null, null)).toEqual([]);
+    expect(mapDigitrafficTankers({ features: 'bad' }, digitrafficVessels())).toEqual([]);
+    expect(mapDigitrafficTankers({ dataUpdatedTime: 'not-a-date', features: [] }, digitrafficVessels())).toEqual([]);
+    const rows = mapDigitrafficTankers(
+      {
+        dataUpdatedTime: new Date(NOW).toISOString(),
+        features: [{ mmsi: 230000001, geometry: { coordinates: [NaN, 60] }, properties: {} }],
+      },
+      digitrafficVessels(),
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('fetches locations and vessels directly with the Digitraffic user header', async () => {
+    const fetchMock = stubRoutes({
+      'meri.digitraffic.fi/api/ais/v1/locations': response(200, digitrafficLocations(NOW)),
+      'meri.digitraffic.fi/api/ais/v1/vessels': response(200, digitrafficVessels()),
+    });
+    const result = await fetchAisTankers(NOW);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/locations'))).toBe(true);
+    for (const call of fetchMock.mock.calls) {
+      const init = call[1] as RequestInit | undefined;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers['Digitraffic-User']).toBe('nexus-threat-radar');
+    }
+    expect(result.status).toBe('ok');
+    expect(result.source).toBe('digitraffic_ais');
+    expect(result.source_name).toContain('Digitraffic');
+    expect(result.data?.length).toBe(2);
+    expect(result.observed_at).toBe(NOW - 30_000);
+    expect(result.freshness.state).toBe('live');
+  });
+
+  it('returns an error result when a Digitraffic endpoint fails', async () => {
+    stubRoutes({
+      'meri.digitraffic.fi/api/ais/v1/locations': response(503, {}),
+      'meri.digitraffic.fi/api/ais/v1/vessels': response(200, digitrafficVessels()),
+    });
+    const result = await fetchAisTankers(NOW);
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('HTTP 503');
+    expect(result.data).toBeNull();
+    expect(result.freshness.state).toBe('unavailable');
+  });
+});
+
 describe('market overview', () => {
   const routes = () => ({
     'services9.arcgis.com': response(200, portwatchPayload()),
+    'meri.digitraffic.fi/api/ais/v1/locations': response(200, digitrafficLocations(NOW)),
+    'meri.digitraffic.fi/api/ais/v1/vessels': response(200, digitrafficVessels()),
     'api.frankfurter.dev': response(200, {
       base: 'USD',
       date: '2026-12-18',
@@ -654,7 +766,7 @@ describe('market overview', () => {
     'data/market-snapshot.json': response(200, snapshotPayload(NOW - 60_000)),
   });
 
-  it('combines all five sources and keeps failures isolated', async () => {
+  it('combines all public sources and keeps failures isolated', async () => {
     const isolated = routes();
     stubRoutes({ ...isolated, 'api.coingecko.com': () => response(429, {}) });
     const overview = await fetchMarketOverviewUncached(NOW);
@@ -664,6 +776,8 @@ describe('market overview', () => {
     expect(overview.frankfurter.status).toBe('ok');
     expect(overview.usgs.status).toBe('ok');
     expect(overview.snapshot.status).toBe('ok');
+    expect(overview.tankers.status).toBe('ok');
+    expect(overview.tankers.data?.length).toBe(2);
     expect(overview.coingecko.status).toBe('error');
     expect(overview.coingecko.error).toContain('HTTP 429');
     expect(overview.coingecko.freshness.state).toBe('unavailable');
@@ -674,13 +788,14 @@ describe('market overview', () => {
     const first = await fetchMarketOverview(NOW);
     const second = await fetchMarketOverview(NOW + 1_000);
     expect(second).toBe(first);
-    // Five sources; PortWatch makes two requests (transits and coordinates).
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    // PortWatch makes two requests (transits and coordinates) and
+    // Digitraffic two (AIS locations and vessel metadata): 8 in total.
+    expect(fetchMock).toHaveBeenCalledTimes(8);
     await fetchMarketOverview(NOW + MARKET_CACHE_MS + 1);
-    expect(fetchMock).toHaveBeenCalledTimes(12);
+    expect(fetchMock).toHaveBeenCalledTimes(16);
     clearMarketCache();
     await fetchMarketOverview(NOW + 10);
-    expect(fetchMock).toHaveBeenCalledTimes(18);
+    expect(fetchMock).toHaveBeenCalledTimes(24);
   });
 
   it('records a missing snapshot without breaking other sources', async () => {

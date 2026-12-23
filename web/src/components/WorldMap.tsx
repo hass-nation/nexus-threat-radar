@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { formatNumber, formatValue, fmtUtcCompact } from '../lib/format';
-import type { ChokepointTransit, EarthquakeEvent } from '../lib/marketLive';
+import type { ChokepointTransit, EarthquakeEvent, TankerPosition } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import {
   baseMapView,
@@ -31,6 +31,11 @@ export interface WorldMapProps {
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
   onSelectQuake?: (id: string) => void;
+  /** Live AIS tanker positions (Digitraffic, Finnish waterways) for the TANKERS layer. */
+  tankers?: TankerPosition[];
+  showTankers?: boolean;
+  selectedTanker?: string | null;
+  onSelectTanker?: (mmsi: string | null) => void;
   /** Restored share link map box; ignored when absent. */
   initialView?: MapView | null;
   /** Called (debounced) when the map box changes so the URL can follow. */
@@ -390,6 +395,20 @@ export function WorldMap(props: WorldMapProps) {
     }));
   });
 
+  const tankerMarkers = createMemo(() => {
+    if (props.showTankers === false) return [];
+    const rows = (props.tankers ?? []).filter(
+      (row) =>
+        Number.isFinite(row.lat) &&
+        Number.isFinite(row.lon) &&
+        row.lat >= -90 &&
+        row.lat <= 90 &&
+        row.lon >= -180 &&
+        row.lon <= 180,
+    );
+    return rows.slice(0, 200);
+  });
+
   const labelSize = () => (9.5 * view().w) / 760;
 
   // Country name labels: Natural Earth label points where available, polygon
@@ -716,6 +735,19 @@ export function WorldMap(props: WorldMapProps) {
     setHover({ title: `M${marker.magnitude.toFixed(1)} · EARTHQUAKE`, lines: quakeLines(marker), ...cardPosition(ev) });
   }
 
+  function hoverTanker(ev: MouseEvent, marker: TankerPosition): void {
+    if (drag) return;
+    const lines = [
+      `${marker.type_label} · MMSI ${marker.mmsi}`,
+      marker.speed_kn !== null
+        ? `${formatNumber(marker.speed_kn, 1)} kn${marker.course_deg !== null ? ` · course ${Math.round(marker.course_deg)}°` : ''}`
+        : 'Speed not reported',
+    ];
+    if (marker.destination) lines.push(`DEST ${marker.destination}`);
+    lines.push('Digitraffic AIS · Finnish waterways (Baltic Sea)');
+    setHover({ title: marker.name, lines, ...cardPosition(ev) });
+  }
+
   function focusQuake(marker: QuakeMarker): void {
     const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
     setHover({
@@ -735,7 +767,7 @@ export function WorldMap(props: WorldMapProps) {
         preserveAspectRatio="xMidYMid meet"
         role="application"
         tabindex="0"
-        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, and amber markers sized by USGS earthquake magnitude. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
+        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, amber markers sized by USGS earthquake magnitude, and violet tanker glyphs for live AIS tanker positions. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -915,6 +947,42 @@ export function WorldMap(props: WorldMapProps) {
                       onBlur={() => setHover(null)}
                       onPointerMove={(ev) => hoverQuake(ev, marker)}
                       onPointerLeave={() => setHover(null)}
+                    />
+                  </g>
+                );
+              }}
+            </For>
+          </g>
+        </Show>
+
+        <Show when={tankerMarkers().length > 0}>
+          <g class="map-tankers" aria-label="Live AIS tankers">
+            <For each={tankerMarkers()}>
+              {(marker) => {
+                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
+                const markerScale = view().w / MAP_WIDTH;
+                const heading = marker.course_deg ?? 0;
+                return (
+                  <g>
+                    <circle
+                      class="map-tanker-hit"
+                      cx={x}
+                      cy={y}
+                      r={6.5 * markerScale}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        if (suppressClick) return;
+                        props.onSelectTanker?.(marker.mmsi);
+                      }}
+                      onPointerMove={(ev) => hoverTanker(ev, marker)}
+                      onPointerLeave={() => setHover(null)}
+                    />
+                    <path
+                      class="map-tanker"
+                      classList={{ selected: props.selectedTanker === marker.mmsi }}
+                      d="M0 -1.12 L0.42 -0.34 L0.4 0.76 L0 1.05 L-0.4 0.76 L-0.42 -0.34 Z"
+                      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${heading.toFixed(0)}) scale(${(markerScale * 5.6).toFixed(2)})`}
+                      pointer-events="none"
                     />
                   </g>
                 );
