@@ -1459,7 +1459,7 @@ export function App() {
           />
         </aside>
 
-        <section class="col-center" aria-label="Global observatory">
+        <section class="col-center" aria-label="Global observatory" tabindex="0">
           <GlobeViewport
             overview={overview()}
             dataState={effectiveDataState()}

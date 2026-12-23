@@ -582,6 +582,10 @@ kbd {
 .col-center > * {
   flex: 0 0 auto;
 }
+.col-center:focus-visible {
+  outline: 1px solid var(--green);
+  outline-offset: -2px;
+}
 
 .col-right {
   min-width: 0;
@@ -1160,9 +1164,9 @@ kbd {
 /* Alert panel ------------------------------------------------------------- */
 .alert-panel {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 0 0;
   flex-direction: column;
-  min-height: 0;
+  min-height: 420px;
 }
 
 .alert-head-meta {
@@ -1321,7 +1325,6 @@ kbd {
   flex-direction: column;
   gap: 4px;
   min-height: 96px;
-  max-height: 220px;
   margin-top: 7px;
   padding-right: 2px;
   overflow-y: auto;
@@ -1511,7 +1514,6 @@ kbd {
   position: relative;
   flex: 0 0 auto;
   height: clamp(280px, 40vh, 520px);
-  min-height: 280px;
   overflow: hidden;
   border: 1px solid rgba(125, 255, 154, 0.24);
   background:
@@ -3555,11 +3557,9 @@ kbd {
     overflow: visible;
   }
   .col-center {
+    min-height: 640px;
     padding-right: 0;
     overflow: visible;
-  }
-  .col-center {
-    min-height: 640px;
   }
   .col-right {
     grid-column: 1 / -1;

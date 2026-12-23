@@ -105,8 +105,9 @@ offline.
 - **Watchlist, presets & offline**: the watchlist, last-visit time and saved
   alert presets live in `localStorage`. In production builds a service worker
   caches the app shell and the last good `/data/` files (snapshot, history,
-  centroids), so an offline reload shows the last view with its normal stale
-  labels; cross-origin live feeds are never cached.
+  centroids), so an offline reload shows the last view with cached snapshot
+  data and honest source labels (`LIVE SOURCES UNREACHABLE` in live public
+  mode); cross-origin live feeds are never cached.
 
 Keyboard shortcuts are ignored while typing in inputs, textareas, selects or
 contenteditable fields:
@@ -215,10 +216,14 @@ benchmark harness.
 - CSS is one hand-written stylesheet (`src/styles.css`), no Tailwind or UI kit,
   no remote fonts or assets. Palette: phosphor green `#7dff9a`, amber `#ffb84a`,
   crimson `#ff3b5c` on near-black `#020504`.
-- CSS `@media` breakpoints: ≤1320 px tightens the grid; ≤1180 px stacks the
-  centre/right columns into a scrolling page; ≤860 px uses a single column with
-  the globe first; ≤560 px compacts controls. `prefers-reduced-motion` disables
-  animations.
+- CSS `@media` breakpoints: above 1180 px the centre column scrolls below the
+  globe (the globe keeps a 280–520 px height) and the left column scrolls below
+  its panels; the centre column is focusable (Tab) so keyboard users can scroll
+  to the charts. ≤1320 px tightens the grid; ≤1180 px stacks the centre/right
+  columns into a scrolling page; ≤860 px uses a single column with the globe
+  first, the feeds and country dossier before alert rules, and the map zoom
+  buttons above the legend; ≤760 px uses two chart columns; ≤560 px compacts
+  controls. `prefers-reduced-motion` disables animations.
 
 ## Build output notes
 
@@ -227,7 +232,7 @@ DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 console is first opened, so the initial terminal loads without them. The SQL
 console component and its DuckDB JS wrapper are also code-split: `SqlConsole`
 is a separate ~209 kB chunk (~50 kB gzip) loaded on first open. The main
-application bundle is ~1,391 kB (~450 kB gzip), including the Natural Earth
+application bundle is ~1,398 kB (~452 kB gzip), including the Natural Earth
 1:50m country polygons (flat map, globe borders and click picking), GSAP and
 Lenis. Vanta.js (~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with
 dynamic imports in separate chunks after first paint, so they do not block the
