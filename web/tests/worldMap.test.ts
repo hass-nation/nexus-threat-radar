@@ -129,18 +129,26 @@ describe('tilted perspective projection', () => {
     const tilt = getMapCountries('tilt');
     expect(tilt.length).toBe(atlas.length);
     expect(tilt).toBe(getMapCountries('tilt'));
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
     for (const country of tilt) {
       expect(country.path.startsWith('M')).toBe(true);
       expect(country.path.includes('NaN')).toBe(false);
       const values = country.path.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
       expect(values.length % 2).toBe(0);
       for (let i = 0; i < values.length; i += 2) {
-        expect(values[i]).toBeGreaterThanOrEqual(0);
-        expect(values[i]).toBeLessThanOrEqual(MAP_WIDTH);
-        expect(values[i + 1]).toBeGreaterThanOrEqual(0);
-        expect(values[i + 1]).toBeLessThanOrEqual(MAP_HEIGHT);
+        minX = Math.min(minX, values[i]);
+        maxX = Math.max(maxX, values[i]);
+        minY = Math.min(minY, values[i + 1]);
+        maxY = Math.max(maxY, values[i + 1]);
       }
     }
+    expect(minX).toBeGreaterThanOrEqual(0);
+    expect(maxX).toBeLessThanOrEqual(MAP_WIDTH);
+    expect(minY).toBeGreaterThanOrEqual(0);
+    expect(maxY).toBeLessThanOrEqual(MAP_HEIGHT);
     const atlasLines = getMapGraticule();
     const tiltLines = getMapGraticule('tilt');
     expect(tiltLines.length).toBe(atlasLines.length);

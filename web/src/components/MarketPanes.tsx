@@ -358,7 +358,7 @@ export function NewsPane(props: MarketPaneProps) {
             The scheduled snapshot has local headlines for 174 countries. Countries with a Google
             News edition show local headlines in the local language; other countries in the
             snapshot show recent Google News search results that mention the country. Pick a
-            country to highlight it on the map; click a country on the flat map or 3D globe to show
+            country to highlight it on the map; click a country on a map or the 3D globe to show
             its local headlines here. Countries without snapshot rows show NO LOCAL NEWS.
           </p>
           <Show

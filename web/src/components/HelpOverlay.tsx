@@ -10,7 +10,7 @@ export interface HelpOverlayProps {
 const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/⌘ + K  ·  :', action: 'Open command palette' },
   { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click; arrows orbit, + / − zoom, 0 reset)' },
-  { keys: 'Map arrows', action: 'In the flat map: arrows pan, + / − zoom, 0 reset, pinch on touch' },
+  { keys: 'Map arrows', action: 'In the flat or tilted map: arrows pan, + / − zoom, 0 reset, pinch on touch' },
   { keys: '1', action: 'Open DDoS & geographic concentration feed' },
   { keys: '2', action: 'Open IODA outage alerts feed' },
   { keys: '3', action: 'Open BGP routing events feed' },

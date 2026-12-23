@@ -253,7 +253,6 @@ export function GlobeViewport(props: GlobeViewportProps) {
       classList={{
         'is-synthetic': props.syntheticActive || props.benchmarkRunning,
         'is-replay': props.usingReplay,
-        'is-tilt': activeView() === 'tilt',
       }}
       tabindex="0"
       aria-label="Interactive world map, tilted perspective map and 3D Earth with aggregate telemetry overlays. Click a country on a map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view."
@@ -301,6 +300,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
               type="button"
               classList={{ active: activeView() === 'map' }}
               aria-pressed={activeView() === 'map'}
+              title="Flat atlas map"
               onClick={() => props.onViewMode('map')}
             >
               MAP
@@ -309,6 +309,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
               type="button"
               classList={{ active: activeView() === 'tilt' }}
               aria-pressed={activeView() === 'tilt'}
+              title="Tilted perspective map"
               onClick={() => props.onViewMode('tilt')}
             >
               TILT
@@ -317,6 +318,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
               type="button"
               classList={{ active: activeView() === 'globe' }}
               aria-pressed={activeView() === 'globe'}
+              title="3D globe"
               onClick={() => props.onViewMode('globe')}
             >
               GLOBE

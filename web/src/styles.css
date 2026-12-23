@@ -4766,10 +4766,3 @@ kbd {
     display: none !important;
   }
 }
-
-/* Tilted perspective map: a faint horizon glow behind the pitched map plane. */
-.globe-viewport.is-tilt {
-  background:
-    radial-gradient(ellipse 90% 70% at 50% 78%, rgba(18, 78, 60, 0.45) 0%, rgba(3, 14, 11, 0.25) 55%, transparent 80%),
-    #020706;
-}
