@@ -318,8 +318,12 @@ export function App() {
     if (syntheticActive() || benchmarkRunning()) return { label: 'SYNTHETIC BENCHMARK', tone: 'red' };
     if (usingReplay()) return { label: 'REPLAY BUFFER', tone: 'amber' };
     if (STATIC_DEMO) return { label: 'SYNTHETIC DEMO', tone: 'amber' };
+    if (LIVE_PUBLIC) {
+      return gatewayError()
+        ? { label: 'LIVE SOURCES UNREACHABLE', tone: 'red' }
+        : { label: 'LIVE PUBLIC FEED', tone: 'green' };
+    }
     if (gatewayError()) return { label: 'GATEWAY OFFLINE', tone: 'red' };
-    if (LIVE_PUBLIC) return { label: 'LIVE PUBLIC FEED', tone: 'green' };
     const ov = liveOverview();
     if (!ov) return { label: 'CONNECTING', tone: 'dim' };
     switch (ov.data_state) {

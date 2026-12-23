@@ -187,7 +187,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
 
   const modeLabel = () => {
     if (props.syntheticActive || props.benchmarkRunning) return 'SYNTHETIC BENCHMARK';
-    if (props.gatewayError) return 'GATEWAY OFFLINE';
+    if (props.gatewayError) return LIVE_PUBLIC ? 'LIVE SOURCES UNREACHABLE' : 'GATEWAY OFFLINE';
     if (props.usingReplay) return 'REPLAY // HISTORICAL OBSERVATIONS';
     switch (props.dataState) {
       case 'live':
@@ -213,7 +213,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
   const modeSub = () => {
     if (props.syntheticActive || props.benchmarkRunning) return 'Procedural GPU primitives only · no live telemetry data';
     if (props.usingReplay) return 'Stored historical snapshots · live polling continues in background';
-    if (props.gatewayError) return 'Awaiting gateway /api/v1 · retrying automatically';
+    if (props.gatewayError) {
+      return LIVE_PUBLIC
+        ? 'Live public APIs unreachable · retrying automatically'
+        : 'Awaiting gateway /api/v1 · retrying automatically';
+    }
     switch (props.dataState) {
       case 'live':
         return LIVE_PUBLIC
@@ -470,10 +474,14 @@ export function GlobeViewport(props: GlobeViewportProps) {
 
       <Show when={showGatewayOffline()}>
         <div class="globe-callout tone-red" role="status">
-          <div class="callout-title">GATEWAY OFFLINE — RETRYING</div>
+          <div class="callout-title">
+            {LIVE_PUBLIC ? 'LIVE SOURCES UNREACHABLE — RETRYING' : 'GATEWAY OFFLINE — RETRYING'}
+          </div>
           <div class="callout-note">
-            {props.gatewayError}. Confirm nexus-gateway listens on 127.0.0.1:8080. The globe shows geometry only; no telemetry is
-            invented.
+            {props.gatewayError}.{' '}
+            {LIVE_PUBLIC
+              ? 'Check your network connection. Cached snapshot data stays available; the globe shows geometry only and no telemetry is invented.'
+              : 'Confirm nexus-gateway listens on 127.0.0.1:8080. The globe shows geometry only; no telemetry is invented.'}
           </div>
         </div>
       </Show>

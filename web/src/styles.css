@@ -198,6 +198,7 @@ kbd {
 .app {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 8px;
   height: 100vh;
@@ -430,10 +431,15 @@ kbd {
   font-size: 8px;
 }
 
+.topbar > * {
+  min-width: 0;
+}
 .top-actions {
   display: flex;
   align-items: center;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 5px;
   margin-left: auto;
 }
@@ -554,12 +560,27 @@ kbd {
   overflow-y: auto;
 }
 
+/* Stacked panels keep their natural height; the column scrolls instead of
+   shrinking panels until their content overlaps the next one. */
+.col-left > * {
+  flex-shrink: 0;
+}
+
 .col-center {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   min-height: 0;
+  padding-right: 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The globe is the anchor of the centre column. Fixed children keep their
+   height and the column scrolls below the globe on short viewports. */
+.col-center > * {
+  flex: 0 0 auto;
 }
 
 .col-right {
@@ -1139,7 +1160,7 @@ kbd {
 /* Alert panel ------------------------------------------------------------- */
 .alert-panel {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   flex-direction: column;
   min-height: 0;
 }
@@ -1300,6 +1321,7 @@ kbd {
   flex-direction: column;
   gap: 4px;
   min-height: 96px;
+  max-height: 220px;
   margin-top: 7px;
   padding-right: 2px;
   overflow-y: auto;
@@ -1487,8 +1509,9 @@ kbd {
 /* Globe viewport ---------------------------------------------------------- */
 .globe-viewport {
   position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
+  height: clamp(280px, 40vh, 520px);
+  min-height: 280px;
   overflow: hidden;
   border: 1px solid rgba(125, 255, 154, 0.24);
   background:
@@ -3532,6 +3555,10 @@ kbd {
     overflow: visible;
   }
   .col-center {
+    padding-right: 0;
+    overflow: visible;
+  }
+  .col-center {
     min-height: 640px;
   }
   .col-right {
@@ -3555,7 +3582,7 @@ kbd {
 
 @media (max-width: 760px) {
   .charts-stack {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -3593,6 +3620,13 @@ kbd {
   .col-center {
     order: -1;
     min-height: 540px;
+  }
+  /* Keep the feeds and country dossier above the alert rules on phones. */
+  .col-left {
+    order: 1;
+  }
+  .col-right {
+    order: 0;
   }
   .col-center .globe-viewport {
     min-height: 420px;
@@ -4328,7 +4362,7 @@ kbd {
 }
 
 .now-strip {
-  margin: 8px 0 0;
+  margin: 0;
   padding: 7px 9px 8px;
   border: 1px solid var(--line-soft);
   background: rgba(2, 10, 7, 0.62);
@@ -4643,6 +4677,12 @@ kbd {
   }
   .watch-name {
     font-size: 9px;
+  }
+  /* Keep the map zoom buttons clear of the legend on narrow screens. */
+  .map-zoom-controls {
+    top: 140px;
+    right: 10px;
+    bottom: auto;
   }
 }
 
