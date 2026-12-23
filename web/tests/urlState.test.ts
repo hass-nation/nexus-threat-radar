@@ -16,7 +16,8 @@ const EMPTY = {
   view: null,
   chokepoints: null,
   quakes: null,
-  tankers: null,
+  vessels: null,
+  hazards: null,
   map: null,
   globe: null,
   compare: null,
@@ -79,13 +80,26 @@ describe('parseUrlState', () => {
     expect(buildUrlSearch({ country: null, tab: null, view: 'map' }, '?view=flights')).toBe('');
   });
 
-  it('parses and builds the tankers layer flag and tab', () => {
-    expect(parseUrlState('?tankers=0').tankers).toBe(false);
-    expect(parseUrlState('?tankers=1').tankers).toBe(true);
-    expect(parseUrlState('?tankers=yes').tankers).toBeNull();
-    expect(buildUrlSearch({ country: null, tab: null, tankers: false }, '')).toBe('?tankers=0');
-    expect(buildUrlSearch({ country: null, tab: null, tankers: true }, '')).toBe('');
-    expect(parseUrlState('?tab=tankers').tab).toBe('tankers');
+  it('parses and builds the vessels and hazards layer flags and tabs', () => {
+    expect(parseUrlState('?vessels=0').vessels).toBe(false);
+    expect(parseUrlState('?vessels=1').vessels).toBe(true);
+    expect(parseUrlState('?vessels=yes').vessels).toBeNull();
+    expect(parseUrlState('?hazards=0').hazards).toBe(false);
+    expect(parseUrlState('?hazards=1').hazards).toBe(true);
+    expect(parseUrlState('?hazards=yes').hazards).toBeNull();
+    // Legacy tankers parameters still parse and are rewritten as vessels.
+    expect(parseUrlState('?tankers=0').vessels).toBe(false);
+    expect(parseUrlState('?tankers=1').vessels).toBe(true);
+    expect(buildUrlSearch({ country: null, tab: null, vessels: false }, '')).toBe('?vessels=0');
+    expect(buildUrlSearch({ country: null, tab: null, vessels: false }, '?tankers=0')).toBe(
+      '?vessels=0',
+    );
+    expect(buildUrlSearch({ country: null, tab: null, vessels: true, hazards: true }, '')).toBe('');
+    expect(buildUrlSearch({ country: null, tab: null, hazards: false }, '')).toBe('?hazards=0');
+    expect(parseUrlState('?tab=vessels').tab).toBe('vessels');
+    expect(parseUrlState('?tab=tankers').tab).toBe('vessels');
+    expect(parseUrlState('?tab=hazards').tab).toBe('hazards');
+    expect(parseUrlState('?tab=space').tab).toBe('space');
   });
 
   it('ignores invalid view, layer, compare, query and source values', () => {
@@ -204,6 +218,8 @@ describe('buildUrlSearch', () => {
       view: 'globe',
       chokepoints: false,
       quakes: false,
+      vessels: false,
+      hazards: false,
       map: { x: 100, y: 50, w: 500, h: 250 },
       globe: { yaw: 0.4, pitch: 0.2, distance: 2.5 },
       compare: 'FR',
@@ -217,6 +233,8 @@ describe('buildUrlSearch', () => {
     expect(state.view).toBe('globe');
     expect(state.chokepoints).toBe(false);
     expect(state.quakes).toBe(false);
+    expect(state.vessels).toBe(false);
+    expect(state.hazards).toBe(false);
     expect(state.map).toEqual({ x: 100, y: 50, w: 500, h: 250 });
     expect(state.globe!.yaw).toBeCloseTo(0.4, 2);
     expect(state.globe!.pitch).toBeCloseTo(0.2, 2);
@@ -234,6 +252,8 @@ describe('buildUrlSearch', () => {
       view: null,
       chokepoints: true,
       quakes: true,
+      vessels: true,
+      hazards: true,
       map: { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT },
       globe: { yaw: 0.18, pitch: 0.27, distance: 2.72 },
       compare: null,
@@ -246,7 +266,7 @@ describe('buildUrlSearch', () => {
 
   it('removes view parameters when they are cleared', () => {
     const previous =
-      '?view=globe&choke=0&quakes=0&tankers=0&map=0,0,500&cam=10,10,2.5&compare=FR&rules=4,3600,1,1,1,1&q=oil&src=bbc';
+      '?view=globe&choke=0&quakes=0&vessels=0&hazards=0&tankers=0&map=0,0,500&cam=10,10,2.5&compare=FR&rules=4,3600,1,1,1,1&q=oil&src=bbc';
     expect(buildUrlSearch({ country: null, tab: null }, previous)).toBe('');
   });
 });

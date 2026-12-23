@@ -126,7 +126,7 @@ function market(now: number): MarketOverview {
     generated_at: now,
     notice: 'test notice',
     portwatch: okResult([], null, MARKET_STALE_AFTER_MS.portwatch),
-    tankers: okResult([], null, MARKET_STALE_AFTER_MS.tankers, 'digitraffic_ais'),
+    vessels: okResult([], null, MARKET_STALE_AFTER_MS.vessels, 'digitraffic_ais'),
     frankfurter: okResult([], null, MARKET_STALE_AFTER_MS.frankfurter, 'frankfurter'),
     coingecko: okResult(
       [

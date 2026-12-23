@@ -19,7 +19,9 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: '5', action: 'Open news headlines (scheduled snapshot)' },
   { keys: '6', action: 'Open maritime chokepoints & USGS earthquakes' },
   { keys: '7', action: 'Open markets, crypto & FX' },
-  { keys: '8', action: 'Open live AIS tanker activity (Digitraffic, Baltic Sea)' },
+  { keys: '8', action: 'Open live AIS vessels of all classes (Digitraffic, Baltic Sea)' },
+  { keys: 'H', action: 'Open global disaster alerts and natural events (GDACS, NASA EONET)' },
+  { keys: 'K', action: 'Open space weather (NOAA SWPC: Kp, solar wind, alerts)' },
   { keys: '9', action: 'Open the flights board (OpenSky snapshot on a Mollweide map)' },
   { keys: 'R', action: 'Load or exit historical replay' },
   { keys: '[  /  ]', action: 'Step replay backward / forward' },
@@ -113,31 +115,33 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   BGP hijack/leak event feed is configured. NEXUS does not independently verify source reports.
                 </li>
                 <li>
-                  <b>Markets, maritime & news:</b> IMF PortWatch chokepoint transits, live AIS tanker positions from Digitraffic
-                  (Fintraffic; Finnish waterways / Baltic Sea only), Frankfurter (ECB) rates, CoinGecko
-                  crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. Tanker-class vessels are AIS ship
-                  types 80–89 (oil, chemical and gas tankers) and appear as violet glyphs when the TANKERS layer is on. The
-                  FLIGHTS view is a separate Mollweide-projection board that draws every aircraft in the OpenSky Network
-                  global snapshot; a GitHub Actions job writes that snapshot every 20 minutes because OpenSky blocks direct
-                  browser requests. It is a periodic snapshot, not real-time tracking, and it covers only aircraft OpenSky
-                  reports. Fed, ECB and U.S. EIA RSS, BBC
-                  News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,
-                  U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub
-                  Actions. Local news covers the 174 countries in the Natural Earth label-point list: a Google News
-                  local edition where one exists, otherwise a Google News search for the country name. Countries
-                  without snapshot rows show NO LOCAL NEWS. News and the map are linked both ways: the country
-                  picker highlights the country on the map, clicking a country on the flat map, the tilted map or the 3D globe shows
-                  its local headlines (in the NEWS tab the tab stays open), and every headline with a known country
-                  has a MAP button. The flat map uses Natural Earth 1:50m polygons with borders and country labels
-                  (237 countries with an ISO code); the tilted map shows the same polygons in a pitched perspective with
-                  the same layers, picking, pan and zoom; the 3D globe uses the same 1:50m coastlines and borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby
-                  earthquakes and chokepoints, a side-by-side compare and a printable dossier; it can copy or
-                  download a brief of the selected country. The whole view (country, tab, map, tilt, globe or flights, layers,
-                  map box, globe camera, compare, alert rules, news text and source filter) is kept in the URL
-                  so a view can be shared with “Copy link to this view” in the command palette; defaults are
-                  omitted. A production build also registers a service worker that keeps the last view
-                  available offline; live cross-origin feeds are never cached. A failed source keeps its last good rows
-                  and is marked ERROR. Dated daily prints show their quote date. Informational only — not investment
+                  <b>Markets, maritime, hazards & space weather:</b> IMF PortWatch chokepoint transits, live AIS vessel positions
+                  of all ship types from Digitraffic (Fintraffic; Finnish waterways / Baltic Sea only), Frankfurter (ECB) rates,
+                  CoinGecko crypto and USGS M≥4.5 earthquakes are fetched directly by your browser. AIS ship types map to vessel
+                  classes (tanker, cargo, passenger, tug, service, fishing, pleasure, other) and appear as class-coloured glyphs
+                  when the VESSELS layer is on; the VESSELS tab filters by class. GDACS disaster alerts and NASA EONET natural
+                  events are fetched directly and appear as diamonds and dots when the HAZARDS layer is on. NOAA SWPC space
+                  weather (Kp, Dst, solar wind, F10.7 flux, alerts) is fetched directly in the SPACE tab. Open-Meteo current
+                  weather and air quality are fetched for the selected country label point in the COUNTRY tab. The FLIGHTS view is
+                  a separate Mollweide-projection board that draws every aircraft in the OpenSky Network global snapshot; a GitHub
+                  Actions job writes that snapshot every 20 minutes because OpenSky blocks direct browser requests. It is a
+                  periodic snapshot, not real-time tracking, and it covers only aircraft OpenSky reports. Fed, ECB and U.S. EIA
+                  RSS, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News country headlines, EIA oil spot,
+                  U.S. Treasury yields and Cboe VIX come from a static snapshot refreshed every 30 minutes by GitHub Actions.
+                  Local news covers the 174 countries in the Natural Earth label-point list: a Google News local edition where
+                  one exists, otherwise a Google News search for the country name. Countries without snapshot rows show NO LOCAL
+                  NEWS. News and the map are linked both ways: the country picker highlights the country on the map, clicking a
+                  country on the flat map, the tilted map or the 3D globe shows its local headlines (in the NEWS tab the tab stays
+                  open), and every headline with a known country has a MAP button. The flat map uses Natural Earth 1:50m polygons
+                  with borders and country labels (237 countries with an ISO code); the tilted map shows the same polygons in a
+                  pitched perspective with the same layers, picking, pan and zoom; the 3D globe uses the same 1:50m coastlines and
+                  borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby earthquakes and
+                  chokepoints, a side-by-side compare and a printable dossier; it can copy or download a brief of the selected
+                  country. The whole view (country, tab, map, tilt, globe or flights, layers, map box, globe camera, compare,
+                  alert rules, news text and source filter) is kept in the URL so a view can be shared with “Copy link to this
+                  view” in the command palette; defaults are omitted. A production build also registers a service worker that
+                  keeps the last view available offline; live cross-origin feeds are never cached. A failed source keeps its last
+                  good rows and is marked ERROR. Dated daily prints show their quote date. Informational only — not investment
                   advice.
                 </li>
                 <li>

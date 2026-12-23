@@ -34,6 +34,15 @@ import {
 import { getHealth, getMeta, getOverview, getReplay, LIVE_PUBLIC, STATIC_DEMO } from './lib/api';
 import { fmtAge, fmtUtcCompact, isHttpUrl } from './lib/format';
 import { loadFlightSnapshot, type FlightSnapshot } from './lib/flights';
+import { getCountryCenter } from './lib/countryGeometry';
+import {
+  fetchCountryWeather,
+  fetchHazardOverview,
+  fetchSpaceWeather,
+  type CountryWeather,
+  type HazardOverview,
+  type SpaceWeather,
+} from './lib/environment';
 import { loadMarketHistory, type MarketHistory } from './lib/history';
 import {
   clearMarketCache,
@@ -104,6 +113,9 @@ const STREAM_REFETCH_MS = 350;
 const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SYNTHETIC_PRIMITIVES = 100_000;
 const DIAG_LIMIT = 40;
+const HAZARDS_POLL_MS = 5 * 60_000;
+const SPACE_POLL_MS = 2 * 60_000;
+const WEATHER_CACHE_MS = 10 * 60_000;
 
 type Tone = 'green' | 'amber' | 'red' | 'dim' | 'violet';
 
@@ -197,11 +209,24 @@ export function App() {
   const [historyLoading, setHistoryLoading] = createSignal(true);
   const [showChokepoints, setShowChokepoints] = createSignal(initialUrl.chokepoints ?? true);
   const [showQuakes, setShowQuakes] = createSignal(initialUrl.quakes ?? true);
-  const [showTankers, setShowTankers] = createSignal(initialUrl.tankers ?? true);
+  const [showVessels, setShowVessels] = createSignal(initialUrl.vessels ?? true);
+  const [showHazards, setShowHazards] = createSignal(initialUrl.hazards ?? true);
   const [selectedChokepoint, setSelectedChokepoint] = createSignal<string | null>(null);
-  const [selectedTanker, setSelectedTanker] = createSignal<string | null>(null);
+  const [selectedVessel, setSelectedVessel] = createSignal<string | null>(null);
   const [flights, setFlights] = createSignal<MarketSourceResult<FlightSnapshot> | null>(null);
   const [flightsLoading, setFlightsLoading] = createSignal(false);
+  /* Environment feeds (hazards, space weather, country weather) */
+  const [hazards, setHazards] = createSignal<HazardOverview | null>(null);
+  const [hazardsLoading, setHazardsLoading] = createSignal(true);
+  const [space, setSpace] = createSignal<MarketSourceResult<SpaceWeather> | null>(null);
+  const [spaceLoading, setSpaceLoading] = createSignal(true);
+  const [countryWeather, setCountryWeather] = createSignal<{
+    cc: string;
+    result: MarketSourceResult<CountryWeather>;
+  } | null>(
+    null,
+  );
+  const [countryWeatherLoading, setCountryWeatherLoading] = createSignal(false);
 
   /* Replay */
   const [replayActive, setReplayActive] = createSignal(false);
@@ -237,6 +262,8 @@ export function App() {
   let pollTimer: number | undefined;
   let marketTimer: number | undefined;
   let flightsTimer: number | undefined;
+  let hazardsTimer: number | undefined;
+  let spaceTimer: number | undefined;
   let refetchTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false;
@@ -246,6 +273,11 @@ export function App() {
   let lastStreamDiag = '';
   let replayRequest = 0;
   let flightsRequest = 0;
+  let weatherRequest = 0;
+  const weatherCache = new Map<
+    string,
+    { at: number; result: MarketSourceResult<CountryWeather> }
+  >();
 
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
@@ -266,10 +298,26 @@ export function App() {
     const result = market()?.portwatch;
     return result?.status === 'ok' && result.data ? result.data : [];
   });
-  const marketTankers = createMemo(() => {
-    const result = market()?.tankers;
+  const marketVessels = createMemo(() => {
+    const result = market()?.vessels;
     return result?.status === 'ok' && result.data ? result.data : [];
   });
+  const hazardDisasters = createMemo(() => {
+    const result = hazards()?.gdacs;
+    return result?.status === 'ok' && result.data ? result.data : [];
+  });
+  const hazardEvents = createMemo(() => {
+    const result = hazards()?.eonet;
+    return result?.status === 'ok' && result.data ? result.data : [];
+  });
+  const selectedCountryWeather = createMemo(() => {
+    const entry = countryWeather();
+    const cc = selectedCountry();
+    return cc && entry && entry.cc === cc ? entry.result : null;
+  });
+  const selectedCountryWeatherLoading = createMemo(
+    () => Boolean(selectedCountry()) && selectedCountryWeather() === null && countryWeatherLoading(),
+  );
 
   /** Everything the URL encodes; defaults are omitted inside buildUrlSearch. */
   function currentUrlState(): UrlStateInput {
@@ -279,7 +327,8 @@ export function App() {
       view: viewMode() === 'map' ? null : viewMode(),
       chokepoints: showChokepoints() ? null : false,
       quakes: showQuakes() ? null : false,
-      tankers: showTankers() ? null : false,
+      vessels: showVessels() ? null : false,
+      hazards: showHazards() ? null : false,
       map: mapView(),
       globe: globeView(),
       compare: compareCountry(),
@@ -472,6 +521,92 @@ export function App() {
     }
   }
 
+  function keepLastGood<T>(
+    previous: MarketSourceResult<T> | undefined,
+    next: MarketSourceResult<T>,
+  ): MarketSourceResult<T> {
+    if (next.status !== 'ok' && previous?.status === 'ok' && previous.data) return previous;
+    return next;
+  }
+
+  async function refreshHazards(): Promise<void> {
+    if (!hazards()) setHazardsLoading(true);
+    try {
+      const next = await fetchHazardOverview();
+      const previous = hazards();
+      const eonet = keepLastGood(previous?.eonet, next.eonet);
+      const gdacs = keepLastGood(previous?.gdacs, next.gdacs);
+      if (previous && (eonet !== next.eonet || gdacs !== next.gdacs)) {
+        notify('HAZARD FEED REFRESH FAILED — SHOWING LAST GOOD ROWS');
+      }
+      setHazards({ generated_at: next.generated_at, eonet, gdacs });
+    } catch (error) {
+      notify(`HAZARD FETCH FAILED: ${errorText(error)}`);
+    } finally {
+      setHazardsLoading(false);
+    }
+  }
+
+  async function refreshSpace(): Promise<void> {
+    if (!space()) setSpaceLoading(true);
+    try {
+      const next = await fetchSpaceWeather();
+      const previous = space();
+      if (next.status !== 'ok' && previous?.status === 'ok' && previous.data) {
+        notify(
+          `SPACE WEATHER REFRESH FAILED — SHOWING LAST GOOD DATA (${next.error ?? 'request failed'})`,
+        );
+        return;
+      }
+      setSpace(next);
+    } catch (error) {
+      notify(`SPACE WEATHER FETCH FAILED: ${errorText(error)}`);
+    } finally {
+      setSpaceLoading(false);
+    }
+  }
+
+  async function refreshCountryWeather(code: string): Promise<void> {
+    const cc = code.trim().toUpperCase();
+    // Every selection invalidates earlier in-flight requests, including cached
+    // and empty-code paths, so a slow response can never replace another country.
+    const request = ++weatherRequest;
+    setCountryWeatherLoading(false);
+    if (!cc) {
+      setCountryWeather(null);
+      return;
+    }
+    const center = getCountryCenter(cc);
+    if (!center) {
+      setCountryWeather(null);
+      return;
+    }
+    const cached = weatherCache.get(cc);
+    if (cached && Date.now() - cached.at < WEATHER_CACHE_MS) {
+      setCountryWeather({ cc, result: cached.result });
+      return;
+    }
+    setCountryWeatherLoading(true);
+    try {
+      const result = await fetchCountryWeather(center.lat, center.lon);
+      if (request !== weatherRequest) return;
+      if (result.status === 'ok') {
+        weatherCache.set(cc, { at: Date.now(), result });
+        setCountryWeather({ cc, result });
+      } else if (cached) {
+        notify(`WEATHER REFRESH FAILED — SHOWING LAST GOOD WEATHER FOR ${cc}`);
+        setCountryWeather({ cc, result: cached.result });
+      } else {
+        setCountryWeather({ cc, result });
+      }
+    } catch (error) {
+      if (request !== weatherRequest) return;
+      notify(`WEATHER FETCH FAILED: ${errorText(error)}`);
+    } finally {
+      if (request === weatherRequest) setCountryWeatherLoading(false);
+    }
+  }
+
   async function refreshHistory(): Promise<void> {
     if (!history()) setHistoryLoading(true);
     try {
@@ -607,7 +742,7 @@ export function App() {
     const code = cc.trim().toUpperCase();
     if (!code) return;
     setSelectedChokepoint(null);
-    setSelectedTanker(null);
+    setSelectedVessel(null);
     setSelectedCountry(code);
     try {
       rendererRef?.focusCountry(code);
@@ -629,7 +764,7 @@ export function App() {
   function handleGlobeSelect(cc: string | null): void {
     if (cc) {
       setSelectedChokepoint(null);
-      setSelectedTanker(null);
+      setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
       if (rightTab() !== 'news') setRightTab('country');
     } else {
@@ -640,7 +775,7 @@ export function App() {
   function handleSelectChokepoint(portid: string | null): void {
     if (portid) {
       setSelectedCountry(null);
-      setSelectedTanker(null);
+      setSelectedVessel(null);
       setSelectedChokepoint(portid);
       setRightTab('maritime');
     } else {
@@ -648,15 +783,15 @@ export function App() {
     }
   }
 
-  function handleSelectTanker(mmsi: string | null): void {
+  function handleSelectVessel(mmsi: string | null): void {
     if (mmsi) {
       setSelectedCountry(null);
       setSelectedChokepoint(null);
-      setSelectedTanker(mmsi);
-      setRightTab('tankers');
+      setSelectedVessel(mmsi);
+      setRightTab('vessels');
       focusSelector('.col-right');
     } else {
-      setSelectedTanker(null);
+      setSelectedVessel(null);
     }
   }
 
@@ -670,7 +805,7 @@ export function App() {
   function clearCountry(): void {
     setSelectedCountry(null);
     setSelectedChokepoint(null);
-    setSelectedTanker(null);
+    setSelectedVessel(null);
     try {
       rendererRef?.focusCountry(null);
     } catch {
@@ -1046,10 +1181,16 @@ export function App() {
         showTab('markets');
         break;
       case '8':
-        showTab('tankers');
+        showTab('vessels');
         break;
       case '9':
         openFlights();
+        break;
+      case 'h':
+        showTab('hazards');
+        break;
+      case 'k':
+        showTab('space');
         break;
       case 'r':
         toggleReplay();
@@ -1124,17 +1265,81 @@ export function App() {
         run: () => handleSelectQuake(quake.id),
       });
     }
-    const tankerNeedle = query.trim().toLowerCase();
-    if (tankerNeedle) {
-      for (const tanker of marketTankers()
-        .filter((row) => row.name.toLowerCase().includes(tankerNeedle) || row.mmsi.includes(tankerNeedle))
+    const vesselNeedle = query.trim().toLowerCase();
+    if (vesselNeedle) {
+      for (const vessel of marketVessels()
+        .filter(
+          (row) =>
+            row.name.toLowerCase().includes(vesselNeedle) ||
+            row.mmsi.includes(vesselNeedle) ||
+            row.vessel_class.includes(vesselNeedle) ||
+            row.type_label.toLowerCase().includes(vesselNeedle),
+        )
         .slice(0, 3)) {
         out.push({
-          id: `search-tanker-${tanker.mmsi}`,
-          group: 'TANKER',
-          label: `${tanker.name} · ${tanker.type_label}`,
-          keywords: `mmsi ${tanker.mmsi} ais digitraffic tanker vessel ship`,
-          run: () => handleSelectTanker(tanker.mmsi),
+          id: `search-vessel-${vessel.mmsi}`,
+          group: 'VESSEL',
+          label: `${vessel.name} · ${vessel.type_label}`,
+          keywords: `mmsi ${vessel.mmsi} ais digitraffic vessel ship ${vessel.vessel_class}`,
+          run: () => handleSelectVessel(vessel.mmsi),
+        });
+      }
+      for (const alert of hazardDisasters()
+        .filter(
+          (row) =>
+            row.name.toLowerCase().includes(vesselNeedle) ||
+            row.event_label.toLowerCase().includes(vesselNeedle),
+        )
+        .slice(0, 3)) {
+        const href = alert.report_url && isHttpUrl(alert.report_url) ? alert.report_url : null;
+        out.push({
+          id: `search-disaster-${alert.id}`,
+          group: 'DISASTER',
+          label: `${alert.event_label} · ${alert.name}`,
+          accent: alert.alert_level === 'red' ? 'red' : 'amber',
+          keywords: `gdacs ${alert.event_type} disaster alert ${alert.country ?? ''}`,
+          run: () => {
+            if (href) window.open(href, '_blank', 'noopener,noreferrer');
+            else showTab('hazards');
+          },
+        });
+      }
+      for (const event of hazardEvents()
+        .filter(
+          (row) =>
+            row.title.toLowerCase().includes(vesselNeedle) ||
+            row.category_label.toLowerCase().includes(vesselNeedle),
+        )
+        .slice(0, 3)) {
+        const href = event.event_url && isHttpUrl(event.event_url) ? event.event_url : null;
+        out.push({
+          id: `search-event-${event.id}`,
+          group: 'NATURAL EVENT',
+          label: `${event.category_label} · ${event.title}`,
+          keywords: `eonet nasa natural event ${event.category_id}`,
+          run: () => {
+            if (href) window.open(href, '_blank', 'noopener,noreferrer');
+            else showTab('hazards');
+          },
+        });
+      }
+      const spaceResult = space();
+      const spaceAlerts = spaceResult?.status === 'ok' ? spaceResult.data?.alerts ?? [] : [];
+      for (const alert of spaceAlerts
+        .filter(
+          (row) =>
+            row.headline.toLowerCase().includes(vesselNeedle) ||
+            row.product_id.toLowerCase().includes(vesselNeedle) ||
+            row.detail.toLowerCase().includes(vesselNeedle),
+        )
+        .slice(0, 3)) {
+        out.push({
+          id: `search-swpc-${alert.product_id}-${alert.issued_at ?? 0}`,
+          group: 'SPACE WEATHER',
+          label: alert.headline,
+          accent: 'amber',
+          keywords: `noaa swpc space weather alert ${alert.product_id}`,
+          run: () => showTab('space'),
         });
       }
     }
@@ -1210,12 +1415,28 @@ export function App() {
         run: () => showTab('maritime'),
       },
       {
-        id: 'tab-tankers',
+        id: 'tab-vessels',
         group: 'NAVIGATE',
-        label: 'Open live tanker activity (AIS)',
+        label: 'Open live AIS vessels of all classes',
         hint: '8',
-        keywords: 'tankers oil vessels ships ais digitraffic baltic maritime',
-        run: () => showTab('tankers'),
+        keywords: 'vessels ships ais digitraffic baltic cargo tanker passenger tug fishing',
+        run: () => showTab('vessels'),
+      },
+      {
+        id: 'tab-hazards',
+        group: 'NAVIGATE',
+        label: 'Open global disaster alerts & natural events (GDACS, NASA EONET)',
+        hint: 'H',
+        keywords: 'hazards disasters gdacs eonet earthquakes cyclones floods volcanoes wildfires',
+        run: () => showTab('hazards'),
+      },
+      {
+        id: 'tab-space',
+        group: 'NAVIGATE',
+        label: 'Open space weather (NOAA SWPC)',
+        hint: 'K',
+        keywords: 'space weather kp geomagnetic solar wind swpc noaa aurora storm',
+        run: () => showTab('space'),
       },
       {
         id: 'tab-markets',
@@ -1242,11 +1463,18 @@ export function App() {
         run: () => setShowQuakes((value) => !value),
       },
       {
-        id: 'toggle-tankers',
+        id: 'toggle-vessels',
         group: 'NAVIGATE',
-        label: showTankers() ? 'Hide live AIS tankers on map' : 'Show live AIS tankers on map',
-        keywords: 'map layer tankers ais oil vessels digitraffic',
-        run: () => setShowTankers((value) => !value),
+        label: showVessels() ? 'Hide live AIS vessels on map' : 'Show live AIS vessels on map',
+        keywords: 'map layer vessels ais ships digitraffic baltic',
+        run: () => setShowVessels((value) => !value),
+      },
+      {
+        id: 'toggle-hazards',
+        group: 'NAVIGATE',
+        label: showHazards() ? 'Hide hazard markers on map' : 'Show hazard markers on map',
+        keywords: 'map layer hazards gdacs eonet disasters natural events',
+        run: () => setShowHazards((value) => !value),
       },
       {
         id: 'watch-selected',
@@ -1378,6 +1606,13 @@ export function App() {
     }),
   );
 
+  // Load weather for the selected country (cached for 10 minutes per country).
+  createEffect(
+    on(selectedCountry, (code) => {
+      void refreshCountryWeather(code ?? '');
+    }),
+  );
+
   /* ---------------------------------------------------------------- */
   /* Lifecycle                                                         */
   /* ---------------------------------------------------------------- */
@@ -1389,6 +1624,8 @@ export function App() {
     void refreshAll();
     void refreshMarket();
     void refreshHistory();
+    void refreshHazards();
+    void refreshSpace();
     void initWasm();
 
     liveRefreshTimer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -1400,6 +1637,8 @@ export function App() {
     flightsTimer = window.setInterval(() => {
       if (viewMode() === 'flights') maybeRefreshFlights();
     }, 180_000);
+    hazardsTimer = window.setInterval(() => void refreshHazards(), HAZARDS_POLL_MS);
+    spaceTimer = window.setInterval(() => void refreshSpace(), SPACE_POLL_MS);
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('pagehide', persistLastVisit);
@@ -1470,6 +1709,8 @@ export function App() {
     if (pollTimer !== undefined) window.clearInterval(pollTimer);
     if (marketTimer !== undefined) window.clearInterval(marketTimer);
     if (flightsTimer !== undefined) window.clearInterval(flightsTimer);
+    if (hazardsTimer !== undefined) window.clearInterval(hazardsTimer);
+    if (spaceTimer !== undefined) window.clearInterval(spaceTimer);
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
@@ -1608,11 +1849,15 @@ export function App() {
             onToggleChokepoints={() => setShowChokepoints((value) => !value)}
             quakesLayer={showQuakes()}
             onToggleQuakes={() => setShowQuakes((value) => !value)}
-            tankers={marketTankers()}
-            showTankers={showTankers()}
-            onToggleTankers={() => setShowTankers((value) => !value)}
-            selectedTanker={selectedTanker()}
-            onSelectTanker={handleSelectTanker}
+            vessels={marketVessels()}
+            showVessels={showVessels()}
+            onToggleVessels={() => setShowVessels((value) => !value)}
+            selectedVessel={selectedVessel()}
+            onSelectVessel={handleSelectVessel}
+            hazards={hazardDisasters()}
+            naturalEvents={hazardEvents()}
+            showHazards={showHazards()}
+            onToggleHazards={() => setShowHazards((value) => !value)}
             flights={flights()}
             flightsLoading={flightsLoading()}
             nowMs={nowMs()}
@@ -1642,7 +1887,14 @@ export function App() {
 
           <MarketTicker market={market()} nowMs={nowMs()} loading={marketLoading()} />
 
-          <NowStrip overview={overview()} market={market()} watchlist={watchlist()} lastVisit={lastVisit()} />
+          <NowStrip
+            overview={overview()}
+            market={market()}
+            hazards={hazards()}
+            space={space()}
+            watchlist={watchlist()}
+            lastVisit={lastVisit()}
+          />
 
           <section class="center-metrics" aria-label="Current buffer summary">
             <div class="metric-cell">
@@ -1732,8 +1984,16 @@ export function App() {
             onMarketRetry={() => void refreshMarket(true)}
             selectedChokepoint={selectedChokepoint()}
             onSelectChokepoint={handleSelectChokepoint}
-            selectedTanker={selectedTanker()}
-            onSelectTanker={handleSelectTanker}
+            selectedVessel={selectedVessel()}
+            onSelectVessel={handleSelectVessel}
+            hazards={hazards()}
+            hazardsLoading={hazardsLoading()}
+            onHazardsRetry={() => void refreshHazards()}
+            space={space()}
+            spaceLoading={spaceLoading()}
+            onSpaceRetry={() => void refreshSpace()}
+            countryWeather={selectedCountryWeather()}
+            countryWeatherLoading={selectedCountryWeatherLoading()}
             watchlist={watchlist()}
             onToggleWatch={toggleWatch}
             lastVisit={lastVisit()}

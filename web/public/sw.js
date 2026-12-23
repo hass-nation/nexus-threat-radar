@@ -1,8 +1,9 @@
 /* NEXUS service worker: keep the last loaded view available offline.
  *
  * Scope: same-origin GET requests only. Live API calls (IODA, RIPE RIS,
- * PortWatch, Digitraffic AIS tanker positions, CoinGecko, Frankfurter, USGS)
- * and the OpenSky flight snapshot on raw.githubusercontent.com go to other
+ * PortWatch, Digitraffic AIS vessel positions, CoinGecko, Frankfurter, USGS,
+ * NASA EONET, GDACS, NOAA SWPC, Open-Meteo) and the OpenSky flight snapshot on
+ * raw.githubusercontent.com go to other
  * origins and are never cached here.
  *
  * Two caches keep the offline fallback safe:

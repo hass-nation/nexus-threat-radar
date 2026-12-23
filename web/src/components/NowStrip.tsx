@@ -1,11 +1,14 @@
 import { For, Show } from 'solid-js';
-import type { MarketOverview } from '../lib/marketLive';
+import type { HazardOverview, SpaceWeather } from '../lib/environment';
+import type { MarketOverview, MarketSourceResult } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import { countNewLocalForCodes } from '../lib/watchlist';
 
 export interface NowStripProps {
   overview: Overview | null;
   market: MarketOverview | null;
+  hazards: HazardOverview | null;
+  space: MarketSourceResult<SpaceWeather> | null;
   watchlist: string[];
   lastVisit: number | null;
 }
@@ -37,10 +40,18 @@ export function NowStrip(props: NowStripProps) {
     const snap = snapshot();
     const usgs = market?.usgs;
     const portwatch = market?.portwatch;
-    const tankers = market?.tankers;
-    const tankersOk = tankers?.status === 'ok' && tankers.data !== null;
+    const vessels = market?.vessels;
+    const vesselsOk = vessels?.status === 'ok' && vessels.data !== null;
     const quakesOk = usgs?.status === 'ok' && usgs.data !== null;
     const portOk = portwatch?.status === 'ok' && portwatch.data !== null;
+    const gdacs = props.hazards?.gdacs;
+    const gdacsOk = gdacs?.status === 'ok' && gdacs.data !== null;
+    const gdacsRed = gdacsOk ? gdacs!.data!.filter((alert) => alert.alert_level === 'red').length : 0;
+    const eonet = props.hazards?.eonet;
+    const eonetOk = eonet?.status === 'ok' && eonet.data !== null;
+    const space = props.space;
+    const spaceOk = space?.status === 'ok' && space.data !== null && space.data!.latest_kp !== null;
+    const kp = spaceOk ? space!.data!.latest_kp!.kp : null;
     const watchedNew = countNewLocalForCodes(snap, props.watchlist, props.lastVisit);
     const localCountries = snap ? new Set(snap.local_news.map((item) => item.country_code)).size : 0;
     return [
@@ -80,15 +91,48 @@ export function NowStrip(props: NowStripProps) {
         title: 'IMF PortWatch chokepoint rows in the loaded feed (raw count)',
       },
       {
-        key: 'AIS TANKERS',
-        value: tankersOk ? num(tankers!.data!.length) : '—',
-        sub: tankersOk
-          ? `DIGITRAFFIC · ${tankers!.freshness.state.toUpperCase()}`
-          : tankers?.status === 'error'
+        key: 'AIS VESSELS',
+        value: vesselsOk ? num(vessels!.data!.length) : '—',
+        sub: vesselsOk
+          ? `DIGITRAFFIC · ${vessels!.freshness.state.toUpperCase()}`
+          : vessels?.status === 'error'
             ? 'DIGITRAFFIC · ERROR'
             : 'DIGITRAFFIC · NO DATA',
-        tone: tankersOk ? 'cyan' : tankers?.status === 'error' ? 'red' : 'dim',
-        title: 'Live tanker-class vessels (AIS ship type 80–89) in Digitraffic Finnish waterway coverage (raw count)',
+        tone: vesselsOk ? 'cyan' : vessels?.status === 'error' ? 'red' : 'dim',
+        title: 'Live AIS vessels of every ship type in Digitraffic Finnish waterway coverage (raw count)',
+      },
+      {
+        key: 'DISASTERS',
+        value: gdacsOk ? num(gdacs!.data!.length) : '—',
+        sub: gdacsOk
+          ? `GDACS · ${gdacs!.freshness.state.toUpperCase()}${gdacsRed > 0 ? ` · ${gdacsRed} RED` : ''}`
+          : gdacs?.status === 'error'
+            ? 'GDACS · ERROR'
+            : 'GDACS · NO DATA',
+        tone: gdacsOk ? (gdacsRed > 0 ? 'red' : 'amber') : gdacs?.status === 'error' ? 'red' : 'dim',
+        title: 'GDACS global disaster alerts in the loaded feed (raw count)',
+      },
+      {
+        key: 'NATURAL EVENTS',
+        value: eonetOk ? num(eonet!.data!.length) : '—',
+        sub: eonetOk
+          ? `EONET · ${eonet!.freshness.state.toUpperCase()}`
+          : eonet?.status === 'error'
+            ? 'EONET · ERROR'
+            : 'EONET · NO DATA',
+        tone: eonetOk ? 'green' : eonet?.status === 'error' ? 'red' : 'dim',
+        title: 'NASA EONET open natural events with a point position in the loaded feed (raw count)',
+      },
+      {
+        key: 'KP INDEX',
+        value: kp !== null ? kp.toFixed(2) : '—',
+        sub: spaceOk
+          ? `SWPC · ${space!.freshness.state.toUpperCase()}`
+          : space?.status === 'error'
+            ? 'SWPC · ERROR'
+            : 'SWPC · NO DATA',
+        tone: kp === null ? (space?.status === 'error' ? 'red' : 'dim') : kp >= 5 ? 'red' : kp >= 4 ? 'amber' : 'green',
+        title: 'Latest 3-hour planetary K index from NOAA SWPC (raw value)',
       },
       {
         key: 'NEWS',

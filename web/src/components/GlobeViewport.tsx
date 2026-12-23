@@ -3,11 +3,12 @@ import { createGlobeRenderer } from '../gpu';
 import type { BenchmarkResult, GlobeCameraView, GlobeRenderer, GlobeStats } from '../gpu/public-types';
 import { LIVE_PUBLIC } from '../lib/api';
 import type { FlightSnapshot } from '../lib/flights';
+import type { DisasterAlert, NaturalEvent } from '../lib/environment';
 import type {
   ChokepointTransit,
   EarthquakeEvent,
   MarketSourceResult,
-  TankerPosition,
+  VesselPosition,
 } from '../lib/marketLive';
 import type { DataState, Overview } from '../lib/types';
 import type { UrlGlobeView, ViewMode } from '../lib/urlState';
@@ -33,11 +34,15 @@ export interface GlobeViewportProps {
   onToggleChokepoints: () => void;
   quakesLayer: boolean;
   onToggleQuakes: () => void;
-  tankers: TankerPosition[];
-  showTankers: boolean;
-  onToggleTankers: () => void;
-  selectedTanker: string | null;
-  onSelectTanker: (mmsi: string | null) => void;
+  vessels: VesselPosition[];
+  showVessels: boolean;
+  onToggleVessels: () => void;
+  selectedVessel: string | null;
+  onSelectVessel: (mmsi: string | null) => void;
+  hazards: DisasterAlert[];
+  naturalEvents: NaturalEvent[];
+  showHazards: boolean;
+  onToggleHazards: () => void;
   flights: MarketSourceResult<FlightSnapshot> | null;
   flightsLoading: boolean;
   nowMs: number;
@@ -293,10 +298,13 @@ export function GlobeViewport(props: GlobeViewportProps) {
           selectedChokepoint={props.selectedChokepoint}
           onSelectChokepoint={props.onSelectChokepoint}
           onSelectQuake={props.onSelectQuake}
-          tankers={props.tankers}
-          showTankers={props.showTankers}
-          selectedTanker={props.selectedTanker}
-          onSelectTanker={props.onSelectTanker}
+          vessels={props.vessels}
+          showVessels={props.showVessels}
+          selectedVessel={props.selectedVessel}
+          onSelectVessel={props.onSelectVessel}
+          hazards={props.hazards}
+          naturalEvents={props.naturalEvents}
+          showHazards={props.showHazards}
           initialView={props.initialMapView}
           onViewChange={props.onMapViewChange}
         />
@@ -387,12 +395,21 @@ export function GlobeViewport(props: GlobeViewportProps) {
               </button>
               <button
                 type="button"
-                classList={{ active: props.showTankers }}
-                aria-pressed={props.showTankers}
-                onClick={() => props.onToggleTankers()}
-                title="Show or hide live AIS tankers from Digitraffic (map and tilt views)"
+                classList={{ active: props.showVessels }}
+                aria-pressed={props.showVessels}
+                onClick={() => props.onToggleVessels()}
+                title="Show or hide live AIS vessels of all classes from Digitraffic (map and tilt views)"
               >
-                TANKERS
+                VESSELS
+              </button>
+              <button
+                type="button"
+                classList={{ active: props.showHazards }}
+                aria-pressed={props.showHazards}
+                onClick={() => props.onToggleHazards()}
+                title="Show or hide GDACS disaster alerts and NASA EONET natural events (map and tilt views)"
+              >
+                HAZARDS
               </button>
             </div>
           </Show>
@@ -428,7 +445,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
             {flatView()
               ? `${activeView() === 'tilt' ? 'TILTED PERSPECTIVE · ' : ''}NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE${
                   props.showChokepoints ? ' · CYAN = PORTWATCH CHOKEPOINT TRANSITS' : ''
-                }${props.showTankers ? ' · VIOLET = LIVE AIS TANKERS (DIGITRAFFIC, FINNISH WATERWAYS)' : ''}`
+                }${props.showVessels ? ' · CLASS-COLOURED GLYPHS = LIVE AIS VESSELS (DIGITRAFFIC, FINNISH WATERWAYS)' : ''}${props.showHazards ? ' · RED/ORANGE DIAMONDS = GDACS ALERTS · DOTS = NASA EONET EVENTS' : ''}`
               : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
           </div>
           <div class="globe-legend-row secondary">
@@ -444,9 +461,13 @@ export function GlobeViewport(props: GlobeViewportProps) {
               <span class="legend-dot quake" aria-hidden="true" />
               <span class="legend-label">USGS EARTHQUAKES · SIZE = MAGNITUDE</span>
             </Show>
-            <Show when={flatView() && props.showTankers}>
-              <span class="legend-dot tanker" aria-hidden="true" />
-              <span class="legend-label">AIS TANKERS · BALTIC SEA (LIVE)</span>
+            <Show when={flatView() && props.showVessels}>
+              <span class="legend-dot vessel" aria-hidden="true" />
+              <span class="legend-label">AIS VESSELS · BALTIC SEA (LIVE)</span>
+            </Show>
+            <Show when={flatView() && props.showHazards}>
+              <span class="legend-dot hazard" aria-hidden="true" />
+              <span class="legend-label">GDACS ALERTS · EONET EVENTS</span>
             </Show>
           </div>
         </div>

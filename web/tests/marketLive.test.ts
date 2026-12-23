@@ -10,18 +10,17 @@ import {
   SNAPSHOT_SOURCE_STALE_AFTER_MS,
   assessFreshness,
   clearMarketCache,
-  fetchAisTankers,
+  fetchAisVessels,
   fetchCoinGeckoQuotes,
   fetchFrankfurterRates,
   fetchMarketOverview,
   fetchMarketOverviewUncached,
   fetchPortWatchChokepoints,
   fetchUsgsEarthquakes,
-  isTankerShipType,
   loadMarketSnapshot,
   localNewsForCountry,
   mapCoinGeckoQuotes,
-  mapDigitrafficTankers,
+  mapDigitrafficVessels,
   mapFrankfurterRates,
   mapPortWatchChokepointCoords,
   mapPortWatchChokepoints,
@@ -33,7 +32,10 @@ import {
   snapshotLocalNewsCounts,
   snapshotSourceHealth,
   snapshotSourceHealthList,
+  navStatusLabel,
   tankerTypeLabel,
+  vesselClass,
+  vesselTypeLabel,
   type SnapshotQuote,
 } from '../src/lib/marketLive';
 
@@ -643,54 +645,116 @@ function digitrafficLocations(now: number) {
   return {
     dataUpdatedTime: new Date(now - 30_000).toISOString(),
     features: [
-      { mmsi: 230000001, geometry: { type: 'Point', coordinates: [24.95, 60.15] }, properties: { sog: 12.34, cog: 359.8 } },
+      {
+        mmsi: 230000001,
+        geometry: { type: 'Point', coordinates: [24.95, 60.15] },
+        properties: {
+          sog: 12.34,
+          cog: 359.8,
+          heading: 3.2,
+          navStat: 0,
+        },
+      },
       { mmsi: 230000002, geometry: { type: 'Point', coordinates: [25.5, 60.5] }, properties: { sog: 0, cog: 0 } },
       { mmsi: 230000003, geometry: { type: 'Point', coordinates: [20.1, 59.9] }, properties: { sog: 8.1, cog: 90 } },
       { mmsi: 230000004, geometry: { type: 'Point', coordinates: [200, 60] }, properties: { sog: 5, cog: 10 } },
+      {
+        mmsi: 230000005,
+        geometry: { type: 'Point', coordinates: [25.0, 60.2] },
+        properties: { sog: 4.2, cog: 180, heading: 511, navStat: 5 },
+      },
     ],
   };
 }
 
 function digitrafficVessels() {
   return [
-    { mmsi: 230000001, imo: 9876543, name: 'OIL TEST', shipType: 86, destination: 'helsinki' },
+    { mmsi: 230000001, imo: 9876543, name: 'OIL TEST', shipType: 86, destination: 'helsinki', callSign: 'OIL1', draught: 85 },
     { mmsi: 230000002, imo: 1234567, name: 'GAS TEST', shipType: 84, destination: null },
     { mmsi: 230000003, imo: 1111111, name: 'CARGO TEST', shipType: 70, destination: 'turku' },
     { mmsi: 230000004, imo: 2222222, name: 'BAD POS', shipType: 80, destination: 'kotka' },
   ];
 }
 
-describe('Digitraffic AIS tankers', () => {
-  it('classifies AIS ship types 80-89 as tankers and labels the main classes', () => {
-    expect(isTankerShipType(80)).toBe(true);
-    expect(isTankerShipType(86)).toBe(true);
-    expect(isTankerShipType(89)).toBe(true);
-    expect(isTankerShipType(79)).toBe(false);
-    expect(isTankerShipType(90)).toBe(false);
-    expect(isTankerShipType(null)).toBe(false);
+describe('Digitraffic AIS vessels', () => {
+  it('maps AIS ship types to vessel classes and labels the main types', () => {
+    expect(vesselClass(80)).toBe('tanker');
+    expect(vesselClass(86)).toBe('tanker');
+    expect(vesselClass(70)).toBe('cargo');
+    expect(vesselClass(60)).toBe('passenger');
+    expect(vesselClass(45)).toBe('passenger');
+    expect(vesselClass(52)).toBe('tug');
+    expect(vesselClass(50)).toBe('service');
+    expect(vesselClass(55)).toBe('service');
+    expect(vesselClass(30)).toBe('fishing');
+    expect(vesselClass(37)).toBe('pleasure');
+    expect(vesselClass(0)).toBe('other');
+    expect(vesselClass(99)).toBe('other');
+    expect(vesselClass(120)).toBe('other');
+    expect(vesselClass(null)).toBe('other');
     expect(tankerTypeLabel(80)).toBe('Tanker');
     expect(tankerTypeLabel(84)).toBe('Liquefied gas tanker');
     expect(tankerTypeLabel(85)).toBe('Chemical tanker');
     expect(tankerTypeLabel(86)).toBe('Oil tanker');
+    expect(vesselTypeLabel(70)).toBe('Cargo ship');
+    expect(vesselTypeLabel(74)).toBe('Cargo · hazmat D');
+    expect(vesselTypeLabel(60)).toBe('Passenger ship');
+    expect(vesselTypeLabel(69)).toBe('Passenger · other');
+    expect(vesselTypeLabel(52)).toBe('Tug');
+    expect(vesselTypeLabel(30)).toBe('Fishing vessel');
+    expect(vesselTypeLabel(37)).toBe('Pleasure craft');
+    expect(vesselTypeLabel(0)).toBe('Ship type not reported');
+    expect(vesselTypeLabel(null)).toBe('Ship type not reported');
+    expect(navStatusLabel(0)).toBe('Under way using engine');
+    expect(navStatusLabel(5)).toBe('Moored');
+    expect(navStatusLabel(15)).toBe('Undefined');
+    expect(navStatusLabel(null)).toBeNull();
   });
 
-  it('joins locations with vessel metadata, keeps only tankers with valid positions and sorts by speed', () => {
-    const rows = mapDigitrafficTankers(digitrafficLocations(NOW), digitrafficVessels());
-    expect(rows.map((row) => row.mmsi)).toEqual(['230000001', '230000002']);
+  it('joins locations with metadata for every class and keeps unmetadataed locations as unknown', () => {
+    const rows = mapDigitrafficVessels(digitrafficLocations(NOW), digitrafficVessels());
+    expect(rows.map((row) => row.mmsi)).toEqual(['230000001', '230000003', '230000005', '230000002']);
     expect(rows[0]).toMatchObject({
       name: 'OIL TEST',
       ship_type: 86,
+      vessel_class: 'tanker',
+      class_label: 'Tanker',
       type_label: 'Oil tanker',
       lat: 60.15,
       lon: 24.95,
       speed_kn: 12.3,
       course_deg: 359.8,
+      heading_deg: 3.2,
+      nav_status: 0,
+      nav_status_label: 'Under way using engine',
       destination: 'HELSINKI',
       imo: '9876543',
+      call_sign: 'OIL1',
+      draught_m: 8.5,
     });
     expect(rows[0].observed_at).toBe(NOW - 30_000);
     expect(rows[1]).toMatchObject({
+      name: 'CARGO TEST',
+      vessel_class: 'cargo',
+      type_label: 'Cargo ship',
+      destination: 'TURKU',
+      observed_at: NOW - 30_000,
+    });
+    expect(rows[2]).toMatchObject({
+      name: 'MMSI 230000005',
+      ship_type: null,
+      vessel_class: 'other',
+      class_label: 'Other / unknown',
+      type_label: 'Ship type not reported',
+      heading_deg: null,
+      nav_status: 5,
+      nav_status_label: 'Moored',
+      imo: null,
+      destination: null,
+    });
+    expect(rows[3]).toMatchObject({
       name: 'GAS TEST',
+      vessel_class: 'tanker',
       type_label: 'Liquefied gas tanker',
       speed_kn: 0,
       destination: null,
@@ -698,10 +762,10 @@ describe('Digitraffic AIS tankers', () => {
   });
 
   it('drops malformed payloads instead of inventing positions', () => {
-    expect(mapDigitrafficTankers(null, null)).toEqual([]);
-    expect(mapDigitrafficTankers({ features: 'bad' }, digitrafficVessels())).toEqual([]);
-    expect(mapDigitrafficTankers({ dataUpdatedTime: 'not-a-date', features: [] }, digitrafficVessels())).toEqual([]);
-    const rows = mapDigitrafficTankers(
+    expect(mapDigitrafficVessels(null, null)).toEqual([]);
+    expect(mapDigitrafficVessels({ features: 'bad' }, digitrafficVessels())).toEqual([]);
+    expect(mapDigitrafficVessels({ dataUpdatedTime: 'not-a-date', features: [] }, digitrafficVessels())).toEqual([]);
+    const rows = mapDigitrafficVessels(
       {
         dataUpdatedTime: new Date(NOW).toISOString(),
         features: [{ mmsi: 230000001, geometry: { coordinates: [NaN, 60] }, properties: {} }],
@@ -716,7 +780,7 @@ describe('Digitraffic AIS tankers', () => {
       'meri.digitraffic.fi/api/ais/v1/locations': response(200, digitrafficLocations(NOW)),
       'meri.digitraffic.fi/api/ais/v1/vessels': response(200, digitrafficVessels()),
     });
-    const result = await fetchAisTankers(NOW);
+    const result = await fetchAisVessels(NOW);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/locations'))).toBe(true);
     for (const call of fetchMock.mock.calls) {
@@ -727,7 +791,7 @@ describe('Digitraffic AIS tankers', () => {
     expect(result.status).toBe('ok');
     expect(result.source).toBe('digitraffic_ais');
     expect(result.source_name).toContain('Digitraffic');
-    expect(result.data?.length).toBe(2);
+    expect(result.data?.length).toBe(4);
     expect(result.observed_at).toBe(NOW - 30_000);
     expect(result.freshness.state).toBe('live');
   });
@@ -737,7 +801,7 @@ describe('Digitraffic AIS tankers', () => {
       'meri.digitraffic.fi/api/ais/v1/locations': response(503, {}),
       'meri.digitraffic.fi/api/ais/v1/vessels': response(200, digitrafficVessels()),
     });
-    const result = await fetchAisTankers(NOW);
+    const result = await fetchAisVessels(NOW);
     expect(result.status).toBe('error');
     expect(result.error).toContain('HTTP 503');
     expect(result.data).toBeNull();
@@ -776,8 +840,8 @@ describe('market overview', () => {
     expect(overview.frankfurter.status).toBe('ok');
     expect(overview.usgs.status).toBe('ok');
     expect(overview.snapshot.status).toBe('ok');
-    expect(overview.tankers.status).toBe('ok');
-    expect(overview.tankers.data?.length).toBe(2);
+    expect(overview.vessels.status).toBe('ok');
+    expect(overview.vessels.data?.length).toBe(4);
     expect(overview.coingecko.status).toBe('error');
     expect(overview.coingecko.error).toContain('HTTP 429');
     expect(overview.coingecko.freshness.state).toBe('unavailable');

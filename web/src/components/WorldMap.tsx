@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { formatNumber, formatValue, fmtUtcCompact } from '../lib/format';
-import { MAX_TANKERS } from '../lib/marketLive';
-import type { ChokepointTransit, EarthquakeEvent, TankerPosition } from '../lib/marketLive';
+import type { DisasterAlert, NaturalEvent } from '../lib/environment';
+import { MAX_VESSELS } from '../lib/marketLive';
+import type { ChokepointTransit, EarthquakeEvent, VesselPosition } from '../lib/marketLive';
 import type { Overview } from '../lib/types';
 import {
   baseMapView,
@@ -32,11 +33,15 @@ export interface WorldMapProps {
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
   onSelectQuake?: (id: string) => void;
-  /** Live AIS tanker positions (Digitraffic, Finnish waterways) for the TANKERS layer. */
-  tankers?: TankerPosition[];
-  showTankers?: boolean;
-  selectedTanker?: string | null;
-  onSelectTanker?: (mmsi: string | null) => void;
+  /** Live AIS vessel positions (all classes, Digitraffic, Finnish waterways) for the VESSELS layer. */
+  vessels?: VesselPosition[];
+  showVessels?: boolean;
+  selectedVessel?: string | null;
+  onSelectVessel?: (mmsi: string | null) => void;
+  /** GDACS disaster alerts and NASA EONET natural events for the HAZARDS layer. */
+  hazards?: DisasterAlert[];
+  naturalEvents?: NaturalEvent[];
+  showHazards?: boolean;
   /** Restored share link map box; ignored when absent. */
   initialView?: MapView | null;
   /** Called (debounced) when the map box changes so the URL can follow. */
@@ -95,6 +100,9 @@ interface MapLabel {
   y: number;
   selected: boolean;
 }
+
+const MAX_HAZARD_MARKERS = 150;
+const MAX_NATURAL_MARKERS = 150;
 
 /** Large countries labelled at every zoom level to keep the map readable. */
 const MAJOR_LABEL_CODES = new Set([
@@ -396,9 +404,9 @@ export function WorldMap(props: WorldMapProps) {
     }));
   });
 
-  const tankerMarkers = createMemo(() => {
-    if (props.showTankers === false) return [];
-    const rows = (props.tankers ?? []).filter(
+  const vesselMarkers = createMemo(() => {
+    if (props.showVessels === false) return [];
+    const rows = (props.vessels ?? []).filter(
       (row) =>
         Number.isFinite(row.lat) &&
         Number.isFinite(row.lon) &&
@@ -407,7 +415,37 @@ export function WorldMap(props: WorldMapProps) {
         row.lon >= -180 &&
         row.lon <= 180,
     );
-    return rows.slice(0, MAX_TANKERS);
+    return rows.slice(0, MAX_VESSELS);
+  });
+
+  const hazardMarkers = createMemo(() => {
+    if (props.showHazards === false) return [];
+    return (props.hazards ?? [])
+      .filter(
+        (row) =>
+          Number.isFinite(row.lat) &&
+          Number.isFinite(row.lon) &&
+          row.lat >= -90 &&
+          row.lat <= 90 &&
+          row.lon >= -180 &&
+          row.lon <= 180,
+      )
+      .slice(0, MAX_HAZARD_MARKERS);
+  });
+
+  const naturalMarkers = createMemo(() => {
+    if (props.showHazards === false) return [];
+    return (props.naturalEvents ?? [])
+      .filter(
+        (row) =>
+          Number.isFinite(row.lat) &&
+          Number.isFinite(row.lon) &&
+          row.lat >= -90 &&
+          row.lat <= 90 &&
+          row.lon >= -180 &&
+          row.lon <= 180,
+      )
+      .slice(0, MAX_NATURAL_MARKERS);
   });
 
   const labelSize = () => (9.5 * view().w) / 760;
@@ -736,17 +774,44 @@ export function WorldMap(props: WorldMapProps) {
     setHover({ title: `M${marker.magnitude.toFixed(1)} · EARTHQUAKE`, lines: quakeLines(marker), ...cardPosition(ev) });
   }
 
-  function hoverTanker(ev: MouseEvent, marker: TankerPosition): void {
+  function hoverVessel(ev: MouseEvent, marker: VesselPosition): void {
     if (drag) return;
     const lines = [
-      `${marker.type_label} · MMSI ${marker.mmsi}`,
+      `${marker.class_label} · ${marker.type_label} · MMSI ${marker.mmsi}`,
       marker.speed_kn !== null
-        ? `${formatNumber(marker.speed_kn, 1)} kn${marker.course_deg !== null ? ` · course ${Math.round(marker.course_deg)}°` : ''}`
+        ? `${formatNumber(marker.speed_kn, 1)} kn${marker.course_deg !== null ? ` · course ${Math.round(marker.course_deg)}°` : ''}${marker.heading_deg !== null ? ` · heading ${Math.round(marker.heading_deg)}°` : ''}`
         : 'Speed not reported',
     ];
+    if (marker.nav_status_label) lines.push(`STATUS ${marker.nav_status_label.toUpperCase()}`);
     if (marker.destination) lines.push(`DEST ${marker.destination}`);
+    if (marker.draught_m !== null) lines.push(`DRAUGHT ${formatNumber(marker.draught_m, 1)} M`);
     lines.push('Digitraffic AIS · Finnish waterways (Baltic Sea)');
     setHover({ title: marker.name, lines, ...cardPosition(ev) });
+  }
+
+  function hoverHazard(ev: MouseEvent, marker: DisasterAlert): void {
+    if (drag) return;
+    const lines = [
+      `${marker.event_label} · ${marker.alert_level.toUpperCase()} ALERT · GDACS`,
+      marker.country ?? 'Country not stated',
+      marker.modified_at !== null ? `UPDATED ${fmtUtcCompact(marker.modified_at)}` : 'TIME UNKNOWN',
+    ];
+    setHover({ title: marker.name, lines, ...cardPosition(ev) });
+  }
+
+  function hoverNatural(ev: MouseEvent, marker: NaturalEvent): void {
+    if (drag) return;
+    const lines = [
+      `${marker.category_label} · NASA EONET`,
+      marker.observed_at !== null ? `OBSERVED ${fmtUtcCompact(marker.observed_at)}` : 'TIME UNKNOWN',
+    ];
+    if (marker.magnitude !== null) {
+      lines.push(
+        `MAGNITUDE ${formatNumber(marker.magnitude, 1)}${marker.magnitude_unit ? ` ${marker.magnitude_unit}` : ''}`,
+      );
+    }
+    if (marker.source_name) lines.push(`SOURCE ${marker.source_name}`);
+    setHover({ title: marker.title, lines, ...cardPosition(ev) });
   }
 
   function focusQuake(marker: QuakeMarker): void {
@@ -768,7 +833,7 @@ export function WorldMap(props: WorldMapProps) {
         preserveAspectRatio="xMidYMid meet"
         role="application"
         tabindex="0"
-        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, amber markers sized by USGS earthquake magnitude, and violet tanker glyphs for live AIS tanker positions. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
+        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, amber markers sized by USGS earthquake magnitude, class-coloured glyphs for live AIS vessels, diamonds for GDACS disaster alerts and dots for NASA EONET natural events. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -956,31 +1021,94 @@ export function WorldMap(props: WorldMapProps) {
           </g>
         </Show>
 
-        <Show when={tankerMarkers().length > 0}>
-          <g class="map-tankers" aria-label="Live AIS tankers">
-            <For each={tankerMarkers()}>
+        <Show when={naturalMarkers().length > 0}>
+          <g class="map-natural-events" aria-label="NASA EONET natural events">
+            <For each={naturalMarkers()}>
               {(marker) => {
                 const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
                 const markerScale = view().w / MAP_WIDTH;
-                const heading = marker.course_deg ?? 0;
                 return (
                   <g>
                     <circle
-                      class="map-tanker-hit"
+                      class="map-natural-hit"
+                      cx={x}
+                      cy={y}
+                      r={6 * markerScale}
+                      onPointerMove={(ev) => hoverNatural(ev, marker)}
+                      onPointerLeave={() => setHover(null)}
+                    />
+                    <circle
+                      class="map-natural"
+                      cx={x}
+                      cy={y}
+                      r={2.6 * markerScale}
+                      pointer-events="none"
+                    />
+                  </g>
+                );
+              }}
+            </For>
+          </g>
+        </Show>
+
+        <Show when={hazardMarkers().length > 0}>
+          <g class="map-disasters" aria-label="GDACS disaster alerts">
+            <For each={hazardMarkers()}>
+              {(marker) => {
+                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
+                const markerScale = view().w / MAP_WIDTH;
+                const half = 3.1 * markerScale;
+                return (
+                  <g>
+                    <circle
+                      class="map-disaster-hit"
+                      cx={x}
+                      cy={y}
+                      r={7 * markerScale}
+                      onPointerMove={(ev) => hoverHazard(ev, marker)}
+                      onPointerLeave={() => setHover(null)}
+                    />
+                    <rect
+                      class={`map-disaster alert-${marker.alert_level}`}
+                      x={x - half}
+                      y={y - half}
+                      width={half * 2}
+                      height={half * 2}
+                      transform={`rotate(45 ${x.toFixed(1)} ${y.toFixed(1)})`}
+                      pointer-events="none"
+                    />
+                  </g>
+                );
+              }}
+            </For>
+          </g>
+        </Show>
+
+        <Show when={vesselMarkers().length > 0}>
+          <g class="map-vessels" aria-label="Live AIS vessels">
+            <For each={vesselMarkers()}>
+              {(marker) => {
+                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
+                const markerScale = view().w / MAP_WIDTH;
+                const heading = marker.heading_deg ?? marker.course_deg ?? 0;
+                return (
+                  <g>
+                    <circle
+                      class="map-vessel-hit"
                       cx={x}
                       cy={y}
                       r={6.5 * markerScale}
                       onClick={(ev) => {
                         ev.stopPropagation();
                         if (suppressClick) return;
-                        props.onSelectTanker?.(marker.mmsi);
+                        props.onSelectVessel?.(marker.mmsi);
                       }}
-                      onPointerMove={(ev) => hoverTanker(ev, marker)}
+                      onPointerMove={(ev) => hoverVessel(ev, marker)}
                       onPointerLeave={() => setHover(null)}
                     />
                     <path
-                      class="map-tanker"
-                      classList={{ selected: props.selectedTanker === marker.mmsi }}
+                      class={`map-vessel cat-${marker.vessel_class}`}
+                      classList={{ selected: props.selectedVessel === marker.mmsi }}
                       d="M0 -1.12 L0.42 -0.34 L0.4 0.76 L0 1.05 L-0.4 0.76 L-0.42 -0.34 Z"
                       transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${heading.toFixed(0)}) scale(${(markerScale * 5.6).toFixed(2)})`}
                       pointer-events="none"

@@ -22,12 +22,18 @@ import {
 } from '../lib/countryBrief';
 import { getCountryCenter } from '../lib/countryGeometry';
 import type { MarketHistory } from '../lib/history';
+import type {
+  CountryWeather,
+  HazardOverview,
+  SpaceWeather,
+} from '../lib/environment';
 import type { ChokepointTransit, EarthquakeEvent, MarketOverview, MarketSourceResult } from '../lib/marketLive';
 import { animateTabPane } from '../lib/motion';
 import { searchableCountries } from '../lib/search';
 import { countNewLocalForCountry } from '../lib/watchlist';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
-import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, TankersPane } from './MarketPanes';
+import { CountryWeatherBlock, HazardsPane, SpacePane } from './EnvironmentPanes';
+import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, VesselsPane } from './MarketPanes';
 
 export type RightTab =
   | 'ddos'
@@ -37,7 +43,9 @@ export type RightTab =
   | 'provenance'
   | 'news'
   | 'maritime'
-  | 'tankers'
+  | 'vessels'
+  | 'hazards'
+  | 'space'
   | 'markets';
 export type DdosDirection = 'origin' | 'target';
 export type DdosLayer = 'L3' | 'L7';
@@ -61,8 +69,19 @@ export interface IntelligencePanelProps {
   onMarketRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
-  selectedTanker: string | null;
-  onSelectTanker: (mmsi: string | null) => void;
+  selectedVessel: string | null;
+  onSelectVessel: (mmsi: string | null) => void;
+  /** Hazard feeds (GDACS alerts + NASA EONET events). */
+  hazards: HazardOverview | null;
+  hazardsLoading: boolean;
+  onHazardsRetry: () => void;
+  /** NOAA SWPC space weather products. */
+  space: MarketSourceResult<SpaceWeather> | null;
+  spaceLoading: boolean;
+  onSpaceRetry: () => void;
+  /** Open-Meteo weather at the selected country label point. */
+  countryWeather: MarketSourceResult<CountryWeather> | null;
+  countryWeatherLoading: boolean;
   /** Local watchlist and previous-visit time (NEW markers). */
   watchlist: string[];
   onToggleWatch: (cc: string) => void;
@@ -303,8 +322,15 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.news.length ?? 0 : 0;
   const chokepointCount = () =>
     props.market?.portwatch.status === 'ok' ? props.market.portwatch.data?.length ?? 0 : 0;
-  const tankerCount = () =>
-    props.market?.tankers.status === 'ok' ? props.market.tankers.data?.length ?? 0 : 0;
+  const vesselCount = () =>
+    props.market?.vessels.status === 'ok' ? props.market.vessels.data?.length ?? 0 : 0;
+  const hazardCount = () => {
+    const gdacs = props.hazards?.gdacs.status === 'ok' ? props.hazards.gdacs.data?.length ?? 0 : 0;
+    const eonet = props.hazards?.eonet.status === 'ok' ? props.hazards.eonet.data?.length ?? 0 : 0;
+    return gdacs + eonet;
+  };
+  const spaceAlertCount = () =>
+    props.space?.status === 'ok' ? props.space.data?.alerts.length ?? 0 : 0;
   const marketQuoteCount = () =>
     props.market?.snapshot.status === 'ok' ? props.market.snapshot.data?.quotes.length ?? 0 : 0;
 
@@ -316,16 +342,27 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'provenance', label: 'SOURCE', count: provenance().length },
     { id: 'news', label: 'NEWS', count: newsCount() },
     { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
-    { id: 'tankers', label: 'TANKERS', count: tankerCount() },
+    { id: 'vessels', label: 'VESSELS', count: vesselCount() },
+    { id: 'hazards', label: 'HAZARDS', count: hazardCount() },
+    { id: 'space', label: 'SPACE', count: spaceAlertCount() },
     { id: 'markets', label: 'MARKETS', count: marketQuoteCount() },
   ]);
 
   const isMarketTab = () =>
-    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'tankers' || props.tab === 'markets';
+    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'vessels' || props.tab === 'markets';
+  const isPublicApiTab = () => isMarketTab() || props.tab === 'hazards' || props.tab === 'space';
   const headerChip = () => {
-    if (isMarketTab()) {
-      if (props.market) return { label: 'PUBLIC APIS · LIVE', tone: 'green' };
-      if (props.marketLoading) return { label: 'PUBLIC APIS · LOADING', tone: 'amber' };
+    if (isPublicApiTab()) {
+      const loaded =
+        props.tab === 'hazards' ? Boolean(props.hazards) : props.tab === 'space' ? Boolean(props.space) : Boolean(props.market);
+      const loading =
+        props.tab === 'hazards'
+          ? props.hazardsLoading
+          : props.tab === 'space'
+            ? props.spaceLoading
+            : props.marketLoading;
+      if (loaded) return { label: 'PUBLIC APIS · LIVE', tone: 'green' };
+      if (loading) return { label: 'PUBLIC APIS · LOADING', tone: 'amber' };
       return { label: 'PUBLIC APIS · OFFLINE', tone: 'red' };
     }
     return props.usingReplay
@@ -1071,6 +1108,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                     onLocate={props.onLocateCountry}
                     lastVisit={props.lastVisit}
                   />
+                  <CountryWeatherBlock
+                    weather={props.countryWeather}
+                    loading={props.countryWeatherLoading}
+                    cc={p().cc}
+                    nowMs={props.nowMs}
+                  />
                 </>
               )}
             </Show>
@@ -1193,8 +1236,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           />
         </Show>
 
-        <Show when={props.tab === 'tankers'}>
-          <TankersPane
+        <Show when={props.tab === 'vessels'}>
+          <VesselsPane
             market={props.market}
             loading={props.marketLoading}
             error={props.marketError}
@@ -1206,8 +1249,28 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             selectedCountry={props.selectedCountry}
             onSelectCountry={props.onLocateCountry}
             lastVisit={props.lastVisit}
-            selectedTanker={props.selectedTanker}
-            onSelectTanker={props.onSelectTanker}
+            selectedVessel={props.selectedVessel}
+            onSelectVessel={props.onSelectVessel}
+          />
+        </Show>
+
+        <Show when={props.tab === 'hazards'}>
+          <HazardsPane
+            hazards={props.hazards}
+            loading={props.hazardsLoading}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onHazardsRetry}
+          />
+        </Show>
+
+        <Show when={props.tab === 'space'}>
+          <SpacePane
+            space={props.space}
+            loading={props.spaceLoading}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            onRetry={props.onSpaceRetry}
           />
         </Show>
 

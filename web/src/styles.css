@@ -4376,7 +4376,7 @@ kbd {
 }
 .now-strip-grid {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1px;
   background: var(--line-soft);
   border: 1px solid var(--line-soft);
@@ -4753,16 +4753,14 @@ kbd {
   }
 }
 
-/* Live AIS tanker layer (Digitraffic) ------------------------------------ */
-.map-tanker-hit {
+/* Live AIS vessel layer (Digitraffic) ------------------------------------ */
+.map-vessel-hit {
   fill: transparent;
   stroke: none;
   pointer-events: all;
   cursor: pointer;
 }
-.map-tanker {
-  fill: rgba(190, 132, 255, 0.82);
-  stroke: #e4ccff;
+.map-vessel {
   stroke-width: 0.7;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
@@ -4770,26 +4768,104 @@ kbd {
     fill 120ms linear,
     stroke 120ms linear;
 }
-.map-tanker-hit:hover + .map-tanker {
-  fill: rgba(214, 170, 255, 0.98);
+.map-vessel.cat-tanker {
+  fill: rgba(190, 132, 255, 0.85);
+  stroke: #e4ccff;
+}
+.map-vessel.cat-cargo {
+  fill: rgba(125, 227, 255, 0.85);
+  stroke: #d2f4ff;
+}
+.map-vessel.cat-passenger {
+  fill: rgba(125, 255, 154, 0.82);
+  stroke: #d6ffe0;
+}
+.map-vessel.cat-tug {
+  fill: rgba(255, 196, 107, 0.88);
+  stroke: #ffe6bd;
+}
+.map-vessel.cat-service {
+  fill: rgba(255, 140, 90, 0.85);
+  stroke: #ffd3bd;
+}
+.map-vessel.cat-fishing {
+  fill: rgba(255, 120, 170, 0.85);
+  stroke: #ffd0e0;
+}
+.map-vessel.cat-pleasure {
+  fill: rgba(230, 238, 242, 0.86);
   stroke: #ffffff;
 }
-.map-tanker.selected {
-  fill: #ffffff;
-  stroke: #e4ccff;
-  filter: drop-shadow(0 0 4px rgba(190, 132, 255, 0.85));
+.map-vessel.cat-other {
+  fill: rgba(150, 165, 160, 0.7);
+  stroke: #c3cec9;
 }
-.world-map-svg.is-panning .map-tanker-hit {
+.map-vessel-hit:hover + .map-vessel {
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+.map-vessel.selected {
+  fill: #ffffff;
+  stroke: #ffffff;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.85));
+}
+.world-map-svg.is-panning .map-vessel-hit,
+.world-map-svg.is-panning .map-disaster-hit,
+.world-map-svg.is-panning .map-natural-hit {
   cursor: grabbing;
 }
-.legend-dot.tanker {
-  border-color: #c79bff;
-  background: rgba(190, 132, 255, 0.45);
+.legend-dot.vessel {
+  border-color: #7de3ff;
+  background: linear-gradient(90deg, #7de3ff, #be84ff, #ff7daa);
   box-shadow: 0 0 5px rgba(190, 132, 255, 0.5);
 }
+.legend-dot.hazard {
+  border-color: #ff6b6b;
+  border-radius: 1px;
+  background: rgba(255, 77, 77, 0.55);
+  box-shadow: 0 0 5px rgba(255, 77, 77, 0.45);
+  transform: rotate(45deg);
+}
 
-/* Tankers pane ----------------------------------------------------------- */
-.tanker-stats {
+/* GDACS disaster and NASA EONET event layers ----------------------------- */
+.map-disaster-hit,
+.map-natural-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: help;
+}
+.map-disaster {
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.map-disaster.alert-red {
+  fill: #ff4d4d;
+  stroke: #ffd4d4;
+}
+.map-disaster.alert-orange {
+  fill: #ff9a3d;
+  stroke: #ffe0c2;
+}
+.map-disaster.alert-green {
+  fill: #4fc27a;
+  stroke: #d2f5df;
+}
+.map-disaster.alert-unknown {
+  fill: #9aa8a2;
+  stroke: #dfe6e3;
+}
+.map-natural {
+  fill: rgba(255, 214, 102, 0.82);
+  stroke: #fff1c4;
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* Vessels and environment panes ------------------------------------------ */
+.env-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
@@ -4797,7 +4873,7 @@ kbd {
   border: 1px solid var(--line-soft);
   background: var(--line-soft);
 }
-.tanker-stat {
+.env-stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4805,32 +4881,180 @@ kbd {
   padding: 5px 7px;
   background: rgba(3, 14, 10, 0.72);
 }
-.tanker-stat.wide {
+.env-stat.wide {
   grid-column: 1 / -1;
 }
-.tanker-stat-key {
+.env-stat-key {
   color: var(--dim);
   font-size: 6.8px;
   letter-spacing: 0.12em;
 }
-.tanker-stat-val {
+.env-stat-val {
   color: var(--green-soft);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.2;
 }
-.tanker-stat-val.tone-green {
+.env-stat-val.tone-green {
   color: var(--green);
 }
-.tanker-stat-val.small {
+.env-stat-val.tone-amber {
+  color: var(--amber);
+}
+.env-stat-val.tone-red {
+  color: var(--red);
+}
+.env-stat-val.small {
   font-size: 8px;
   font-weight: 500;
   letter-spacing: 0.06em;
   overflow-wrap: anywhere;
 }
-.rank-bar.tanker-bar span {
-  background: linear-gradient(90deg, rgba(190, 132, 255, 0.55), #c79bff);
+.rank-bar.vessel-bar span {
+  background: linear-gradient(90deg, rgba(125, 227, 255, 0.55), #7de3ff);
+}
+.class-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+.class-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid var(--line-soft);
+  background: rgba(3, 14, 10, 0.72);
+  color: var(--dim);
+  font-size: 7.4px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+}
+.class-chip:hover {
+  color: var(--green-soft);
+  border-color: var(--line);
+}
+.class-chip.active {
+  color: #03100b;
+  background: var(--green);
+  border-color: var(--green);
+}
+.class-chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.vessel-class-tag {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  font-size: 6.8px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.vessel-class-tag.cat-tanker {
+  color: #c79bff;
+}
+.vessel-class-tag.cat-cargo {
+  color: #7de3ff;
+}
+.vessel-class-tag.cat-passenger {
+  color: #7dff9a;
+}
+.vessel-class-tag.cat-tug {
+  color: #ffc46b;
+}
+.vessel-class-tag.cat-service {
+  color: #ff8c5a;
+}
+.vessel-class-tag.cat-fishing {
+  color: #ff78aa;
+}
+.vessel-class-tag.cat-pleasure {
+  color: #e6eef2;
+}
+.vessel-class-tag.cat-other {
+  color: #9aa8a2;
+}
+.cat-badge.alert-red {
+  color: #ffd4d4;
+  border-color: rgba(255, 77, 77, 0.65);
+  background: rgba(255, 77, 77, 0.16);
+}
+.cat-badge.alert-orange {
+  color: #ffe0c2;
+  border-color: rgba(255, 154, 61, 0.65);
+  background: rgba(255, 154, 61, 0.16);
+}
+.cat-badge.alert-green {
+  color: #d2f5df;
+  border-color: rgba(79, 194, 122, 0.65);
+  background: rgba(79, 194, 122, 0.16);
+}
+.cat-badge.alert-unknown {
+  color: #dfe6e3;
+  border-color: rgba(154, 168, 162, 0.65);
+  background: rgba(154, 168, 162, 0.14);
+}
+.hazard-row.hazard-red {
+  border-left: 2px solid rgba(255, 77, 77, 0.7);
+}
+.hazard-row.hazard-orange {
+  border-left: 2px solid rgba(255, 154, 61, 0.7);
+}
+.kp-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 46px;
+  margin: 6px 0 4px;
+  padding: 4px 5px;
+  border: 1px solid var(--line-soft);
+  background: rgba(3, 14, 10, 0.72);
+}
+.kp-bar-wrap {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  height: 100%;
+  min-width: 2px;
+}
+.kp-bar {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  background: linear-gradient(180deg, rgba(125, 255, 154, 0.85), rgba(125, 255, 154, 0.35));
+}
+.kp-bar.storm {
+  background: linear-gradient(180deg, #ff6b6b, rgba(255, 154, 61, 0.75));
+}
+.swpc-detail {
+  margin-top: 3px;
+  font-size: 8px;
+  color: var(--dim);
+}
+.swpc-detail summary {
+  cursor: pointer;
+  letter-spacing: 0.08em;
+}
+.swpc-detail pre {
+  margin: 4px 0 0;
+  padding: 5px 6px;
+  max-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--line-soft);
+  background: rgba(1, 6, 4, 0.7);
+  color: var(--green-soft);
+  font-family: inherit;
+  font-size: 8px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.country-weather {
+  margin-top: 8px;
 }
 
 /* Flights board (Mollweide map, OpenSky snapshot) ------------------------ */

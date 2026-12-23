@@ -3,7 +3,7 @@
  *
  * The query string encodes the whole view: selected country and open tab,
  * map, tilt, globe or flights mode, map layers (chokepoints, quakes,
- * tankers), map zoom box, globe camera, compare country, local alert rules
+ * vessels, hazards), map zoom box, globe camera, compare country, local alert rules
  * and the news text/source filter. Every helper is pure, validates its
  * inputs and never throws on malformed values.
  */
@@ -25,7 +25,9 @@ export const RIGHT_TABS = [
   'provenance',
   'news',
   'maritime',
-  'tankers',
+  'vessels',
+  'hazards',
+  'space',
   'markets',
 ] as const;
 
@@ -46,7 +48,8 @@ export interface UrlState {
   /** null = default (layer on); true/false = explicit layer state. */
   chokepoints: boolean | null;
   quakes: boolean | null;
-  tankers: boolean | null;
+  vessels: boolean | null;
+  hazards: boolean | null;
   map: MapView | null;
   globe: UrlGlobeView | null;
   compare: string | null;
@@ -61,7 +64,8 @@ export interface UrlStateInput {
   view?: ViewMode | null;
   chokepoints?: boolean | null;
   quakes?: boolean | null;
-  tankers?: boolean | null;
+  vessels?: boolean | null;
+  hazards?: boolean | null;
   map?: MapView | null;
   globe?: UrlGlobeView | null;
   compare?: string | null;
@@ -167,7 +171,8 @@ export function parseUrlState(search: string): UrlState {
       view: null,
       chokepoints: null,
       quakes: null,
-      tankers: null,
+      vessels: null,
+      hazards: null,
       map: null,
       globe: null,
       compare: null,
@@ -180,7 +185,9 @@ export function parseUrlState(search: string): UrlState {
   const rawCountry = (params.get('country') ?? '').trim();
   const country = COUNTRY_RE.test(rawCountry) ? rawCountry.toUpperCase() : null;
 
-  const rawTab = (params.get('tab') ?? '').trim().toLowerCase();
+  const rawTabInput = (params.get('tab') ?? '').trim().toLowerCase();
+  // Legacy alias: the tankers tab is now the all-vessel tab.
+  const rawTab = rawTabInput === 'tankers' ? 'vessels' : rawTabInput;
   const tab = isRightTab(rawTab) ? rawTab : null;
 
   const rawView = (params.get('view') ?? '').trim().toLowerCase();
@@ -195,13 +202,17 @@ export function parseUrlState(search: string): UrlState {
   const rawSource = (params.get('src') ?? '').trim().toLowerCase();
   const source = SOURCE_RE.test(rawSource) ? rawSource : null;
 
+  const rawVessels = params.get('vessels');
+  const legacyVessels = params.get('tankers');
+
   return {
     country,
     tab,
     view,
     chokepoints: parseBoolParam((params.get('choke') ?? '').trim()),
     quakes: parseBoolParam((params.get('quakes') ?? '').trim()),
-    tankers: parseBoolParam((params.get('tankers') ?? '').trim()),
+    vessels: parseBoolParam(((rawVessels ?? legacyVessels) ?? '').trim()),
+    hazards: parseBoolParam((params.get('hazards') ?? '').trim()),
     map: parseMapParam(params.get('map')),
     globe: parseCameraParam(params.get('cam')),
     compare,
@@ -279,7 +290,10 @@ export function buildUrlSearch(state: UrlStateInput, currentSearch = ''): string
   // Layer on (true) is the default and is omitted; only an explicit off is encoded.
   setOrDelete('choke', state.chokepoints === false ? '0' : null);
   setOrDelete('quakes', state.quakes === false ? '0' : null);
-  setOrDelete('tankers', state.tankers === false ? '0' : null);
+  setOrDelete('vessels', state.vessels === false ? '0' : null);
+  setOrDelete('hazards', state.hazards === false ? '0' : null);
+  // The legacy tankers layer parameter is replaced by vessels.
+  params.delete('tankers');
 
   if (state.map && finite(state.map.x) && finite(state.map.y) && finite(state.map.w) && state.map.w > 0) {
     const clamped = clampMapView(state.map);

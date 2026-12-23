@@ -59,8 +59,10 @@ offline.
   country borders and labels, countries shaded by live share, rings at
   reported outage locations, cyan PortWatch chokepoint markers sized by daily
   tanker transits with a CHOKEPOINTS layer toggle, USGS M≥4.5 earthquake
-  markers with a QUAKES layer toggle, violet AIS tanker glyphs (Digitraffic,
-  Finnish waterways / Baltic Sea only) with a TANKERS layer toggle, hover
+  markers with a QUAKES layer toggle, class-coloured AIS vessel glyphs for all
+  vessel types (Digitraffic, Finnish waterways / Baltic Sea only) with a
+  VESSELS layer toggle, GDACS disaster alert diamonds (red / orange / green)
+  and NASA EONET natural event dots with a HAZARDS layer toggle, hover
   details, click to select, wheel or button zoom, drag to pan, two-pointer
   pinch zoom, and arrow-key pan, + / − zoom and 0 reset when the map has
   focus) with a MAP / TILT / GLOBE / FLIGHTS switch:
@@ -69,8 +71,8 @@ offline.
   with the same pan, zoom and layer controls, GLOBE shows the WebGPU
   Earth / Canvas2D fallback (1:50m coastlines and borders; both globe backends
   pick any country on click with the same 1:50m polygons as the flat map, and
-  the flat and tilted maps carry the chokepoint, earthquake and tanker layers
-  and toggles; the globe has drag orbit, wheel zoom, arrow-key orbit, + / −
+  the flat and tilted maps carry the chokepoint, earthquake, vessel and
+  hazard layers and toggles; the globe has drag orbit, wheel zoom, arrow-key orbit, + / −
   zoom, 0 reset and restores/captures the shared camera on both renderers),
   and FLIGHTS is a separate canvas board on a Mollweide projection (elliptical
   world, dark flight-board palette) that draws every aircraft in the OpenSky
@@ -80,14 +82,16 @@ offline.
   state when the snapshot is not published yet; the snapshot loads only while
   the board is shown. A Now
   strip of raw current counts (outages, BGP events, series, USGS M≥4.5
-  quakes, chokepoints, AIS tankers, world news, local news, watched-country
-  NEW — counts only, no score), a five-cell market
+  quakes, chokepoints, AIS vessels, GDACS disasters, EONET natural events,
+  SWPC Kp index, world news, local news, watched-country NEW — counts only, no
+  score), a five-cell market
   ticker (Brent, WTI, US 10Y, US 2Y, BTC), buffer metric strip, and three
   dense SVG trend charts (DShield daily attack records, DShield unique
   sources, RIPEstat BGP activity for AS13335; legacy Cloudflare keys still
   supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
-  country profiles (local headlines, nearby USGS earthquakes and PortWatch
+  country profiles (local headlines, Open-Meteo current weather and air
+  quality at the country label point, nearby USGS earthquakes and PortWatch
   chokepoints within a straight-line radius of the country label point, a
   PRINT / PDF dossier, COPY BRIEF / DOWNLOAD JSON export, and a compare
   selector that shows a second country side by side),
@@ -96,22 +100,32 @@ offline.
   on the flat map or the 3D globe while on the NEWS tab keeps the tab open and
   shows that country's local headlines, and world headlines with a known
   country carry a MAP button), maritime chokepoints and USGS earthquakes,
-  tankers (live Digitraffic AIS tanker-class vessels in Finnish waterway
-  coverage: vessel count, underway / slow split, position update time and a
-  speed-sorted list; selecting a row highlights the vessel on the flat or
-  tilted map), markets (snapshot quotes, crypto, FX, source status, 7-day and
-  30-day sparklines from the daily history file, "not investment advice").
-  Market tabs poll every 65 s and keep the last good data on failure.
+  vessels (live Digitraffic AIS vessels of every ship type in Finnish
+  waterway coverage: vessel count, underway / slow split, position update
+  time, class filter chips ALL / TANKER / CARGO / PASSENGER / TUG / SERVICE /
+  FISHING / PLEASURE / OTHER and a speed-sorted list; selecting a row
+  highlights the vessel on the flat or tilted map), hazards (GDACS red /
+  orange / green disaster alerts and NASA EONET open natural events with
+  links and source times), space (NOAA SWPC Kp index with 3-hour bar history
+  and geomagnetic scale, Dst, solar wind speed and magnetic field, F10.7 flux
+  and SWPC alert messages), markets (snapshot quotes, crypto, FX, source
+  status, 7-day and 30-day sparklines from the daily history file, "not
+  investment advice"). Market tabs poll every 65 s; hazards poll every 5 min
+  and space weather every 2 min; country weather is cached for 10 min. All
+  keep the last good data on failure.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
-  open tab, map, tilt, globe or flights mode, chokepoints/quakes/tankers
-  layer state, flat map box, globe camera, compare country, alert rules, news
-  text and source filter (`?country=DE&tab=news&view=globe&...`, `view=tilt`
-  for the tilted map, `view=flights` for the flights board, `tankers=0` to
-  hide the AIS tanker layer). Defaults are omitted, so a plain
+  open tab, map, tilt, globe or flights mode, chokepoints/quakes/vessels/
+  hazards layer state, flat map box, globe camera, compare country, alert
+  rules, news text and source filter (`?country=DE&tab=news&view=globe&...`,
+  `view=tilt` for the tilted map, `view=flights` for the flights board,
+  `vessels=0` to hide the AIS vessel layer, `hazards=0` to hide the GDACS /
+  EONET markers; legacy `tankers=0` and `tab=tankers` still parse and are
+  rewritten to `vessels`). Defaults are omitted, so a plain
   view has a clean URL; the command palette has “Copy link to this view”.
   URLs are validated on load and invalid values are ignored. The command
   palette (Ctrl/⌘ + K) also searches all Natural Earth countries, snapshot
-  headlines, chokepoints, earthquakes and loaded tankers when a query is typed.
+  headlines, chokepoints, earthquakes, loaded vessels, GDACS alerts and NASA
+  EONET events when a query is typed.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
@@ -138,7 +152,8 @@ contenteditable fields:
 | `1` / `2` / `3` | Open DDoS-geo / outages / BGP intelligence tab |
 | `4` | Open DuckDB-Wasm SQL console |
 | `5` / `6` / `7` | Open news / maritime / markets intelligence tab |
-| `8` | Open live tanker activity (AIS) intelligence tab |
+| `8` | Open live AIS vessels of all classes intelligence tab |
+| `H` / `K` | Open hazards (GDACS, NASA EONET) / space weather (NOAA SWPC) intelligence tab |
 | `9` | Open the flights board (OpenSky snapshot on a Mollweide map) |
 | `R` | Load or exit 24 h historical replay |
 | `[` / `]` | Step replay backward / forward |
@@ -171,8 +186,10 @@ contenteditable fields:
    backend.
 6. `lib/wasm.ts` instantiates the Rust analytics engine and calls its raw ABI.
 7. `lib/marketLive.ts` fetches IMF PortWatch chokepoint transits, Digitraffic
-   AIS tanker positions (locations joined with vessel metadata by MMSI, AIS
-   ship type 80–89 only, Finnish waterways / Baltic Sea coverage), Frankfurter
+   AIS vessel positions of every ship type (locations joined with vessel
+   metadata by MMSI; class, type label, heading, navigational status, call
+   sign and draught; unmetadataed locations kept as `MMSI <n>`; Finnish
+   waterways / Baltic Sea coverage), Frankfurter
    (ECB) FX rates, CoinGecko crypto and USGS M≥4.5 earthquakes directly in the
    browser, and loads the static snapshot `data/market-snapshot.json` (Fed, ECB,
    U.S. EIA, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and
@@ -185,20 +202,30 @@ contenteditable fields:
    `UNAVAILABLE`, `MISSING`); `lib/marketView.ts` holds the pure view helpers.
    Chokepoint marker coordinates come from the PortWatch `PortWatch_chokepoints_database`
    point layer and are only a map reference point, not vessel telemetry.
-   Tanker rows keep the provider time (`dataUpdatedTime`) and mark missing
-   speed or course as null, never zero.
-8. `lib/flights.ts` and `lib/flightMap.ts` load and validate the OpenSky Network
+   Vessel rows keep the feed `dataUpdatedTime` (the live `properties.timestamp`
+   is an age counter, not a clock time) and mark missing speed, course, heading
+   or status as null, never zero.
+8. `lib/environment.ts` fetches NASA EONET v3 open natural events (newest
+   valid Point geometry per event; polygon-only events dropped), GDACS
+   disaster alerts with their published alert level, NOAA SWPC space weather
+   (Kp, Dst, solar wind speed and magnetic field, F10.7 flux, parsed alert
+   messages) and Open-Meteo current weather + air quality at the country label
+   point. Each result carries its real source URL and freshness label; partial
+   sub-feed failures are reported as warnings and leave only the failed fields
+   null. `App.tsx` keeps the last good rows on a failed refresh and shows a
+   toast.
+9. `lib/flights.ts` and `lib/flightMap.ts` load and validate the OpenSky Network
    flight snapshot from the orphan `flight-data` branch
    (`raw.githubusercontent.com`, CORS `*`, written every 20 minutes by
    `.github/workflows/flight-snapshot.yml`) and project it with a Mollweide
    equal-area projection; rows without a valid ICAO24 hex or position are
    dropped, and `-1` sentinels for unknown altitude, speed or track decode to
    null. The JSON also carries its observation time, source and notice.
-9. `lib/history.ts` fetches `data/history.json`, one record per UTC day written
+10. `lib/history.ts` fetches `data/history.json`, one record per UTC day written
    by the snapshot job (raw counts and dated quotes only, max 30 days). The
    markets tab draws 7-day and 30-day sparklines from it; missing days are
    skipped and never filled.
-10. `lib/watchlist.ts`, `lib/search.ts` and `lib/alerts.ts` hold the pure
+11. `lib/watchlist.ts`, `lib/search.ts` and `lib/alerts.ts` hold the pure
    watchlist/last-visit, global search and alert-preset logic. `gpu/**` and
    `shaders/**` are owned by the WebGPU module; the shell only calls
    `createGlobeRenderer(canvas, { onStats, onError, onSelect })`, `update()`,
@@ -275,7 +302,7 @@ assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 20 files, 234 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 21 files, 250 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -290,9 +317,27 @@ assets.
   watchlist and last-visit helpers (`lib/watchlist.ts`), global search matchers
   (`lib/search.ts`), daily history trends (`lib/history.ts`), modal focus trap
   helpers (`lib/focusTrap.ts`), alert presets (`lib/alerts.ts`), Digitraffic
-  AIS tanker mapping, OpenSky flight snapshot normalization/search/formatting
+  AIS vessel mapping, environment feed mapping (`lib/environment.ts`), OpenSky
+  flight snapshot normalization/search/formatting
   (`lib/flights.ts`) and Mollweide map geometry (`lib/flightMap.ts`).
-- Latest feature pass (2026-12-23): live AIS tanker layer + TANKERS tab and the
+- Latest feature pass (2026-12-23, all-vessel AIS and environment feeds):
+  `npm test` passes with 21 files, 250 tests; `VITE_LIVE_PUBLIC=1 npm run
+  build` passes; Python tests pass (43 tests, 1 skipped). This pass adds all
+  AIS vessel classes with class-colour map glyphs and class filter chips
+  (the TANKERS tab and `tankers=0` parameter are renamed VESSELS / `vessels=0`,
+  with the old names kept as parse aliases), the GDACS / NASA EONET HAZARDS tab
+  and map layer (`hazards=0` to hide), the NOAA SWPC SPACE tab, Open-Meteo
+  country weather and air quality in the COUNTRY tab, three new Now strip
+  cells, hotkeys `H` and `K`, palette and search entries, keep-last-good
+  refresh with toasts, and unit tests for the new parsers and fetchers.
+  A headless Chromium check of the local preview at 127.0.0.1:4173 rendered
+  all 11 right tabs, the 12 Now strip cells and live Digitraffic vessel rows
+  (example MMSI 273429690); SPACE showed live values (Kp 3.33, Dst -4 nT,
+  solar wind 403 km/s, Bt / Bz 13 / -2 nT, F10.7 87 sfu), HAZARDS showed 76
+  GDACS alerts (14 red, 62 orange) and the COUNTRY tab showed live Open-Meteo
+  weather for DE. Docked panel layout, phone layout and marker clicks were
+  not re-viewed in this pass.
+- Previous feature pass (2026-12-23): live AIS tanker layer + TANKERS tab and the
   FLIGHTS board (Mollweide map, OpenSky snapshot via GitHub Actions). `npm test`
   passed with 20 files, 234 tests; `npm run build` passed; Python tests passed
   (43 tests, 1 skipped); `python -m unittest discover -s scripts/tests` runs the
@@ -359,8 +404,9 @@ outage list), IODA `/v2/signals/raw` BGP visibility for US/DE/JP
 announcements from RRC21 (BGP events, accumulated in-page) — labelled
 LIVE PUBLIC FEED with per-source provenance; the gateway stream client
 is disabled and replay reports no stored history. The market layer adds
-browser fetches of IMF PortWatch, Digitraffic AIS tanker positions,
-Frankfurter, CoinGecko and USGS plus the committed static snapshot
+browser fetches of IMF PortWatch, Digitraffic AIS vessel positions (all
+classes), Frankfurter, CoinGecko, USGS, GDACS, NASA EONET, NOAA SWPC and
+Open-Meteo plus the committed static snapshot
 `data/market-snapshot.json` and the daily `data/history.json`; the FLIGHTS
 board reads the OpenSky Network snapshot from the orphan `flight-data`
 branch. See `docs/data-provenance.md` §2.3 for the contract and freshness

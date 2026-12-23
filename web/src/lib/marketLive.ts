@@ -1,9 +1,9 @@
 // Backend-free market and maritime data for the static site.
 //
 // Sources verified to allow direct browser fetches (CORS) are requested
-// directly: IMF PortWatch chokepoint transits, Digitraffic AIS tanker
-// positions, Frankfurter (ECB) FX rates, CoinGecko crypto quotes and USGS
-// earthquakes. OpenSky flight data uses a GitHub Actions snapshot
+// directly: IMF PortWatch chokepoint transits, Digitraffic AIS vessel
+// positions (all vessel classes), Frankfurter (ECB) FX rates, CoinGecko crypto
+// quotes and USGS earthquakes. OpenSky flight data uses a GitHub Actions snapshot
 // (`lib/flights.ts`). Sources that block browsers
 // (news, oil, macro, VIX) are served from a static JSON snapshot refreshed by
 // the scheduled GitHub Actions workflow `.github/workflows/market-snapshot.yml`.
@@ -14,7 +14,7 @@ import { fmtAge, fmtUtcDateShort } from './format';
 import type { DataState } from './types';
 
 export const MARKET_NOTICE =
-  'Live public maritime and market data (IMF PortWatch, Digitraffic AIS tanker positions, Frankfurter/ECB, CoinGecko, USGS) plus a scheduled static snapshot for news, oil, rates and VIX. Informational only — not investment advice.';
+  'Live public maritime and market data (IMF PortWatch, Digitraffic AIS vessel positions, Frankfurter/ECB, CoinGecko, USGS) plus a scheduled static snapshot for news, oil, rates and VIX. Informational only — not investment advice.';
 
 const MARKET_SNAPSHOT_NOTICE =
   'Scheduled static snapshot refreshed by GitHub Actions from public sources. Informational only — not investment advice.';
@@ -28,7 +28,7 @@ export const MARKET_STALE_AFTER_MS = {
   /** Daily AIS transits; PortWatch publishes weekly (Tuesdays) so allow a full cycle. */
   portwatch: 14 * DAY_MS,
   /** Live AIS positions update every minute; allow short delays. */
-  tankers: 15 * MINUTE_MS,
+  vessels: 15 * MINUTE_MS,
   /** Daily ECB reference rates; allow holiday weekends. */
   frankfurter: 5 * DAY_MS,
   /** Spot crypto quotes; refresh every minute. */
@@ -400,55 +400,141 @@ export async function fetchPortWatchChokepoints(
 }
 
 /* ------------------------------------------------------------------------ */
-/* Digitraffic AIS live tanker positions (Finland / Baltic Sea)              */
+/* Digitraffic AIS live vessel positions (Finland / Baltic Sea)              */
 /* ------------------------------------------------------------------------ */
 
 export const DIGITRAFFIC_DOCS_URL = 'https://www.digitraffic.fi/en/marine-traffic/';
 export const DIGITRAFFIC_USER = 'nexus-threat-radar';
 export const DIGITRAFFIC_LOCATIONS_URL = 'https://meri.digitraffic.fi/api/ais/v1/locations';
 export const DIGITRAFFIC_VESSELS_URL = 'https://meri.digitraffic.fi/api/ais/v1/vessels';
-export const TANKER_SHIP_TYPE_MIN = 80;
-export const TANKER_SHIP_TYPE_MAX = 89;
-export const MAX_TANKERS = 250;
+export const MAX_VESSELS = 1000;
 
-export interface TankerPosition {
+/** Coarse vessel classes derived from the AIS ship type code. */
+export type VesselClass =
+  | 'tanker'
+  | 'cargo'
+  | 'passenger'
+  | 'tug'
+  | 'service'
+  | 'fishing'
+  | 'pleasure'
+  | 'other';
+
+export const VESSEL_CLASS_LABELS: Record<VesselClass, string> = {
+  tanker: 'Tanker',
+  cargo: 'Cargo',
+  passenger: 'Passenger',
+  tug: 'Tug',
+  service: 'Service',
+  fishing: 'Fishing',
+  pleasure: 'Pleasure',
+  other: 'Other / unknown',
+};
+
+export interface VesselPosition {
   mmsi: string;
   name: string;
-  ship_type: number;
+  ship_type: number | null;
+  vessel_class: VesselClass;
+  class_label: string;
   type_label: string;
   lat: number;
   lon: number;
   speed_kn: number | null;
   course_deg: number | null;
+  heading_deg: number | null;
+  nav_status: number | null;
+  nav_status_label: string | null;
   destination: string | null;
   imo: string | null;
-  /** Digitraffic `dataUpdatedTime` (epoch ms); null when absent. */
+  call_sign: string | null;
+  /** Reported maximum draught in metres (AIS value / 10); null when absent. */
+  draught_m: number | null;
+  /** Digitraffic location feed `dataUpdatedTime` (epoch ms); null when absent. */
   observed_at: number | null;
 }
 
 /**
- * AIS ship type 80-89 is the tanker class. Types 84-86 name liquefied gas,
- * chemical and oil tankers; the others are general or hazardous-cargo tankers.
+ * Map an AIS ship type code (0–99) to a coarse vessel class. Unreported or
+ * reserved codes stay `other`; no type is guessed.
  */
-export function isTankerShipType(shipType: number | null): boolean {
-  return (
-    shipType !== null &&
-    Number.isInteger(shipType) &&
-    shipType >= TANKER_SHIP_TYPE_MIN &&
-    shipType <= TANKER_SHIP_TYPE_MAX
-  );
+export function vesselClass(shipType: number | null): VesselClass {
+  if (shipType === null || !Number.isInteger(shipType) || shipType < 0 || shipType > 99) return 'other';
+  if (shipType >= 80 && shipType <= 89) return 'tanker';
+  if (shipType >= 70 && shipType <= 79) return 'cargo';
+  if (shipType >= 60 && shipType <= 69) return 'passenger';
+  if (shipType >= 40 && shipType <= 49) return 'passenger';
+  if (shipType === 52) return 'tug';
+  if (shipType >= 50 && shipType <= 59) return 'service';
+  if (shipType === 30) return 'fishing';
+  if (shipType === 37) return 'pleasure';
+  return 'other';
+}
+
+/** Detailed AIS ship type label for a ship type code (0–99). */
+export function vesselTypeLabel(shipType: number | null): string {
+  if (shipType === null || !Number.isInteger(shipType) || shipType < 0 || shipType > 99) {
+    return 'Ship type not reported';
+  }
+  if (shipType === 0) return 'Ship type not reported';
+  if (shipType === 30) return 'Fishing vessel';
+  if (shipType === 31 || shipType === 32) return 'Towing vessel';
+  if (shipType === 33) return 'Dredger';
+  if (shipType === 34) return 'Diving operations';
+  if (shipType === 35) return 'Military vessel';
+  if (shipType === 36) return 'Sailing vessel';
+  if (shipType === 37) return 'Pleasure craft';
+  if (shipType >= 40 && shipType <= 49) return 'High-speed craft';
+  if (shipType === 50) return 'Pilot vessel';
+  if (shipType === 51) return 'Search and rescue vessel';
+  if (shipType === 52) return 'Tug';
+  if (shipType === 53) return 'Port tender';
+  if (shipType === 54) return 'Anti-pollution vessel';
+  if (shipType === 55) return 'Law enforcement vessel';
+  if (shipType === 58) return 'Medical transport';
+  if (shipType === 59) return 'Noncombatant vessel';
+  if (shipType >= 50 && shipType <= 59) return 'Service vessel';
+  if (shipType >= 60 && shipType <= 69) return passengerTypeLabel(shipType);
+  if (shipType >= 70 && shipType <= 79) return cargoTypeLabel(shipType);
+  if (shipType >= 80 && shipType <= 89) return tankerTypeLabel(shipType);
+  if (shipType >= 90 && shipType <= 99) return 'Other vessel';
+  return 'Other vessel';
+}
+
+function hazmatSuffix(shipType: number): string | null {
+  switch (shipType % 10) {
+    case 1:
+      return 'hazmat A';
+    case 2:
+      return 'hazmat B';
+    case 3:
+      return 'hazmat C';
+    case 4:
+      return 'hazmat D';
+    default:
+      return null;
+  }
+}
+
+function passengerTypeLabel(shipType: number): string {
+  const suffix = hazmatSuffix(shipType);
+  if (suffix) return `Passenger · ${suffix}`;
+  if (shipType === 68) return 'Passenger · no additional info';
+  if (shipType === 69) return 'Passenger · other';
+  return 'Passenger ship';
+}
+
+function cargoTypeLabel(shipType: number): string {
+  const suffix = hazmatSuffix(shipType);
+  if (suffix) return `Cargo · ${suffix}`;
+  if (shipType === 79) return 'Cargo · other';
+  return 'Cargo ship';
 }
 
 export function tankerTypeLabel(shipType: number): string {
   switch (shipType) {
     case 80:
       return 'Tanker';
-    case 81:
-      return 'Tanker · hazmat A';
-    case 82:
-      return 'Tanker · hazmat B';
-    case 83:
-      return 'Tanker · hazmat C';
     case 84:
       return 'Liquefied gas tanker';
     case 85:
@@ -457,50 +543,101 @@ export function tankerTypeLabel(shipType: number): string {
       return 'Oil tanker';
     case 87:
       return 'Tanker · other';
-    default:
-      return 'Tanker';
+    default: {
+      const suffix = hazmatSuffix(shipType);
+      return suffix ? `Tanker · ${suffix}` : 'Tanker';
+    }
   }
 }
 
+/** AIS navigational status label (0–15); null when not reported. */
+export function navStatusLabel(navStat: number | null): string | null {
+  if (navStat === null || !Number.isInteger(navStat) || navStat < 0) return null;
+  switch (navStat) {
+    case 0:
+      return 'Under way using engine';
+    case 1:
+      return 'At anchor';
+    case 2:
+      return 'Not under command';
+    case 3:
+      return 'Restricted manoeuvrability';
+    case 4:
+      return 'Constrained by draught';
+    case 5:
+      return 'Moored';
+    case 6:
+      return 'Aground';
+    case 7:
+      return 'Engaged in fishing';
+    case 8:
+      return 'Under way sailing';
+    case 14:
+      return 'AIS-SART / MOB / EPIRB';
+    case 15:
+      return 'Undefined';
+    default:
+      return navStat >= 9 && navStat <= 13 ? 'Reserved for future use' : null;
+  }
+}
+
+function parseUtcLike(value: unknown): number | null {
+  const raw = text(value);
+  if (!raw) return null;
+  const clean = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw) ? `${raw}Z` : raw;
+  const ms = Date.parse(clean);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /**
- * Join Digitraffic AIS locations with vessel metadata, keeping only tanker
- * ship types 80-89. Rows without a valid position are dropped; missing speed
- * or course stays null (never guessed).
+ * Join Digitraffic AIS locations with vessel metadata for every vessel class.
+ * A location without metadata is kept as `MMSI <number>` with class `other`
+ * (nothing is guessed). Rows without a valid position are dropped; missing
+ * speed, course, heading or status stays null. Each row carries the feed
+ * `dataUpdatedTime` (the live `properties.timestamp` is an age counter, not a
+ * clock time, so it is not used as an observation time).
  */
-export function mapDigitrafficTankers(locationsRaw: unknown, vesselsRaw: unknown): TankerPosition[] {
+export function mapDigitrafficVessels(locationsRaw: unknown, vesselsRaw: unknown): VesselPosition[] {
   const meta = new Map<number, Record<string, unknown>>();
   if (Array.isArray(vesselsRaw)) {
     for (const entry of vesselsRaw) {
       const row = asRecord(entry);
       const mmsi = finiteNumber(row.mmsi);
-      const shipType = finiteNumber(row.shipType);
-      if (mmsi === null || !isTankerShipType(shipType)) continue;
+      if (mmsi === null) continue;
       meta.set(mmsi, row);
     }
   }
-  if (meta.size === 0) return [];
   const rec = asRecord(locationsRaw);
-  const updated = Date.parse(text(rec.dataUpdatedTime));
-  const observed = Number.isFinite(updated) ? updated : null;
+  const updated = parseUtcLike(rec.dataUpdatedTime);
   const features = rec.features;
   if (!Array.isArray(features)) return [];
-  const byMmsi = new Map<string, TankerPosition>();
+  const byMmsi = new Map<string, VesselPosition>();
   for (const feature of features) {
     const f = asRecord(feature);
     const props = asRecord(f.properties);
     const mmsiNum = finiteNumber(f.mmsi) ?? finiteNumber(props.mmsi);
     if (mmsiNum === null) continue;
-    const info = meta.get(mmsiNum);
-    if (!info) continue;
-    const shipType = finiteNumber(info.shipType);
-    if (!isTankerShipType(shipType) || shipType === null) continue;
+    const info = meta.get(mmsiNum) ?? {};
     const geometry = asRecord(f.geometry);
     const coords = Array.isArray(geometry.coordinates) ? geometry.coordinates : [];
     const lon = finiteNumber(coords[0]);
     const lat = finiteNumber(coords[1]);
     if (lon === null || lat === null || lon < -180 || lon > 180 || lat < -90 || lat > 90) continue;
+    const shipType = finiteNumber(info.shipType);
+    const cls = vesselClass(shipType);
     const sog = finiteNumber(props.sog);
     const cog = finiteNumber(props.cog);
+    const headingRaw = finiteNumber(props.heading);
+    const heading =
+      headingRaw !== null && headingRaw >= 0 && headingRaw < 360
+        ? Math.round(headingRaw * 10) / 10
+        : null;
+    const navStatRaw = finiteNumber(props.navStat);
+    const navStatus =
+      navStatRaw !== null && Number.isInteger(navStatRaw) && navStatRaw >= 0 && navStatRaw <= 15
+        ? navStatRaw
+        : null;
+    const draughtRaw = finiteNumber(info.draught);
     const name = text(info.name) || `MMSI ${mmsiNum}`;
     const destination = text(info.destination).toUpperCase();
     const imoText = text(String(info.imo ?? ''));
@@ -509,31 +646,38 @@ export function mapDigitrafficTankers(locationsRaw: unknown, vesselsRaw: unknown
       mmsi,
       name,
       ship_type: shipType,
-      type_label: tankerTypeLabel(shipType),
+      vessel_class: cls,
+      class_label: VESSEL_CLASS_LABELS[cls],
+      type_label: vesselTypeLabel(shipType),
       lat,
       lon,
       speed_kn: sog !== null && sog >= 0 ? Math.round(sog * 10) / 10 : null,
       course_deg: cog !== null ? Math.round((((cog % 360) + 360) % 360) * 10) / 10 : null,
+      heading_deg: heading,
+      nav_status: navStatus,
+      nav_status_label: navStatusLabel(navStatus),
       destination: destination || null,
       imo: /^\d{7}$/.test(imoText) ? imoText : null,
-      observed_at: observed,
+      call_sign: text(info.callSign) || null,
+      draught_m: draughtRaw !== null && draughtRaw > 0 ? Math.round(draughtRaw) / 10 : null,
+      observed_at: updated,
     });
   }
   return [...byMmsi.values()]
     .sort((a, b) => (b.speed_kn ?? 0) - (a.speed_kn ?? 0) || a.name.localeCompare(b.name))
-    .slice(0, MAX_TANKERS);
+    .slice(0, MAX_VESSELS);
 }
 
-export async function fetchAisTankers(
+export async function fetchAisVessels(
   nowMs = Date.now(),
-): Promise<MarketSourceResult<TankerPosition[]>> {
+): Promise<MarketSourceResult<VesselPosition[]>> {
   const sourceName = 'Digitraffic AIS (Fintraffic, Finnish waterways)';
   try {
     const [locationsRaw, vesselsRaw] = await Promise.all([
       requestJson(DIGITRAFFIC_LOCATIONS_URL, 15_000, { 'Digitraffic-User': DIGITRAFFIC_USER }),
       requestJson(DIGITRAFFIC_VESSELS_URL, 12_000, { 'Digitraffic-User': DIGITRAFFIC_USER }),
     ]);
-    const data = mapDigitrafficTankers(locationsRaw, vesselsRaw);
+    const data = mapDigitrafficVessels(locationsRaw, vesselsRaw);
     const observedAt = data.reduce<number | null>(
       (max, row) =>
         row.observed_at !== null && (max === null || row.observed_at > max)
@@ -550,14 +694,14 @@ export async function fetchAisTankers(
       source_url: DIGITRAFFIC_DOCS_URL,
       fetched_at: nowMs,
       observed_at: observedAt,
-      freshness: arrayFreshness(observedAt, nowMs, MARKET_STALE_AFTER_MS.tankers, data.length),
+      freshness: arrayFreshness(observedAt, nowMs, MARKET_STALE_AFTER_MS.vessels, data.length),
     };
   } catch (error) {
     return errorResult(
       'digitraffic_ais',
       sourceName,
       DIGITRAFFIC_DOCS_URL,
-      MARKET_STALE_AFTER_MS.tankers,
+      MARKET_STALE_AFTER_MS.vessels,
       error,
     );
   }
@@ -1176,7 +1320,7 @@ export interface MarketOverview {
   generated_at: number;
   notice: string;
   portwatch: MarketSourceResult<ChokepointTransit[]>;
-  tankers: MarketSourceResult<TankerPosition[]>;
+  vessels: MarketSourceResult<VesselPosition[]>;
   frankfurter: MarketSourceResult<FxRate[]>;
   coingecko: MarketSourceResult<CryptoQuote[]>;
   usgs: MarketSourceResult<EarthquakeEvent[]>;
@@ -1186,9 +1330,9 @@ export interface MarketOverview {
 export async function fetchMarketOverviewUncached(
   nowMs = Date.now(),
 ): Promise<MarketOverview> {
-  const [portwatch, tankers, frankfurter, coingecko, usgs, snapshot] = await Promise.all([
+  const [portwatch, vessels, frankfurter, coingecko, usgs, snapshot] = await Promise.all([
     fetchPortWatchChokepoints(nowMs),
-    fetchAisTankers(nowMs),
+    fetchAisVessels(nowMs),
     fetchFrankfurterRates(nowMs),
     fetchCoinGeckoQuotes(nowMs),
     fetchUsgsEarthquakes(nowMs),
@@ -1198,7 +1342,7 @@ export async function fetchMarketOverviewUncached(
     generated_at: nowMs,
     notice: MARKET_NOTICE,
     portwatch,
-    tankers,
+    vessels,
     frankfurter,
     coingecko,
     usgs,

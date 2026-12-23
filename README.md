@@ -122,9 +122,11 @@ signals (Georgia Tech) plus RIPE RIS Live BGP announcements over
 WebSocket — labelled **LIVE PUBLIC FEED** with per-source provenance
 throughout. No synthetic snapshot is used on Pages. It also shows a
 backend-free market layer: browser fetches of IMF PortWatch chokepoint
-transits, live AIS tanker positions from Digitraffic (Fintraffic; Finnish
-waterways / Baltic Sea only), Frankfurter (ECB) rates, CoinGecko crypto and
-USGS M≥4.5 earthquakes, plus a static snapshot committed by the scheduled
+transits, live AIS vessel positions of all classes from Digitraffic
+(Fintraffic; Finnish waterways / Baltic Sea only), Frankfurter (ECB) rates,
+CoinGecko crypto and USGS M≥4.5 earthquakes, GDACS disaster alerts, NASA
+EONET natural events, NOAA SWPC space weather, Open-Meteo country weather and
+air quality, plus a static snapshot committed by the scheduled
 `market-snapshot` workflow (Fed/ECB/EIA RSS, BBC News, The Guardian, Al Jazeera, UN News, CNBC, GDELT and Google News local headlines for 174
 countries (up to 3 each), EIA oil, U.S. Treasury yields, Cboe VIX) plus a daily
 history file, with per-source freshness

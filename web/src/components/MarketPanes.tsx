@@ -23,6 +23,8 @@ import {
   type MarketSnapshot,
   type MarketSourceResult,
   type SnapshotNewsItem,
+  type VesselClass,
+  VESSEL_CLASS_LABELS,
 } from '../lib/marketLive';
 import { getCountryName } from '../lib/countryGeometry';
 import {
@@ -127,9 +129,9 @@ export interface MarketPaneProps {
   onRetry: () => void;
   selectedChokepoint: string | null;
   onSelectChokepoint: (portid: string | null) => void;
-  /** Live AIS tanker selection (shared with the map layer). */
-  selectedTanker?: string | null;
-  onSelectTanker?: (mmsi: string | null) => void;
+  /** Live AIS vessel selection (shared with the map layer). */
+  selectedVessel?: string | null;
+  onSelectVessel?: (mmsi: string | null) => void;
   selectedCountry: string | null;
   onSelectCountry: (cc: string) => void;
   /** Previous visit time for NEW markers (local browser only). */
@@ -698,16 +700,40 @@ export function MaritimePane(props: MarketPaneProps) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* TANKERS (Digitraffic AIS, Finnish waterways)                              */
+/* VESSELS (Digitraffic AIS, Finnish waterways, all ship types)              */
 /* ------------------------------------------------------------------------ */
 
-export function TankersPane(props: MarketPaneProps) {
-  const result = () => props.market?.tankers ?? null;
-  const tankers = () => (result()?.status === 'ok' ? result()!.data ?? [] : []);
+const VESSEL_LIST_LIMIT = 150;
+const VESSEL_CLASS_ORDER: VesselClass[] = [
+  'tanker',
+  'cargo',
+  'passenger',
+  'tug',
+  'service',
+  'fishing',
+  'pleasure',
+  'other',
+];
+
+export function VesselsPane(props: MarketPaneProps) {
+  const result = () => props.market?.vessels ?? null;
+  const vessels = () => (result()?.status === 'ok' ? result()!.data ?? [] : []);
   const view = () => sourceFreshnessView(result(), props.nowMs, props.loading);
-  const maxSpeed = () => tankers().reduce((max, row) => Math.max(max, row.speed_kn ?? 0), 0) || 1;
-  const moving = () => tankers().filter((row) => (row.speed_kn ?? 0) >= 0.5).length;
-  const slow = () => tankers().filter((row) => (row.speed_kn ?? 0) < 0.5).length;
+  const [classFilter, setClassFilter] = createSignal<'all' | VesselClass>('all');
+  const counts = createMemo(() => {
+    const map = new Map<VesselClass, number>();
+    for (const row of vessels()) map.set(row.vessel_class, (map.get(row.vessel_class) ?? 0) + 1);
+    return map;
+  });
+  const filtered = createMemo(() =>
+    classFilter() === 'all'
+      ? vessels()
+      : vessels().filter((row) => row.vessel_class === classFilter()),
+  );
+  const listed = () => filtered().slice(0, VESSEL_LIST_LIMIT);
+  const maxSpeed = () => filtered().reduce((max, row) => Math.max(max, row.speed_kn ?? 0), 0) || 1;
+  const moving = () => vessels().filter((row) => (row.speed_kn ?? 0) >= 0.5).length;
+  const slow = () => vessels().filter((row) => (row.speed_kn ?? 0) < 0.5).length;
   const observed = () => result()?.observed_at ?? null;
   const updatedLabel = () =>
     observed() !== null
@@ -717,18 +743,18 @@ export function TankersPane(props: MarketPaneProps) {
   return (
     <div class="tab-pane">
       <div class="pane-label-row">
-        <span class="section-label">LIVE TANKER ACTIVITY · DIGITRAFFIC AIS</span>
+        <span class="section-label">LIVE AIS VESSELS · DIGITRAFFIC</span>
         <Badge label={view().label} tone={view().tone} title={view().title} />
       </div>
       <p class="pane-note">
-        Tanker-class vessels (AIS ship type 80–89: oil, chemical and gas tankers) that broadcast a
-        position in Digitraffic's Finnish waterway coverage (Baltic Sea). Positions update about
-        once a minute. Select a row to highlight the vessel on the flat or tilted map; violet tanker
-        glyphs show when the TANKERS layer is on.
+        All vessel classes that broadcast a position in Digitraffic's Finnish waterway coverage
+        (Baltic Sea): tankers, cargo, passenger, tug, service, fishing, pleasure and other or
+        unknown types. Positions update about once a minute. Select a row to highlight the vessel on
+        the flat or tilted map; class-coloured glyphs show when the VESSELS layer is on.
       </p>
       <Show when={props.usingReplay}>
         <div class="inline-warn">
-          REPLAY REWINDS CYBER TELEMETRY ONLY · AIS TANKER POSITIONS STAY AT THE LATEST FETCH
+          REPLAY REWINDS CYBER TELEMETRY ONLY · AIS VESSEL POSITIONS STAY AT THE LATEST FETCH
         </div>
       </Show>
       <Show when={result()?.status === 'error'}>
@@ -740,78 +766,128 @@ export function TankersPane(props: MarketPaneProps) {
         </div>
       </Show>
       <Show
-        when={tankers().length > 0}
+        when={vessels().length > 0}
         fallback={
           <Show when={!props.loading && result()?.status !== 'error'}>
             <div class="empty-block compact">
-              <div class="empty-title">NO LIVE TANKERS REPORTED</div>
+              <div class="empty-title">NO LIVE VESSELS REPORTED</div>
               <div class="empty-note">
-                Digitraffic AIS returned no tanker-class vessels with a valid position.
+                Digitraffic AIS returned no vessels with a valid position.
               </div>
             </div>
           </Show>
         }
       >
-        <div class="tanker-stats" aria-label="Tanker activity summary">
-          <div class="tanker-stat">
-            <span class="tanker-stat-key">TANKERS</span>
-            <span class="tanker-stat-val">{formatNumber(tankers().length, 0)}</span>
+        <div class="env-stats" aria-label="Vessel activity summary">
+          <div class="env-stat">
+            <span class="env-stat-key">VESSELS</span>
+            <span class="env-stat-val">{formatNumber(vessels().length, 0)}</span>
           </div>
-          <div class="tanker-stat">
-            <span class="tanker-stat-key">UNDERWAY · ≥ 0.5 KN</span>
-            <span class="tanker-stat-val tone-green">{formatNumber(moving(), 0)}</span>
+          <div class="env-stat">
+            <span class="env-stat-key">UNDERWAY · ≥ 0.5 KN</span>
+            <span class="env-stat-val tone-green">{formatNumber(moving(), 0)}</span>
           </div>
-          <div class="tanker-stat">
-            <span class="tanker-stat-key">STOPPED / SLOW</span>
-            <span class="tanker-stat-val">{formatNumber(slow(), 0)}</span>
+          <div class="env-stat">
+            <span class="env-stat-key">STOPPED / SLOW</span>
+            <span class="env-stat-val">{formatNumber(slow(), 0)}</span>
           </div>
-          <div class="tanker-stat wide">
-            <span class="tanker-stat-key">POSITION UPDATE</span>
-            <span class="tanker-stat-val small">{updatedLabel()}</span>
+          <div class="env-stat wide">
+            <span class="env-stat-key">POSITION UPDATE</span>
+            <span class="env-stat-val small">{updatedLabel()}</span>
           </div>
         </div>
-        <ol class="rank-list">
-          <For each={tankers()}>
-            {(row, index) => (
-              <li>
-                <button
-                  type="button"
-                  class="rank-row tanker-row"
-                  classList={{ selected: props.selectedTanker === row.mmsi }}
-                  onClick={() => props.onSelectTanker?.(props.selectedTanker === row.mmsi ? null : row.mmsi)}
-                  title={`Select ${row.name} on the map`}
-                >
-                  <span class="rank-num">{String(index() + 1).padStart(2, '0')}</span>
-                  <span class="rank-main">
-                    <span class="rank-top">
-                      <span class="rank-name">{row.name}</span>
-                      <span class="rank-value">
-                        {row.speed_kn !== null ? `${formatNumber(row.speed_kn, 1)} kn` : 'NO SPEED'}
-                      </span>
-                    </span>
-                    <span class="rank-bar tanker-bar" aria-hidden="true">
-                      <span
-                        style={{
-                          width: `${Math.max(2, Math.min(100, ((row.speed_kn ?? 0) / maxSpeed()) * 100))}%`,
-                        }}
-                      />
-                    </span>
-                    <span class="rank-sub">
-                      {row.type_label} · MMSI {row.mmsi}
-                      {row.course_deg !== null ? ` · ${Math.round(row.course_deg)}°` : ''}
-                      {row.destination ? ` · → ${row.destination}` : ''}
-                    </span>
-                  </span>
-                </button>
-              </li>
+        <div class="class-chip-row" role="group" aria-label="Filter vessels by class">
+          <button
+            type="button"
+            class="class-chip"
+            classList={{ active: classFilter() === 'all' }}
+            aria-pressed={classFilter() === 'all'}
+            onClick={() => setClassFilter('all')}
+          >
+            ALL <span class="class-chip-count">{vessels().length}</span>
+          </button>
+          <For each={VESSEL_CLASS_ORDER}>
+            {(cls) => (
+              <button
+                type="button"
+                class={`class-chip cat-${cls}`}
+                classList={{ active: classFilter() === cls }}
+                aria-pressed={classFilter() === cls}
+                onClick={() => setClassFilter(cls)}
+              >
+                {VESSEL_CLASS_LABELS[cls].toUpperCase()}{' '}
+                <span class="class-chip-count">{counts().get(cls) ?? 0}</span>
+              </button>
             )}
           </For>
-        </ol>
+        </div>
+        <Show
+          when={filtered().length > 0}
+          fallback={<div class="empty-inline">NO VESSELS IN THIS CLASS RIGHT NOW</div>}
+        >
+          <ol class="rank-list">
+            <For each={listed()}>
+              {(row, index) => (
+                <li>
+                  <button
+                    type="button"
+                    class="rank-row vessel-row"
+                    classList={{ selected: props.selectedVessel === row.mmsi }}
+                    onClick={() =>
+                      props.onSelectVessel?.(props.selectedVessel === row.mmsi ? null : row.mmsi)
+                    }
+                    title={`Select ${row.name} on the map`}
+                  >
+                    <span class="rank-num">{String(index() + 1).padStart(2, '0')}</span>
+                    <span class="rank-main">
+                      <span class="rank-top">
+                        <span class="rank-name">{row.name}</span>
+                        <span class="rank-value">
+                          {row.speed_kn !== null
+                            ? `${formatNumber(row.speed_kn, 1)} kn`
+                            : 'NO SPEED'}
+                        </span>
+                      </span>
+                      <span class="rank-bar vessel-bar" aria-hidden="true">
+                        <span
+                          style={{
+                            width: `${Math.max(2, Math.min(100, ((row.speed_kn ?? 0) / maxSpeed()) * 100))}%`,
+                          }}
+                        />
+                      </span>
+                      <span class="rank-sub">
+                        <span class={`vessel-class-tag cat-${row.vessel_class}`}>
+                          {row.class_label.toUpperCase()}
+                        </span>{' '}
+                        {row.type_label} · MMSI {row.mmsi}
+                        {row.nav_status_label ? ` · ${row.nav_status_label}` : ''}
+                        {row.heading_deg !== null
+                          ? ` · HDG ${Math.round(row.heading_deg)}°`
+                          : row.course_deg !== null
+                            ? ` · COG ${Math.round(row.course_deg)}°`
+                            : ''}
+                        {row.destination ? ` · → ${row.destination}` : ''}
+                        {row.draught_m !== null
+                          ? ` · DRAUGHT ${formatNumber(row.draught_m, 1)} M`
+                          : ''}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              )}
+            </For>
+          </ol>
+          <Show when={filtered().length > VESSEL_LIST_LIMIT}>
+            <div class="pane-source">
+              SHOWING {VESSEL_LIST_LIMIT} OF {filtered().length} VESSELS · FASTEST FIRST
+            </div>
+          </Show>
+        </Show>
       </Show>
       <div class="intel-footnote">
-        AIS TANKER POSITIONS FROM DIGITRAFFIC (FINTRAFFIC) · COVERAGE LIMITED TO FINNISH WATERWAYS /
-        BALTIC SEA — NOT A GLOBAL AIS PICTURE · GLOBAL CHOKEPOINT TRANSITS ARE IN THE MARITIME TAB ·
-        SPEED ≥ 0.5 KN COUNTED AS UNDERWAY · NO SYNTHETIC VESSELS
+        AIS VESSEL POSITIONS FROM DIGITRAFFIC (FINTRAFFIC) · ALL AIS SHIP TYPES · COVERAGE LIMITED
+        TO FINNISH WATERWAYS / BALTIC SEA — NOT A GLOBAL AIS PICTURE · GLOBAL CHOKEPOINT TRANSITS
+        ARE IN THE MARITIME TAB · SPEED ≥ 0.5 KN COUNTED AS UNDERWAY · NO SYNTHETIC VESSELS
       </div>
     </div>
   );
