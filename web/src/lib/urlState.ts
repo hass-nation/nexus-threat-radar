@@ -22,6 +22,7 @@ export const RIGHT_TABS = [
   'outages',
   'bgp',
   'country',
+  'timeline',
   'provenance',
   'news',
   'maritime',

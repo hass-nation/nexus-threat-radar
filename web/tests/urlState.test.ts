@@ -100,6 +100,8 @@ describe('parseUrlState', () => {
     expect(parseUrlState('?tab=tankers').tab).toBe('vessels');
     expect(parseUrlState('?tab=hazards').tab).toBe('hazards');
     expect(parseUrlState('?tab=space').tab).toBe('space');
+    expect(parseUrlState('?tab=timeline').tab).toBe('timeline');
+    expect(buildUrlSearch({ country: 'DE', tab: 'timeline' }, '')).toBe('?country=DE&tab=timeline');
   });
 
   it('ignores invalid view, layer, compare, query and source values', () => {

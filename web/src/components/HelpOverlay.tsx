@@ -22,6 +22,7 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: '8', action: 'Open live AIS vessels of all classes (Digitraffic, Baltic Sea)' },
   { keys: 'H', action: 'Open global disaster alerts and natural events (GDACS, NASA EONET)' },
   { keys: 'K', action: 'Open space weather (NOAA SWPC: Kp, solar wind, alerts)' },
+  { keys: 'T', action: 'Open global event timeline (all feeds merged, newest first)' },
   { keys: '9', action: 'Open the flights board (OpenSky snapshot on a Mollweide map)' },
   { keys: 'R', action: 'Load or exit historical replay' },
   { keys: '[  /  ]', action: 'Step replay backward / forward' },
@@ -137,7 +138,7 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   pitched perspective with the same layers, picking, pan and zoom; the 3D globe uses the same 1:50m coastlines and
                   borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby earthquakes and
                   chokepoints, a side-by-side compare and a printable dossier; it can copy or download a brief of the selected
-                  country. The whole view (country, tab, map, tilt, globe or flights, layers, map box, globe camera, compare,
+                  country. The COUNTRY tab also merges loaded quakes, GDACS alerts, EONET events, outages, BGP events, news, weather, space weather, nearby chokepoints and vessels into one time-ordered situation list. The TIMELINE tab shows the global merge, newest first, with source filter chips: world headlines, all quakes, GDACS alerts, EONET events and outages, recent BGP events, NOAA SWPC rows, all chokepoints, one AIS snapshot row and the selected country's weather. Rows keep their real source and time, per-source caps are listed, and no score is computed. The whole view (country, tab, map, tilt, globe or flights, layers, map box, globe camera, compare,
                   alert rules, news text and source filter) is kept in the URL so a view can be shared with “Copy link to this
                   view” in the command palette; defaults are omitted. A production build also registers a service worker that
                   keeps the last view available offline; live cross-origin feeds are never cached. A failed source keeps its last

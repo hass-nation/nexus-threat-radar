@@ -131,7 +131,10 @@ air quality, plus a static snapshot committed by the scheduled
 countries (up to 3 each), EIA oil, U.S. Treasury yields, Cboe VIX) plus a daily
 history file, with per-source freshness
 labels; see
-[`docs/data-provenance.md`](docs/data-provenance.md) §2.3. A separate
+[`docs/data-provenance.md`](docs/data-provenance.md) §2.3. The COUNTRY tab
+merges loaded feeds into one time-ordered country situation list, and the
+TIMELINE tab shows the global event timeline (newest first, source filter
+chips, no score). A separate
 **FLIGHTS** view plots every aircraft in the OpenSky Network global
 snapshot on a Mollweide map; `.github/workflows/flight-snapshot.yml` writes
 that snapshot to the orphan `flight-data` branch every 20 minutes (OpenSky

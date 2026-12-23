@@ -34,12 +34,14 @@ import { countNewLocalForCountry } from '../lib/watchlist';
 import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '../lib/types';
 import { CountryWeatherBlock, HazardsPane, SpacePane } from './EnvironmentPanes';
 import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, VesselsPane } from './MarketPanes';
+import { SituationPane } from './SituationPanes';
 
 export type RightTab =
   | 'ddos'
   | 'outages'
   | 'bgp'
   | 'country'
+  | 'timeline'
   | 'provenance'
   | 'news'
   | 'maritime'
@@ -339,6 +341,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'outages', label: 'OUTAGES', count: outages().length },
     { id: 'bgp', label: 'BGP', count: bgpEvents().length },
     { id: 'country', label: 'COUNTRY', accent: props.selectedCountry ?? undefined },
+    { id: 'timeline', label: 'TIMELINE' },
     { id: 'provenance', label: 'SOURCE', count: provenance().length },
     { id: 'news', label: 'NEWS', count: newsCount() },
     { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
@@ -349,18 +352,30 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
   ]);
 
   const isMarketTab = () =>
-    props.tab === 'news' || props.tab === 'maritime' || props.tab === 'vessels' || props.tab === 'markets';
+    props.tab === 'news' ||
+    props.tab === 'maritime' ||
+    props.tab === 'vessels' ||
+    props.tab === 'markets' ||
+    props.tab === 'timeline';
   const isPublicApiTab = () => isMarketTab() || props.tab === 'hazards' || props.tab === 'space';
   const headerChip = () => {
     if (isPublicApiTab()) {
       const loaded =
-        props.tab === 'hazards' ? Boolean(props.hazards) : props.tab === 'space' ? Boolean(props.space) : Boolean(props.market);
+        props.tab === 'hazards'
+          ? Boolean(props.hazards)
+          : props.tab === 'space'
+            ? Boolean(props.space)
+            : props.tab === 'timeline'
+              ? Boolean(props.market || props.hazards || props.space || props.overview)
+              : Boolean(props.market);
       const loading =
         props.tab === 'hazards'
           ? props.hazardsLoading
           : props.tab === 'space'
             ? props.spaceLoading
-            : props.marketLoading;
+            : props.tab === 'timeline'
+              ? props.marketLoading || props.hazardsLoading || props.spaceLoading
+              : props.marketLoading;
       if (loaded) return { label: 'PUBLIC APIS · LIVE', tone: 'green' };
       if (loading) return { label: 'PUBLIC APIS · LOADING', tone: 'amber' };
       return { label: 'PUBLIC APIS · OFFLINE', tone: 'red' };
@@ -842,6 +857,26 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
                     </Show>
                   </div>
 
+                  <SituationPane
+                    mode="country"
+                    overview={props.overview}
+                    market={props.market}
+                    hazards={props.hazards}
+                    space={props.space}
+                    countryWeather={props.countryWeather}
+                    selectedCountry={p().cc}
+                    nowMs={props.nowMs}
+                    usingReplay={props.usingReplay}
+                    loading={
+                      props.marketLoading ||
+                      props.hazardsLoading ||
+                      props.spaceLoading ||
+                      props.countryWeatherLoading
+                    }
+                    onSelectCountry={(cc) => props.onSelectCountry(cc)}
+                    onOpenTab={(tab) => props.onTab(tab)}
+                  />
+
                   <Show
                     when={p().hasData}
                     fallback={
@@ -1272,6 +1307,30 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             usingReplay={props.usingReplay}
             onRetry={props.onSpaceRetry}
           />
+        </Show>
+
+        <Show when={props.tab === 'timeline'}>
+          <div class="tab-pane">
+            <SituationPane
+              mode="global"
+              overview={props.overview}
+              market={props.market}
+              hazards={props.hazards}
+              space={props.space}
+              countryWeather={props.countryWeather}
+              selectedCountry={props.selectedCountry}
+              nowMs={props.nowMs}
+              usingReplay={props.usingReplay}
+              loading={
+                props.marketLoading ||
+                props.hazardsLoading ||
+                props.spaceLoading ||
+                props.countryWeatherLoading
+              }
+              onSelectCountry={(cc) => props.onSelectCountry(cc)}
+              onOpenTab={(tab) => props.onTab(tab)}
+            />
+          </div>
         </Show>
 
         <Show when={props.tab === 'markets'}>

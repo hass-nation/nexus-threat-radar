@@ -1192,6 +1192,9 @@ export function App() {
       case 'k':
         showTab('space');
         break;
+      case 't':
+        showTab('timeline');
+        break;
       case 'r':
         toggleReplay();
         break;
@@ -1437,6 +1440,14 @@ export function App() {
         hint: 'K',
         keywords: 'space weather kp geomagnetic solar wind swpc noaa aurora storm',
         run: () => showTab('space'),
+      },
+      {
+        id: 'tab-timeline',
+        group: 'NAVIGATE',
+        label: 'Open global event timeline (all feeds, newest first)',
+        hint: 'T',
+        keywords: 'timeline events situation merged quakes gdacs eonet outages bgp news weather space chokepoints vessels',
+        run: () => showTab('timeline'),
       },
       {
         id: 'tab-markets',

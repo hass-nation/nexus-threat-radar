@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (20 files, 234 tests)
+npm test               # Vitest unit tests (22 files, 267 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -90,11 +90,13 @@ offline.
   sources, RIPEstat BGP activity for AS13335; legacy Cloudflare keys still
   supported).
 - **Right column**: tabbed intelligence — DDoS/geography, outages, BGP events,
-  country profiles (local headlines, Open-Meteo current weather and air
+  country profiles (a SITUATION merged timeline for the selected country, local headlines, Open-Meteo current weather and air
   quality at the country label point, nearby USGS earthquakes and PortWatch
   chokepoints within a straight-line radius of the country label point, a
   PRINT / PDF dossier, COPY BRIEF / DOWNLOAD JSON export, and a compare
   selector that shows a second country side by side),
+  timeline (GLOBAL EVENT TIMELINE merging every loaded feed, newest first,
+  with source filter chips and SHOW MORE paging),
   provenance/freshness, news headlines (map-linked local news first, then
   world headlines with a text search and a source filter; clicking a country
   on the flat map or the 3D globe while on the NEWS tab keeps the tab open and
@@ -154,6 +156,7 @@ contenteditable fields:
 | `5` / `6` / `7` | Open news / maritime / markets intelligence tab |
 | `8` | Open live AIS vessels of all classes intelligence tab |
 | `H` / `K` | Open hazards (GDACS, NASA EONET) / space weather (NOAA SWPC) intelligence tab |
+| `T` | Open the global event timeline (all loaded feeds merged, newest first) |
 | `9` | Open the flights board (OpenSky snapshot on a Mollweide map) |
 | `R` | Load or exit 24 h historical replay |
 | `[` / `]` | Step replay backward / forward |
@@ -226,12 +229,29 @@ contenteditable fields:
    markets tab draws 7-day and 30-day sparklines from it; missing days are
    skipped and never filled.
 11. `lib/watchlist.ts`, `lib/search.ts` and `lib/alerts.ts` hold the pure
-   watchlist/last-visit, global search and alert-preset logic. `gpu/**` and
-   `shaders/**` are owned by the WebGPU module; the shell only calls
-   `createGlobeRenderer(canvas, { onStats, onError, onSelect })`, `update()`,
-   `setSyntheticBenchmark()`, `runSyntheticBenchmark()`, `resetView()`,
-   `focusCountry()`, optional `getCamera()/setCamera()/orbitBy()/zoomBy()` and
-   `destroy()`.
+    watchlist/last-visit, global search and alert-preset logic.
+12. `lib/situation.ts` merges already-loaded rows into one newest-first list:
+    USGS quakes, GDACS alerts, NASA EONET events, IODA outages, BGP events,
+    snapshot news, Open-Meteo weather, NOAA SWPC space weather, PortWatch
+    chokepoints and Digitraffic vessels. The COUNTRY tab builds the country
+    situation (nearby quakes within 1000 km, GDACS/EONET in, naming or within
+    1000 km of the country, outages touching it, local news and world
+    headlines naming it, weather at the label point, chokepoints within
+    2500 km and vessels within 1500 km; space weather and recent BGP rows as
+    GLOBAL context). The TIMELINE tab builds the world timeline (world
+    headlines, all alerts/events, chokepoints as daily rows, one AIS snapshot
+    row, selected-country weather only). Rows without a usable time sort last;
+    feeds with status error or missing add no rows and go to `issues`; caps
+    that hide rows (quakes, chokepoints, vessels, BGP events, SWPC alerts,
+    world-news mentions) are recorded in `limits` and shown as `CAPPED ·
+    N OF M ...` above the list. No score or verdict is made.
+    `components/SituationPanes.tsx` renders both views with source filter
+    chips, relative time, per-row source label and an optional country jump.
+13. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
+    calls `createGlobeRenderer(canvas, { onStats, onError, onSelect })`,
+    `update()`, `setSyntheticBenchmark()`, `runSyntheticBenchmark()`,
+    `resetView()`, `focusCountry()`, optional
+    `getCamera()/setCamera()/orbitBy()/zoomBy()` and `destroy()`.
 
 No attack events, flows, coordinates or baselines are fabricated. Source-
 reported outages and BGP events are shown as annotations/events, not local
@@ -302,7 +322,7 @@ assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 21 files, 250 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 22 files, 267 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -317,10 +337,30 @@ assets.
   watchlist and last-visit helpers (`lib/watchlist.ts`), global search matchers
   (`lib/search.ts`), daily history trends (`lib/history.ts`), modal focus trap
   helpers (`lib/focusTrap.ts`), alert presets (`lib/alerts.ts`), Digitraffic
-  AIS vessel mapping, environment feed mapping (`lib/environment.ts`), OpenSky
+  AIS vessel mapping, environment feed mapping (`lib/environment.ts`), the
+  merged country situation and global timeline (`lib/situation.ts`), OpenSky
   flight snapshot normalization/search/formatting
   (`lib/flights.ts`) and Mollweide map geometry (`lib/flightMap.ts`).
-- Latest feature pass (2026-12-23, all-vessel AIS and environment feeds):
+- Latest feature pass (2026-12-23, country situation view and global timeline):
+  `npm test` passes with 22 files, 267 tests; `VITE_LIVE_PUBLIC=1 npm run
+  build` passes. This pass adds `lib/situation.ts`, `components/SituationPanes.tsx`,
+  the SITUATION merged timeline in the COUNTRY tab, the TIMELINE tab (global
+  event timeline, 12th tab, hotkey `T`, palette action, URL `tab=timeline`),
+  source filter chips with counts, SHOW MORE paging, per-row source labels,
+  GLOBAL context tags and country jump buttons, disclosed source caps
+  (`CAPPED · N OF M ...`), missing/error feed reporting, and unit tests for
+  the merge, country matching, ordering, caps, missing feeds and filters.
+  A headless Chromium check of the local preview at 127.0.0.1:4173 rendered
+  all 12 right tabs; `?tab=timeline` showed a 538-event global timeline
+  (12 USGS quakes, 76 GDACS alerts, 300 EONET events, 15 IODA outages, 90 news
+  headlines, 16 SWPC space rows, 28 chokepoints, 1 AIS snapshot of 881
+  vessels; BGP was 0 at dump time; 60 rows shown first with SHOW MORE).
+  `?tab=country&country=DE` showed the SITUATION block with 31 merged events
+  (2 nearby GDACS alerts, 6 BGP global-context rows, 3 local headlines,
+  1 Open-Meteo weather row, 6 SWPC rows, 5 PortWatch chokepoints, 8 Digitraffic
+  vessels) and no feed-error line. The DOM was checked only; docked panel
+  layout, phone layout and click interactions were not viewed in this pass.
+- Previous feature pass (2026-12-23, all-vessel AIS and environment feeds):
   `npm test` passes with 21 files, 250 tests; `VITE_LIVE_PUBLIC=1 npm run
   build` passes; Python tests pass (43 tests, 1 skipped). This pass adds all
   AIS vessel classes with class-colour map glyphs and class filter chips
