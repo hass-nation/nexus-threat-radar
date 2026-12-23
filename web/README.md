@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (19 files, 204 tests)
+npm test               # Vitest unit tests (19 files, 208 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -61,10 +61,13 @@ offline.
   tanker transits with a CHOKEPOINTS layer toggle, USGS M≥4.5 earthquake
   markers with a QUAKES layer toggle, hover details, click to select, wheel or
   button zoom, drag to pan, two-pointer pinch zoom, and arrow-key pan, + / −
-  zoom and 0 reset when the map has focus) with a MAP/GLOBE switch to the
-  WebGPU   Earth / Canvas2D fallback (1:50m coastlines and borders; both globe backends
+  zoom and 0 reset when the map has focus) with a MAP / TILT / GLOBE switch:
+  TILT draws the same Natural Earth polygons, graticule, labels, layers and
+  hit-testing in a pitched perspective (north recedes, south comes forward)
+  with the same pan, zoom and layer controls, and GLOBE shows the WebGPU
+  Earth / Canvas2D fallback (1:50m coastlines and borders; both globe backends
   pick any country on click with the same 1:50m polygons as the flat map, and
-  the flat map carries the earthquake markers and QUAKES toggle; the globe has drag orbit, wheel zoom, arrow-key orbit, + / − zoom,
+  the flat and tilted maps carry the chokepoint and earthquake layers and toggles; the globe has drag orbit, wheel zoom, arrow-key orbit, + / − zoom,
   0 reset and restores/captures the shared camera on both renderers), a Now
   strip of raw current counts (outages, BGP events, series, USGS M≥4.5
   quakes, chokepoints, world news, local news, watched-country NEW — counts
@@ -87,9 +90,9 @@ offline.
   sparklines from the daily history file, "not investment advice"). Market
   tabs poll every 65 s and keep the last good data on failure.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
-  open tab, map or globe mode, chokepoints/quakes layer state, flat map box,
-  globe camera, compare country, alert rules, news text and source filter
-  (`?country=DE&tab=news&view=globe&...`). Defaults are omitted, so a plain
+  open tab, map, tilt or globe mode, chokepoints/quakes layer state, flat
+  map box, globe camera, compare country, alert rules, news text and source
+  filter (`?country=DE&tab=news&view=globe&...`, `view=tilt` for the tilted map). Defaults are omitted, so a plain
   view has a clean URL; the command palette has “Copy link to this view”.
   URLs are validated on load and invalid values are ignored. The command
   palette (Ctrl/⌘ + K) also searches all Natural Earth countries, snapshot
@@ -116,7 +119,7 @@ contenteditable fields:
 | --- | --- |
 | `Ctrl/⌘ + K`, `:` | Command palette |
 | `G` | Focus globe viewport (arrows orbit, + / − zoom, 0 reset) |
-| Arrows / + / − / 0 | Pan, zoom or reset the focused flat map (same keys orbit the focused globe) |
+| Arrows / + / − / 0 | Pan, zoom or reset the focused flat or tilted map (same keys orbit the focused globe) |
 | `1` / `2` / `3` | Open DDoS-geo / outages / BGP intelligence tab |
 | `4` | Open DuckDB-Wasm SQL console |
 | `5` / `6` / `7` | Open news / maritime / markets intelligence tab |
@@ -233,7 +236,7 @@ console is first opened, so the initial terminal loads without them. The SQL
 console component and its DuckDB JS wrapper are also code-split: `SqlConsole`
 is a separate ~209 kB chunk (~50 kB gzip) loaded on first open. The main
 application bundle is ~1,398 kB (~452 kB gzip), including the Natural Earth
-1:50m country polygons (flat map, globe borders and click picking), GSAP and
+1:50m country polygons (flat and tilted maps, globe borders and click picking), GSAP and
 Lenis. Vanta.js (~13 kB) and three.js (~605 kB, ~152 kB gzip) are loaded with
 dynamic imports in separate chunks after first paint, so they do not block the
 initial load. The stylesheet is ~69 kB (~14 kB gzip). Vite reports a
@@ -243,7 +246,7 @@ assets.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 19 files, 204 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 19 files, 208 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -251,7 +254,7 @@ assets.
   summarisation, SQL read-only guard, fuzzy palette matching, market data
   fetchers/mappers, snapshot normalization and freshness, market view helpers,
   the committed market snapshot file, news filter helpers (`lib/newsFilter.ts`),
-  URL state helpers (`lib/urlState.ts`), flat map projection/zoom helpers and
+  URL state helpers (`lib/urlState.ts`), flat and tilted map projection/zoom helpers and
   Natural Earth 1:50m country picking (`lib/worldMap.ts`,
   `lib/countryGeometry.ts`), country brief helpers including nearby
   quakes/chokepoints and the printable HTML dossier (`lib/countryBrief.ts`),

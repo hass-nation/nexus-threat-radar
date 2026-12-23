@@ -2,7 +2,8 @@
  * Shareable deep-link state for the static NEXUS terminal.
  *
  * The query string encodes the whole view: selected country and open tab,
- * map or globe mode, map layers, map zoom box, globe camera, compare country,
+ * map, tilt or globe mode, map layers, map zoom box, globe camera, compare
+ * country,
  * local alert rules and the news text/source filter. Every helper is pure,
  * validates its inputs and never throws on malformed values.
  */
@@ -28,7 +29,7 @@ export const RIGHT_TABS = [
 ] as const;
 
 export type RightTab = (typeof RIGHT_TABS)[number];
-export type ViewMode = 'map' | 'globe';
+export type ViewMode = 'map' | 'tilt' | 'globe';
 
 /** Globe orbit camera in radians. */
 export interface UrlGlobeView {
@@ -179,7 +180,8 @@ export function parseUrlState(search: string): UrlState {
   const tab = isRightTab(rawTab) ? rawTab : null;
 
   const rawView = (params.get('view') ?? '').trim().toLowerCase();
-  const view: ViewMode | null = rawView === 'map' || rawView === 'globe' ? (rawView as ViewMode) : null;
+  const view: ViewMode | null =
+    rawView === 'map' || rawView === 'tilt' || rawView === 'globe' ? (rawView as ViewMode) : null;
 
   const rawCompare = (params.get('compare') ?? '').trim();
   const compare = COUNTRY_RE.test(rawCompare) ? rawCompare.toUpperCase() : null;
@@ -262,7 +264,7 @@ export function buildUrlSearch(state: UrlStateInput, currentSearch = ''): string
   const rawTab = (state.tab ?? '').trim().toLowerCase();
   setOrDelete('tab', state.tab && isRightTab(rawTab) ? rawTab : null);
 
-  setOrDelete('view', state.view === 'globe' ? 'globe' : null);
+  setOrDelete('view', state.view === 'globe' || state.view === 'tilt' ? state.view : null);
 
   // Layer on (true) is the default and is omitted; only an explicit off is encoded.
   setOrDelete('choke', state.chokepoints === false ? '0' : null);

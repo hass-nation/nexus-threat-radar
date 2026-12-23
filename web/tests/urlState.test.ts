@@ -66,6 +66,12 @@ describe('parseUrlState', () => {
     expect(state.source).toBe('bbc');
   });
 
+  it('parses and builds the tilted map view', () => {
+    expect(parseUrlState('?view=tilt').view).toBe('tilt');
+    expect(buildUrlSearch({ country: null, tab: null, view: 'tilt' }, '')).toBe('?view=tilt');
+    expect(buildUrlSearch({ country: null, tab: null, view: 'map' }, '?view=tilt')).toBe('');
+  });
+
   it('ignores invalid view, layer, compare, query and source values', () => {
     const state = parseUrlState('?view=orbit&choke=yes&quakes=2&compare=CHN&q=&src=BAD%20SRC');
     expect(state.view).toBeNull();

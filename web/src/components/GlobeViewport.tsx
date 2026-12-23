@@ -49,8 +49,8 @@ export function GlobeViewport(props: GlobeViewportProps) {
   const [stats, setStats] = createSignal<GlobeStats | null>(null);
   const [gpuError, setGpuError] = createSignal<string | null>(null);
   // The synthetic benchmark draws on the WebGPU globe, so it forces the globe
-  // view; every other mode follows the MAP / GLOBE switch (owned by the shell
-  // so the view is shareable in the URL).
+  // view; every other mode follows the MAP / TILT / GLOBE switch (owned by
+  // the shell so the view is shareable in the URL).
   const activeView = () =>
     props.syntheticActive || props.benchmarkRunning ? 'globe' : props.viewMode;
   let disposed = false;
@@ -250,16 +250,21 @@ export function GlobeViewport(props: GlobeViewportProps) {
     <div
       id="globe-viewport"
       class="globe-viewport"
-      classList={{ 'is-synthetic': props.syntheticActive || props.benchmarkRunning, 'is-replay': props.usingReplay }}
+      classList={{
+        'is-synthetic': props.syntheticActive || props.benchmarkRunning,
+        'is-replay': props.usingReplay,
+        'is-tilt': activeView() === 'tilt',
+      }}
       tabindex="0"
-      aria-label="Interactive world map and 3D Earth with aggregate telemetry overlays. Click a country on the map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view."
+      aria-label="Interactive world map, tilted perspective map and 3D Earth with aggregate telemetry overlays. Click a country on a map, or drag, zoom and click on the globe. With the globe active, arrow keys orbit, plus and minus zoom, and 0 resets the view."
       onKeyDown={onViewportKeyDown}
       onPointerUp={() => activeView() === 'globe' && reportCameraNow()}
       onWheel={() => activeView() === 'globe' && reportCameraNow()}
     >
       <canvas ref={canvas} class="globe-canvas" aria-label="WebGPU Earth renderer" />
-      <Show when={activeView() === 'map'}>
+      <Show when={activeView() !== 'globe'}>
         <WorldMap
+          projection={activeView() === 'tilt' ? 'tilt' : 'atlas'}
           overview={props.overview}
           selectedCountry={props.selectedCountry}
           onSelectCountry={props.onSelectCountry}
@@ -302,6 +307,14 @@ export function GlobeViewport(props: GlobeViewportProps) {
             </button>
             <button
               type="button"
+              classList={{ active: activeView() === 'tilt' }}
+              aria-pressed={activeView() === 'tilt'}
+              onClick={() => props.onViewMode('tilt')}
+            >
+              TILT
+            </button>
+            <button
+              type="button"
               classList={{ active: activeView() === 'globe' }}
               aria-pressed={activeView() === 'globe'}
               onClick={() => props.onViewMode('globe')}
@@ -309,14 +322,14 @@ export function GlobeViewport(props: GlobeViewportProps) {
               GLOBE
             </button>
           </div>
-          <Show when={activeView() === 'map'}>
+          <Show when={activeView() !== 'globe'}>
             <div class="globe-view-toggle layer-toggle" role="group" aria-label="Map layers">
               <button
                 type="button"
                 classList={{ active: props.showChokepoints }}
                 aria-pressed={props.showChokepoints}
                 onClick={() => props.onToggleChokepoints()}
-                title="Show or hide IMF PortWatch chokepoint transits (map view only)"
+                title="Show or hide IMF PortWatch chokepoint transits (map and tilt views)"
               >
                 CHOKEPOINTS
               </button>
@@ -325,7 +338,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
                 classList={{ active: props.quakesLayer }}
                 aria-pressed={props.quakesLayer}
                 onClick={() => props.onToggleQuakes()}
-                title="Show or hide USGS M≥4.5 earthquakes (map view only)"
+                title="Show or hide USGS M≥4.5 earthquakes (map and tilt views)"
               >
                 QUAKES
               </button>
@@ -357,10 +370,10 @@ export function GlobeViewport(props: GlobeViewportProps) {
           <span class="legend-range">LOW → HIGH</span>
         </div>
         <div class="globe-legend-note">
-          {activeView() === 'map'
-            ? props.showChokepoints
-              ? 'NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE · CYAN = PORTWATCH CHOKEPOINT TRANSITS'
-              : 'NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE'
+          {activeView() !== 'globe'
+            ? `${activeView() === 'tilt' ? 'TILTED PERSPECTIVE · ' : ''}NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE${
+                props.showChokepoints ? ' · CYAN = PORTWATCH CHOKEPOINT TRANSITS' : ''
+              }`
             : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
         </div>
         <div class="globe-legend-row secondary">
@@ -368,11 +381,11 @@ export function GlobeViewport(props: GlobeViewportProps) {
           <span class="legend-label">AGGREGATE FLOWS</span>
           <span class="legend-line hex" aria-hidden="true" />
           <span class="legend-label">OUTAGE MARKERS</span>
-          <Show when={activeView() === 'map' && props.showChokepoints}>
+          <Show when={activeView() !== 'globe' && props.showChokepoints}>
             <span class="legend-dot chokepoint" aria-hidden="true" />
             <span class="legend-label">CHOKEPOINT TRANSITS · SIZE = TANKERS</span>
           </Show>
-          <Show when={activeView() === 'map' && props.quakesLayer}>
+          <Show when={activeView() !== 'globe' && props.quakesLayer}>
             <span class="legend-dot quake" aria-hidden="true" />
             <span class="legend-label">USGS EARTHQUAKES · SIZE = MAGNITUDE</span>
           </Show>
@@ -381,7 +394,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
 
       <div class="globe-hud hud-bottom-right">
         <Show
-          when={activeView() === 'map'}
+          when={activeView() !== 'globe'}
                       fallback={
             <>
               <span>DRAG ORBIT</span>
@@ -517,8 +530,12 @@ export function GlobeViewport(props: GlobeViewportProps) {
       </Show>
 
       <div class="globe-frame-label" aria-hidden="true">
-        {activeView() === 'map' ? 'ATLAS // EQUIRECTANGULAR MAP' : 'EARTH // ORBITAL VIEW'}{' '}
-        <span>{activeView() === 'map' ? 'NXS-MAP-01' : 'NXS-GEO-01'}</span>
+        {activeView() === 'globe'
+          ? 'EARTH // ORBITAL VIEW'
+          : activeView() === 'tilt'
+            ? 'ATLAS // TILTED PERSPECTIVE'
+            : 'ATLAS // EQUIRECTANGULAR MAP'}{' '}
+        <span>{activeView() === 'globe' ? 'NXS-GEO-01' : activeView() === 'tilt' ? 'NXS-TILT-01' : 'NXS-MAP-01'}</span>
       </div>
     </div>
   );

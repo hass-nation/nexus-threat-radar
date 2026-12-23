@@ -1,8 +1,9 @@
 // Flat world-map view geometry generated from the Natural Earth 1:50m country
 // polygons up in `countryGeometry.ts` (public domain, via `world-atlas`).
-// Country outlines, graticule, equirectangular projection and view clamping
-// are shared by the SVG map and its tests. Country hit-testing lives in
-// `countryGeometry.ts` and is re-exported here for existing callers.
+// Country outlines, graticule, projections (equirectangular atlas and tilted
+// perspective) and view clamping are shared by the SVG map and its tests.
+// Country hit-testing lives in `countryGeometry.ts` and is re-exported here
+// for existing callers.
 
 import { getCountryFeatures, type LonLat } from './countryGeometry';
 
@@ -23,7 +24,7 @@ export interface MapCountry {
   name: string;
   /** ISO 3166-1 alpha-2 code, or null for features without an ISO code. */
   cc: string | null;
-  /** SVG path in the equirectangular view box. */
+  /** SVG path in the shared map view box for the active projection. */
   path: string;
   /** Representative [lon, lat] point of the largest polygon, or null. */
   center: LonLat | null;
@@ -38,53 +39,91 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Equirectangular projection into the shared SVG view box. */
-export function projectLonLat(lon: number, lat: number): [number, number] {
-  const x = ((clamp(lon, -180, 180) + 180) / 360) * MAP_WIDTH;
-  const y = ((90 - clamp(lat, -90, 90)) / 180) * MAP_HEIGHT;
+/** Map projections drawn into the shared SVG view box. */
+export type MapProjection = 'atlas' | 'tilt';
+
+/**
+ * Perspective tilt of the flat map: the plane is pitched back 45 degrees and
+ * seen from a camera 2.6 units away, so the northern edge recedes and the
+ * southern edge comes forward. The projection maps straight lines to straight
+ * lines, so the Natural Earth rings, graticule and hit-testing work unchanged
+ * in the same 1000x500 box.
+ */
+const TILT_SIN = Math.sin((45 * Math.PI) / 180);
+const TILT_COS = Math.cos((45 * Math.PI) / 180);
+const TILT_CAMERA = 2.6;
+const TILT_X_MAX = 1 / (TILT_CAMERA - TILT_SIN);
+const TILT_Y_MIN = -TILT_COS / (TILT_CAMERA + TILT_SIN);
+const TILT_Y_MAX = TILT_COS / (TILT_CAMERA - TILT_SIN);
+const TILT_MARGIN = 10;
+const TILT_SCALE = Math.min(
+  (MAP_WIDTH - 2 * TILT_MARGIN) / (2 * TILT_X_MAX),
+  (MAP_HEIGHT - 2 * TILT_MARGIN) / (TILT_Y_MAX - TILT_Y_MIN),
+);
+const TILT_OFFSET_X = MAP_WIDTH / 2;
+const TILT_OFFSET_Y = MAP_HEIGHT / 2 - ((TILT_Y_MIN + TILT_Y_MAX) / 2) * TILT_SCALE;
+
+/** Project [lon, lat] into the shared SVG view box for the chosen projection. */
+export function projectLonLat(lon: number, lat: number, projection: MapProjection = 'atlas'): [number, number] {
+  const clampedLon = clamp(lon, -180, 180);
+  const clampedLat = clamp(lat, -90, 90);
+  if (projection === 'tilt') {
+    const px = (clampedLon + 180) / 180 - 1;
+    const pz = (90 - clampedLat) / 90 - 1;
+    const denom = TILT_CAMERA - pz * TILT_SIN;
+    const x = TILT_OFFSET_X + (px / denom) * TILT_SCALE;
+    const y = TILT_OFFSET_Y + ((pz * TILT_COS) / denom) * TILT_SCALE;
+    return [x, y];
+  }
+  const x = ((clampedLon + 180) / 360) * MAP_WIDTH;
+  const y = ((90 - clampedLat) / 180) * MAP_HEIGHT;
   return [x, y];
 }
 
-function ringPath(ring: LonLat[]): string {
+function ringPath(ring: LonLat[], projection: MapProjection): string {
   let d = '';
   for (let i = 0; i < ring.length; i++) {
-    const [x, y] = projectLonLat(ring[i][0], ring[i][1]);
+    const [x, y] = projectLonLat(ring[i][0], ring[i][1], projection);
     d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
   }
   return d ? `${d}Z` : '';
 }
 
-let countriesCache: MapCountry[] | null = null;
+const countriesCache = new Map<MapProjection, MapCountry[]>();
 
-/** Build SVG paths for every Natural Earth 1:50m country feature once. */
-export function getMapCountries(): MapCountry[] {
-  if (countriesCache) return countriesCache;
+/** Build SVG paths for every Natural Earth 1:50m country feature once per projection. */
+export function getMapCountries(projection: MapProjection = 'atlas'): MapCountry[] {
+  const cached = countriesCache.get(projection);
+  if (cached) return cached;
   const out: MapCountry[] = [];
   for (const item of getCountryFeatures()) {
-    const path = item.rings.map(ringPath).filter(Boolean).join(' ');
+    const path = item.rings.map((ring) => ringPath(ring, projection)).filter(Boolean).join(' ');
     if (!path) continue;
     out.push({ id: item.id, name: item.name, cc: item.cc, path, center: item.center });
   }
-  countriesCache = out;
+  countriesCache.set(projection, out);
   return out;
 }
 
-let graticuleCache: MapGraticuleLine[] | null = null;
+const graticuleCache = new Map<MapProjection, MapGraticuleLine[]>();
 
 /** Meridians and parallels every 30 degrees, in the same view box. */
-export function getMapGraticule(): MapGraticuleLine[] {
-  if (graticuleCache) return graticuleCache;
+export function getMapGraticule(projection: MapProjection = 'atlas'): MapGraticuleLine[] {
+  const cached = graticuleCache.get(projection);
+  if (cached) return cached;
   const lines: MapGraticuleLine[] = [];
   for (let lon = -180; lon <= 180; lon += 30) {
-    const [x] = projectLonLat(lon, 0);
-    lines.push({ d: `M${x.toFixed(1)} 0L${x.toFixed(1)} ${MAP_HEIGHT}`, equator: false });
+    const [x1, y1] = projectLonLat(lon, 90, projection);
+    const [x2, y2] = projectLonLat(lon, -90, projection);
+    lines.push({ d: `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`, equator: false });
   }
   for (let lat = -60; lat <= 60; lat += 30) {
-    const [, y] = projectLonLat(0, lat);
-    lines.push({ d: `M0 ${y.toFixed(1)}L${MAP_WIDTH} ${y.toFixed(1)}`, equator: lat === 0 });
+    const [x1, y1] = projectLonLat(-180, lat, projection);
+    const [x2, y2] = projectLonLat(180, lat, projection);
+    lines.push({ d: `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`, equator: lat === 0 });
   }
-  graticuleCache = lines;
-  return graticuleCache;
+  graticuleCache.set(projection, lines);
+  return lines;
 }
 
 /** Shade a country by its live share relative to the largest observed share. */

@@ -13,11 +13,14 @@ import {
   shareFill,
   zoomMapView,
   type MapCountry,
+  type MapProjection,
   type MapView,
 } from '../lib/worldMap';
 
 export interface WorldMapProps {
   overview: Overview | null;
+  /** Projection drawn in the shared map box; defaults to the flat atlas. */
+  projection?: MapProjection;
   selectedCountry: string | null;
   onSelectCountry: (cc: string | null) => void;
   chokepoints: ChokepointTransit[];
@@ -116,8 +119,9 @@ const MAX_QUAKE_MARKERS = 80;
 export function WorldMap(props: WorldMapProps) {
   let host!: HTMLDivElement;
   let svgEl!: SVGSVGElement;
-  const countries = getMapCountries();
-  const graticule = getMapGraticule();
+  const projection = () => props.projection ?? 'atlas';
+  const countries = createMemo(() => getMapCountries(projection()));
+  const graticule = createMemo(() => getMapGraticule(projection()));
   const [centroids, setCentroids] = createSignal<Map<string, Centroid>>(new Map());
   const [hover, setHover] = createSignal<HoverCard | null>(null);
   const [view, setView] = createSignal<MapView>(
@@ -338,8 +342,8 @@ export function WorldMap(props: WorldMapProps) {
       // A pair that crosses the antimeridian would draw a false straight arc
       // across the map; skip it instead of guessing a wrapped path.
       if (Math.abs(oLon - tLon) > 180) continue;
-      const [x1, y1] = projectLonLat(oLon, oLat);
-      const [x2, y2] = projectLonLat(tLon, tLat);
+      const [x1, y1] = projectLonLat(oLon, oLat, projection());
+      const [x2, y2] = projectLonLat(tLon, tLat, projection());
       const midX = (x1 + x2) / 2;
       const lift = Math.min(120, Math.abs(x2 - x1) * 0.18 + Math.abs(y2 - y1) * 0.12 + 10);
       const midY = Math.min(y1, y2) - lift;
@@ -404,7 +408,7 @@ export function WorldMap(props: WorldMapProps) {
       if (!/^[A-Z]{2}$/.test(code) || seen.has(code)) return;
       const isSelected = code === selected;
       if (!isSelected && !zoomedIn && !MAJOR_LABEL_CODES.has(code)) return;
-      const [x, y] = projectLonLat(lon, lat);
+      const [x, y] = projectLonLat(lon, lat, projection());
       if (
         x < bounds.x - pad ||
         x > bounds.x + bounds.w + pad ||
@@ -420,7 +424,7 @@ export function WorldMap(props: WorldMapProps) {
     for (const centroid of centroids().values()) {
       add(centroid.cc, centroid.name, centroid.lat, centroid.lon);
     }
-    for (const country of countries) {
+    for (const country of countries()) {
       if (country.cc && country.center) {
         add(country.cc, country.name, country.center[1], country.center[0]);
       }
@@ -713,7 +717,7 @@ export function WorldMap(props: WorldMapProps) {
   }
 
   function focusQuake(marker: QuakeMarker): void {
-    const [x, y] = projectLonLat(marker.lon, marker.lat);
+    const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
     setHover({
       title: `M${marker.magnitude.toFixed(1)} · EARTHQUAKE`,
       lines: quakeLines(marker),
@@ -726,12 +730,12 @@ export function WorldMap(props: WorldMapProps) {
       <svg
         ref={svgEl}
         class="world-map-svg"
-        classList={{ 'is-panning': panning() }}
+        classList={{ 'is-panning': panning(), 'projection-tilt': projection() === 'tilt' }}
         viewBox={`${view().x.toFixed(2)} ${view().y.toFixed(2)} ${view().w.toFixed(2)} ${view().h.toFixed(2)}`}
         preserveAspectRatio="xMidYMid meet"
         role="application"
         tabindex="0"
-        aria-label="Flat world map (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, and amber markers sized by USGS earthquake magnitude. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines."
+        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, and amber markers sized by USGS earthquake magnitude. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -743,14 +747,14 @@ export function WorldMap(props: WorldMapProps) {
           props.onSelectChokepoint(null);
         }}
       >
-        <For each={graticule}>
+        <For each={graticule()}>
           {(line) => (
             <path class="map-graticule" classList={{ equator: line.equator }} d={line.d} />
           )}
         </For>
 
         <g>
-          <For each={countries}>
+          <For each={countries()}>
             {(country) => {
               const share = () => (country.cc ? shares().get(country.cc) : undefined);
               return (
@@ -805,7 +809,7 @@ export function WorldMap(props: WorldMapProps) {
         <g>
           <For each={markers()}>
             {(marker) => {
-              const [x, y] = projectLonLat(marker.lon, marker.lat);
+              const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
               // Keep markers the same screen size while the view box zooms.
               const markerScale = view().w / MAP_WIDTH;
               return (
@@ -841,7 +845,7 @@ export function WorldMap(props: WorldMapProps) {
           <g class="map-chokepoints">
             <For each={chokepointMarkers()}>
               {(marker) => {
-                const [x, y] = projectLonLat(marker.lon, marker.lat);
+                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
                 const markerScale = view().w / MAP_WIDTH;
                 return (
                   <circle
@@ -871,7 +875,7 @@ export function WorldMap(props: WorldMapProps) {
           <g class="map-quakes" aria-label="USGS earthquakes">
             <For each={quakeMarkers()}>
               {(marker) => {
-                const [x, y] = projectLonLat(marker.lon, marker.lat);
+                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
                 const markerScale = view().w / MAP_WIDTH;
                 const open = () => {
                   focusQuake(marker);

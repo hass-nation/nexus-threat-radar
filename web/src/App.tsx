@@ -265,7 +265,7 @@ export function App() {
     return {
       country: selectedCountry(),
       tab: rightTab() === 'ddos' ? null : rightTab(),
-      view: viewMode() === 'globe' ? 'globe' : null,
+      view: viewMode() === 'map' ? null : viewMode(),
       chokepoints: showChokepoints() ? null : false,
       quakes: showQuakes() ? null : false,
       map: mapView(),

@@ -89,6 +89,66 @@ describe('flat world map', () => {
   });
 });
 
+describe('tilted perspective projection', () => {
+  it('keeps the equator centred and fits the whole world inside the view box', () => {
+    const [cx, cy] = projectLonLat(0, 0, 'tilt');
+    expect(cx).toBeCloseTo(MAP_WIDTH / 2, 6);
+    expect(cy).toBeLessThan(MAP_HEIGHT / 2);
+    const corners: Array<[number, number]> = [
+      [-180, 90],
+      [180, 90],
+      [-180, -90],
+      [180, -90],
+      [-500, 200],
+      [500, -200],
+      [0, 90],
+      [0, -90],
+    ];
+    for (const [lon, lat] of corners) {
+      const [x, y] = projectLonLat(lon, lat, 'tilt');
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(MAP_WIDTH);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(MAP_HEIGHT);
+    }
+  });
+
+  it('compresses the far northern edge and widens the near southern edge', () => {
+    const [northWest] = projectLonLat(-90, 90, 'tilt');
+    const [northEast] = projectLonLat(90, 90, 'tilt');
+    const [southWest] = projectLonLat(-90, -90, 'tilt');
+    const [southEast] = projectLonLat(90, -90, 'tilt');
+    expect(northEast - northWest).toBeLessThan(southEast - southWest);
+    expect(southWest - northWest).toBeLessThan(southEast - northEast);
+    expect((northWest + northEast) / 2).toBeCloseTo(MAP_WIDTH / 2, 6);
+    expect((southWest + southEast) / 2).toBeCloseTo(MAP_WIDTH / 2, 6);
+  });
+
+  it('builds tilt country paths and a graticule in the same view box', () => {
+    const atlas = getMapCountries();
+    const tilt = getMapCountries('tilt');
+    expect(tilt.length).toBe(atlas.length);
+    expect(tilt).toBe(getMapCountries('tilt'));
+    for (const country of tilt) {
+      expect(country.path.startsWith('M')).toBe(true);
+      expect(country.path.includes('NaN')).toBe(false);
+      const values = country.path.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+      expect(values.length % 2).toBe(0);
+      for (let i = 0; i < values.length; i += 2) {
+        expect(values[i]).toBeGreaterThanOrEqual(0);
+        expect(values[i]).toBeLessThanOrEqual(MAP_WIDTH);
+        expect(values[i + 1]).toBeGreaterThanOrEqual(0);
+        expect(values[i + 1]).toBeLessThanOrEqual(MAP_HEIGHT);
+      }
+    }
+    const atlasLines = getMapGraticule();
+    const tiltLines = getMapGraticule('tilt');
+    expect(tiltLines.length).toBe(atlasLines.length);
+    expect(tiltLines.some((line) => line.equator)).toBe(true);
+    expect(tiltLines.map((line) => line.d)).not.toEqual(atlasLines.map((line) => line.d));
+  });
+});
+
 describe('country picking for the flat map and 3D globe', () => {
   it('resolves clicks on land to the country alpha-2 code', () => {
     const cases: Array<[number, number, string]> = [
