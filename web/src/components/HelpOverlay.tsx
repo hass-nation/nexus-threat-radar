@@ -21,6 +21,7 @@ const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: '7', action: 'Open markets, crypto & FX' },
   { keys: '8', action: 'Open live AIS vessels of all classes (Digitraffic, Baltic Sea)' },
   { keys: 'H', action: 'Open global disaster alerts and natural events (GDACS, NASA EONET)' },
+  { keys: 'C', action: 'Open cyber feeds (CISA KEV, EPSS, GitHub advisories, Tor relays)' },
   { keys: 'K', action: 'Open space weather (NOAA SWPC: Kp, solar wind, alerts)' },
   { keys: 'T', action: 'Open global event timeline (all feeds merged, newest first)' },
   { keys: '9', action: 'Open the flights board (OpenSky snapshot on a Mollweide map)' },

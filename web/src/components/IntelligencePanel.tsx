@@ -39,6 +39,8 @@ import { IntelligenceGraphPane } from './IntelligenceGraphPane';
 import { IntelligenceMonitorPane } from './IntelligenceMonitorPane';
 import type { IntelligenceMonitor } from '../lib/createIntelligenceMonitor';
 import { CountryArchivePane } from './CountryArchivePane';
+import { CyberPane } from './CyberPane';
+import { kevAddedWithin, type CyberOverview } from '../lib/cyber';
 
 export type RightTab =
   | 'ddos'
@@ -54,7 +56,8 @@ export type RightTab =
   | 'vessels'
   | 'hazards'
   | 'space'
-  | 'markets';
+  | 'markets'
+  | 'cyber';
 export type DdosDirection = 'origin' | 'target';
 export type DdosLayer = 'L3' | 'L7';
 
@@ -84,6 +87,10 @@ export interface IntelligencePanelProps {
   hazards: HazardOverview | null;
   hazardsLoading: boolean;
   onHazardsRetry: () => void;
+  /** Cyber feeds: CISA KEV, FIRST EPSS snapshot, GitHub advisories, Tor relays. */
+  cyber: CyberOverview | null;
+  cyberLoading: boolean;
+  onCyberRetry: () => void;
   /** NOAA SWPC space weather products. */
   space: MarketSourceResult<SpaceWeather> | null;
   spaceLoading: boolean;
@@ -338,6 +345,11 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     const eonet = props.hazards?.eonet.status === 'ok' ? props.hazards.eonet.data?.length ?? 0 : 0;
     return gdacs + eonet;
   };
+  /** KEV entries added in the last 7 days. */
+  const cyberCount = () => {
+    const kev = props.cyber?.kev;
+    return kev?.status === 'ok' ? kevAddedWithin(kev.data?.entries ?? [], 7, props.nowMs).length : 0;
+  };
   const spaceAlertCount = () =>
     props.space?.status === 'ok' ? props.space.data?.alerts.length ?? 0 : 0;
   const marketQuoteCount = () =>
@@ -358,6 +370,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'hazards', label: 'HAZARDS', count: hazardCount() },
     { id: 'space', label: 'SPACE', count: spaceAlertCount() },
     { id: 'markets', label: 'MARKETS', count: marketQuoteCount() },
+    { id: 'cyber', label: 'CYBER', count: cyberCount() },
   ]);
 
   const isMarketTab = () =>
@@ -366,7 +379,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     props.tab === 'vessels' ||
     props.tab === 'markets' ||
     props.tab === 'timeline';
-  const isPublicApiTab = () => isMarketTab() || props.tab === 'hazards' || props.tab === 'space';
+  const isPublicApiTab = () =>
+    isMarketTab() || props.tab === 'hazards' || props.tab === 'space' || props.tab === 'cyber';
   const headerChip = () => {
     if (props.tab === 'graph') return { label: 'OBSERVED LINKS', tone: 'cyan' };
     if (props.tab === 'alerts') return { label: props.monitor.paused() ? 'MONITOR PAUSED' : 'LOCAL MONITOR', tone: props.monitor.paused() ? 'amber' : 'cyan' };
@@ -374,6 +388,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
       const loaded =
         props.tab === 'hazards'
           ? Boolean(props.hazards)
+          : props.tab === 'cyber'
+            ? Boolean(props.cyber)
           : props.tab === 'space'
             ? Boolean(props.space)
             : props.tab === 'timeline'
@@ -382,6 +398,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
       const loading =
         props.tab === 'hazards'
           ? props.hazardsLoading
+          : props.tab === 'cyber'
+            ? props.cyberLoading
           : props.tab === 'space'
             ? props.spaceLoading
             : props.tab === 'timeline'
@@ -1307,6 +1325,18 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             nowMs={props.nowMs}
             usingReplay={props.usingReplay}
             onRetry={props.onHazardsRetry}
+          />
+        </Show>
+
+        <Show when={props.tab === 'cyber'}>
+          <CyberPane
+            cyber={props.cyber}
+            loading={props.cyberLoading}
+            nowMs={props.nowMs}
+            usingReplay={props.usingReplay}
+            selectedCountry={props.selectedCountry}
+            onLocateCountry={props.onLocateCountry}
+            onRetry={props.onCyberRetry}
           />
         </Show>
 

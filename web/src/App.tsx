@@ -44,6 +44,7 @@ import {
   type HazardOverview,
   type SpaceWeather,
 } from './lib/environment';
+import { fetchCyberOverview, type CyberOverview } from './lib/cyber';
 import { loadMarketHistory, type MarketHistory } from './lib/history';
 import {
   clearMarketCache,
@@ -115,6 +116,8 @@ const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SYNTHETIC_PRIMITIVES = 100_000;
 const DIAG_LIMIT = 40;
 const HAZARDS_POLL_MS = 5 * 60_000;
+/** Cyber feeds: KEV and Tor change hourly at most; GitHub allows 60 anonymous requests an hour. */
+const CYBER_POLL_MS = 15 * 60_000;
 const SPACE_POLL_MS = 2 * 60_000;
 const WEATHER_CACHE_MS = 10 * 60_000;
 
@@ -219,6 +222,8 @@ export function App() {
   /* Environment feeds (hazards, space weather, country weather) */
   const [hazards, setHazards] = createSignal<HazardOverview | null>(null);
   const [hazardsLoading, setHazardsLoading] = createSignal(true);
+  const [cyber, setCyber] = createSignal<CyberOverview | null>(null);
+  const [cyberLoading, setCyberLoading] = createSignal(true);
   const [space, setSpace] = createSignal<MarketSourceResult<SpaceWeather> | null>(null);
   const [spaceLoading, setSpaceLoading] = createSignal(true);
   const [countryWeather, setCountryWeather] = createSignal<{
@@ -264,6 +269,7 @@ export function App() {
   let marketTimer: number | undefined;
   let flightsTimer: number | undefined;
   let hazardsTimer: number | undefined;
+  let cyberTimer: number | undefined;
   let spaceTimer: number | undefined;
   let refetchTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -553,6 +559,26 @@ export function App() {
       notify(`HAZARD FETCH FAILED: ${errorText(error)}`);
     } finally {
       setHazardsLoading(false);
+    }
+  }
+
+  async function refreshCyber(): Promise<void> {
+    if (!cyber()) setCyberLoading(true);
+    try {
+      const next = await fetchCyberOverview();
+      const previous = cyber();
+      const kev = keepLastGood(previous?.kev, next.kev);
+      const epss = keepLastGood(previous?.epss, next.epss);
+      const advisories = keepLastGood(previous?.advisories, next.advisories);
+      const tor = keepLastGood(previous?.tor, next.tor);
+      if (previous && (kev !== next.kev || epss !== next.epss || advisories !== next.advisories || tor !== next.tor)) {
+        notify('CYBER FEED REFRESH FAILED — SHOWING LAST GOOD ROWS');
+      }
+      setCyber({ generated_at: next.generated_at, kev, epss, advisories, tor });
+    } catch (error) {
+      notify(`CYBER FETCH FAILED: ${errorText(error)}`);
+    } finally {
+      setCyberLoading(false);
     }
   }
 
@@ -1201,6 +1227,9 @@ export function App() {
       case 'k':
         showTab('space');
         break;
+      case 'c':
+        showTab('cyber');
+        break;
       case 't':
         showTab('timeline');
         break;
@@ -1443,6 +1472,14 @@ export function App() {
         run: () => showTab('hazards'),
       },
       {
+        id: 'tab-cyber',
+        group: 'NAVIGATE',
+        label: 'Open cyber feeds (CISA exploited vulnerabilities, EPSS, GitHub advisories, Tor relays)',
+        hint: 'C',
+        keywords: 'cyber kev cisa exploited vulnerabilities cve epss ransomware github advisories ghsa tor relays onionoo',
+        run: () => showTab('cyber'),
+      },
+      {
         id: 'tab-space',
         group: 'NAVIGATE',
         label: 'Open space weather (NOAA SWPC)',
@@ -1660,6 +1697,7 @@ export function App() {
     void refreshHistory();
     void refreshHazards();
     void refreshSpace();
+    void refreshCyber();
     void initWasm();
 
     liveRefreshTimer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -1672,6 +1710,7 @@ export function App() {
       if (viewMode() === 'flights') maybeRefreshFlights();
     }, 180_000);
     hazardsTimer = window.setInterval(() => void refreshHazards(), HAZARDS_POLL_MS);
+    cyberTimer = window.setInterval(() => void refreshCyber(), CYBER_POLL_MS);
     spaceTimer = window.setInterval(() => void refreshSpace(), SPACE_POLL_MS);
 
     window.addEventListener('keydown', handleKeyDown);
@@ -1744,6 +1783,7 @@ export function App() {
     if (marketTimer !== undefined) window.clearInterval(marketTimer);
     if (flightsTimer !== undefined) window.clearInterval(flightsTimer);
     if (hazardsTimer !== undefined) window.clearInterval(hazardsTimer);
+    if (cyberTimer !== undefined) window.clearInterval(cyberTimer);
     if (spaceTimer !== undefined) window.clearInterval(spaceTimer);
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
@@ -2024,6 +2064,9 @@ export function App() {
             hazards={hazards()}
             hazardsLoading={hazardsLoading()}
             onHazardsRetry={() => void refreshHazards()}
+            cyber={cyber()}
+            cyberLoading={cyberLoading()}
+            onCyberRetry={() => void refreshCyber()}
             space={space()}
             spaceLoading={spaceLoading()}
             onSpaceRetry={() => void refreshSpace()}

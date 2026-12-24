@@ -165,6 +165,19 @@ URL passed the `http(s)` check, with `target="_blank" rel="noopener noreferrer"`
 Chokepoint markers on the map are a transport indicator, not a forecast, and
 there is no per-vessel tracking.
 
+### 2.4 Cyber feeds (CYBER tab, backend-free)
+
+Three keyless sources are fetched by the browser (`web/src/lib/cyber.ts`) every
+15 minutes; one comes from a daily snapshot. A failed refresh keeps the last
+good rows and says so; a failed first load shows the error with a retry button.
+
+| Source | Fetch path | Data and semantics | Stale after |
+| --- | --- | --- | --- |
+| CISA Known Exploited Vulnerabilities, official mirror `raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json` | Browser (`cyber.ts`) | Every catalog entry with a valid `cveID` and `dateAdded`: vendor, product, name, short description, due date, CWEs and the first link in CISA's notes. **Ransomware** is true only when `knownRansomwareCampaignUse` is `Known`; `Unknown` is not treated as "no". `dateAdded` and `dueDate` are day-resolution dates and are shown as dates, not times. Freshness comes from the catalog's `dateReleased`. The mirror is synchronised with cisa.gov within minutes (CC0). | 5 days |
+| FIRST EPSS `api.first.org/data/v1/epss?cve=…` (batches of 100) | GitHub Actions (`epss-snapshot.yml`, daily) → `web/data/epss-kev.json` → browser | EPSS probability and percentile (0–1) for each KEV CVE, copied as FIRST publishes them and rounded to 5 decimals. A CVE FIRST has not scored is absent, never zero; sorting by EPSS puts unscored CVEs last. The job writes nothing (keeps the previous file) when fewer than 90% of KEV CVEs could be scored, and stops after 3 consecutive failed batches. Before the first run the tab shows EPSS as **MISSING**. | 3 days |
+| GitHub Advisory Database `api.github.com/advisories?type=reviewed&sort=published&direction=desc&per_page=50` | Browser (`cyber.ts`) | The 50 most recently published GitHub-reviewed advisories: GHSA ID, CVE when assigned, summary, severity (`critical`/`high`/`medium`/`low`, anything else `unknown`), ecosystems and package names, CVSS score and GitHub's EPSS value when present. Only `https://github.com/` links are rendered. Unauthenticated: 60 requests per hour per visitor IP; HTTP 403/429 is shown as rate limiting. | 2 days |
+| Tor Project Onionoo `onionoo.torproject.org/details?type=relay&running=true&fields=country,observed_bandwidth,flags` | Browser (`cyber.ts`) | Running relays counted per country (Tor's GeoIP placement), with exit relays (`Exit` flag) and summed observed bandwidth (bytes/s). Relays without a country (`xz` or missing) are counted separately, never assigned to a country. Relay location is where capacity is hosted, **not** where Tor users are. Freshness comes from `relays_published` (hourly consensus). | 6 hours |
+
 ## 3. What the values mean — and what they do not mean
 
 - **Aggregate telemetry, not an attack map.** DShield, RIPEstat, IODA and

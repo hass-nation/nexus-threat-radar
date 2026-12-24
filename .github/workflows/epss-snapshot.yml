@@ -1,0 +1,64 @@
+name: epss-snapshot
+
+# Daily FIRST EPSS scores for every CVE in the CISA KEV catalog. The browser
+# cannot rely on cross-origin access to api.first.org, so this job writes
+# web/data/epss-kev.json and commits it to main when it changed. A push made
+# with the built-in GITHUB_TOKEN does not start other workflows, so the job
+# dispatches pages.yml explicitly. When too few CVEs can be scored the script
+# exits non-zero and the previous snapshot stays in place. No secrets.
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: epss-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Refresh EPSS scores for KEV CVEs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run snapshot script tests
+        run: python -m unittest discover -s scripts/tests -p 'test_fetch_epss_snapshot.py' -v
+      - name: Fetch KEV CVE list and EPSS scores
+        run: python scripts/fetch-epss-snapshot.py
+      - name: Commit snapshot when it changed and redeploy Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/epss-kev.json
+          if git diff --cached --quiet; then
+            echo "Snapshot unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore(epss): refresh EPSS scores for KEV CVEs"
+          pushed=0
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push; then
+              pushed=1
+              break
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          if [ "$pushed" != "1" ]; then
+            echo "::error::Could not push the snapshot after 3 attempts"
+            exit 1
+          fi
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

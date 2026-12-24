@@ -6066,3 +6066,66 @@ kbd {
     padding: 4px 8px;
   }
 }
+
+/* Cyber feeds pane (CISA KEV + EPSS, GitHub advisories, Tor relays) ------ */
+.cyber-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 6px;
+}
+.cyber-controls .news-filter-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.cyber-toggle.active {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.12);
+  color: var(--red);
+}
+.cyber-subsource {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.cyber-list .cyber-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 8px 10px;
+}
+.cyber-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cyber-id {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cyber-time {
+  margin-left: auto;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.cyber-row-title {
+  color: var(--text);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.cyber-row-sub {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tone-cyan {
+  color: var(--cyan);
+}

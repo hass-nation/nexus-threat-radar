@@ -112,8 +112,13 @@ offline.
   and geomagnetic scale, Dst, solar wind speed and magnetic field, F10.7 flux
   and SWPC alert messages), markets (snapshot quotes, crypto, FX, source
   status, 7-day and 30-day sparklines from the daily history file, "not
-  investment advice"). Market tabs poll every 65 s; hazards poll every 5 min
-  and space weather every 2 min; country weather is cached for 10 min. All
+  investment advice"), cyber (key `C`: CISA Known Exploited Vulnerabilities
+  from CISA's GitHub mirror with a 7-day / 30-day / ransomware summary, text
+  filter, ransomware-only toggle and FIRST EPSS scores from the daily
+  `epss-kev.json` snapshot; the 50 newest GitHub-reviewed advisories with
+  severity, CVSS and packages; Tor relays by country from Onionoo with exits
+  and bandwidth). Market tabs poll every 65 s; hazards poll every 5 min,
+  cyber feeds every 15 min and space weather every 2 min; country weather is cached for 10 min. All
   keep the last good data on failure.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
   open tab, map, tilt, globe or flights mode, chokepoints/quakes/vessels/
