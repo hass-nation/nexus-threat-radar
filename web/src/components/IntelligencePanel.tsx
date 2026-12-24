@@ -36,6 +36,8 @@ import { CountryWeatherBlock, HazardsPane, SpacePane } from './EnvironmentPanes'
 import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, VesselsPane } from './MarketPanes';
 import { SituationPane } from './SituationPanes';
 import { IntelligenceGraphPane } from './IntelligenceGraphPane';
+import { IntelligenceMonitorPane } from './IntelligenceMonitorPane';
+import type { IntelligenceMonitor } from '../lib/createIntelligenceMonitor';
 import { CountryArchivePane } from './CountryArchivePane';
 
 export type RightTab =
@@ -45,6 +47,7 @@ export type RightTab =
   | 'country'
   | 'timeline'
   | 'graph'
+  | 'alerts'
   | 'provenance'
   | 'news'
   | 'maritime'
@@ -57,6 +60,7 @@ export type DdosLayer = 'L3' | 'L7';
 
 export interface IntelligencePanelProps {
   tab: RightTab;
+  monitor: IntelligenceMonitor;
   onTab: (tab: RightTab) => void;
   overview: Overview | null;
   nowMs: number;
@@ -346,6 +350,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'country', label: 'COUNTRY', accent: props.selectedCountry ?? undefined },
     { id: 'timeline', label: 'TIMELINE' },
     { id: 'graph', label: 'GRAPH', accent: props.selectedCountry ?? undefined },
+    { id: 'alerts', label: 'ALERTS', count: props.monitor.unread() },
     { id: 'provenance', label: 'SOURCE', count: provenance().length },
     { id: 'news', label: 'NEWS', count: newsCount() },
     { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
@@ -364,6 +369,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
   const isPublicApiTab = () => isMarketTab() || props.tab === 'hazards' || props.tab === 'space';
   const headerChip = () => {
     if (props.tab === 'graph') return { label: 'OBSERVED LINKS', tone: 'cyan' };
+    if (props.tab === 'alerts') return { label: props.monitor.paused() ? 'MONITOR PAUSED' : 'LOCAL MONITOR', tone: props.monitor.paused() ? 'amber' : 'cyan' };
     if (isPublicApiTab()) {
       const loaded =
         props.tab === 'hazards'
@@ -1312,6 +1318,11 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             usingReplay={props.usingReplay}
             onRetry={props.onSpaceRetry}
           />
+        </Show>
+
+        <Show when={props.tab === 'alerts'}>
+          <IntelligenceMonitorPane monitor={props.monitor} watchlist={props.watchlist} selectedCountry={props.selectedCountry}
+            onLocateCountry={props.onLocateCountry} />
         </Show>
 
         <Show when={props.tab === 'graph'}>

@@ -102,6 +102,8 @@ describe('parseUrlState', () => {
     expect(parseUrlState('?tab=space').tab).toBe('space');
     expect(parseUrlState('?tab=timeline').tab).toBe('timeline');
     expect(parseUrlState('?country=CN&tab=graph')).toMatchObject({country:'CN',tab:'graph'});
+    expect(parseUrlState('?country=GB&tab=alerts')).toMatchObject({country:'GB',tab:'alerts'});
+    expect(buildUrlSearch({country:'GB',tab:'alerts'},'')).toBe('?country=GB&tab=alerts');
     expect(buildUrlSearch({country:'CN',tab:'graph'},'')).toBe('?country=CN&tab=graph');
     expect(buildUrlSearch({ country: 'DE', tab: 'timeline' }, '')).toBe('?country=DE&tab=timeline');
   });
