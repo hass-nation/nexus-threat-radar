@@ -25,6 +25,7 @@ import {
   filterSituation,
 } from '../src/lib/situation';
 import { emptyOverview, type BgpEvent, type Overview } from '../src/lib/types';
+import { correlateSituation } from '../src/lib/correlation';
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
 const HOUR = 3_600_000;
@@ -791,5 +792,32 @@ describe('buildCountrySituation', () => {
     expect(all).toEqual(result.events);
     all.pop();
     expect(all.length).toBe(result.events.length - 1);
+  });
+});
+
+describe('country association integration', () => {
+  it('only associates headlines mentioning a candidate country, not its edition alone', () => {
+    const f = fixture({ snapshot: ok(snapshotOf(
+      [news({ id: 'mention', title: 'Germany infrastructure update' })],
+      [localNews({ id: 'edition', title: 'London stock market rises' })],
+    )) });
+    const country = buildCountrySituation({ country: 'DE', ...f });
+    const global = buildGlobalTimeline(f);
+    for (const result of [country, global]) {
+      const news = result.events.find(event => event.id === 'news:mention');
+      expect(news?.associations).toEqual([{ cc: 'DE', basis: 'headline-mention' }]);
+      const group = correlateSituation(result.events, NOW).groups.find(group => group.country === 'DE');
+      expect(group?.sources).toContain('news');
+      expect(group?.sources).toContain('outage');
+    }
+    expect(country.events.find(event => event.id === 'local-news:edition')?.associations).toBeUndefined();
+  });
+
+  it('does not assign a nearby foreign map point to the selected country', () => {
+    const f = fixture({ usgs: ok([quake({ id: 'foreign', lat: 48.8566, lon: 2.3522 })]) });
+    const result = buildCountrySituation({ country: 'DE', ...f });
+    const foreign = result.events.find(event => event.id === 'quake:foreign');
+    if (foreign) expect(foreign.associations).toEqual([{ cc: 'FR', basis: 'map-point' }]);
+    expect(correlateSituation(result.events, NOW, 24, 'DE').groups.flatMap(g => g.evidence).some(e => e.event.id === 'quake:foreign')).toBe(false);
   });
 });

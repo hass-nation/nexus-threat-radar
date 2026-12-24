@@ -48,6 +48,7 @@ import {
   type VesselPosition,
 } from './marketLive';
 import type { BgpEvent, Outage, Overview } from './types';
+import type { CountryAssociation } from './correlation';
 
 export const SITUATION_SOURCES = [
   'quake',
@@ -112,6 +113,8 @@ export interface SituationEvent {
   scope: SituationScope;
   /** ISO alpha-2 code when the row can be tied to a country, otherwise null. */
   cc: string | null;
+  /** Explicit, traceable country attribution for co-occurrence analysis. */
+  associations?: CountryAssociation[];
 }
 
 /** A source cap that hid rows in this view, with the real rows available. */
@@ -273,6 +276,7 @@ const COUNTRY_ALIASES: Record<string, string[]> = {
   BA: ['Bosnia and Herzegovina'],
   CD: ['Democratic Republic of Congo', 'Democratic Republic of the Congo', 'DR Congo', 'Congo, Dem. Rep.'],
   CF: ['Central African Republic'],
+  CN: ['China', 'People’s Republic of China', "People's Republic of China"],
   CG: ['Republic of the Congo', 'Republic of Congo'],
   CI: ["Cote d'Ivoire", 'Ivory Coast'],
   CV: ['Cape Verde'],
@@ -492,6 +496,7 @@ function makeOutageEvent(outage: Outage, scope: SituationScope): SituationEvent 
     url: isHttpLink(outage.linked_url) ? outage.linked_url : null,
     scope,
     cc: outageCountry(outage),
+    associations: [...new Set(outage.locations.map(location => location.trim().toUpperCase()).filter(code => /^[A-Z]{2}$/.test(code)))].map(cc => ({ cc, basis: 'source-location-code' as const })),
   };
 }
 
@@ -789,12 +794,42 @@ function sortEvents(events: SituationEvent[]): SituationEvent[] {
   });
 }
 
+/** Associate geolocated hazard rows and country-mentioned headlines. A
+ * local news edition alone is not evidence of the headline's subject.
+ * Atlas coordinates can snap near borders/coasts; label as map attribution.
+ * Global BGP, routine weather, AIS and daily transit counts are excluded. */
+function attachAssociations(events: SituationEvent[], selected?: string): SituationEvent[] {
+  const ccSet = new Set<string>();
+  if (selected) ccSet.add(selected);
+  const mapped = events.map(event => {
+    if (event.source === 'quake' || event.source === 'gdacs' || event.source === 'eonet') {
+      if (event.cc) {
+        ccSet.add(event.cc);
+        return { ...event, associations: [{ cc: event.cc, basis: 'map-point' as const }] };
+      }
+    }
+    for (const association of event.associations ?? []) ccSet.add(association.cc);
+    return event;
+  });
+  const aliases = [...ccSet].filter(cc => !selected || cc === selected)
+    .map(cc => ({ cc, aliases: countryAliases(cc, getCountryName(cc)) }));
+  return mapped.map(event => {
+    if (event.source !== 'news') return event;
+    const matches = aliases.filter(candidate => textMentionsCountry(event.title, candidate.aliases));
+    return matches.length ? {
+      ...event,
+      associations: matches.map(({ cc }) => ({ cc, basis: 'headline-mention' as const })),
+    } : event;
+  });
+}
+
 function assemble(
   events: SituationEvent[],
   issues: string[],
   limits: SituationLimit[] = [],
+  selectedCountry?: string,
 ): SituationResult {
-  const sorted = sortEvents(events);
+  const sorted = sortEvents(attachAssociations(events, selectedCountry));
   const counts = SITUATION_SOURCES.reduce(
     (acc, source) => {
       acc[source] = 0;
@@ -998,7 +1033,7 @@ export function buildCountrySituation(input: SituationInput): SituationResult {
     events.push(makeVesselEvent(entry.item, entry.distance_km, 'nearby'));
   }
 
-  return assemble(events, issues, limits);
+  return assemble(events, issues, limits, cc);
 }
 
 /* ------------------------------------------------------------------------ */

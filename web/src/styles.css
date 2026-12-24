@@ -5657,3 +5657,19 @@ kbd {
 
 .country-market-picker { display: flex; align-items: center; gap: 6px; }
 .country-market-picker select { min-width: 0; flex: 1; font-size: 11px; }
+
+/* Evidence windows are deliberately compact, expandable and neutral in tone. */
+.correlation-pane { display: grid; gap: 7px; padding: 10px; margin: 5px 0 9px; border: 1px solid var(--line-strong); background: var(--panel-2); min-width: 0; }
+.correlation-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+.correlation-list { display: grid; gap: 4px; }
+.correlation-card { min-width: 0; border: 1px solid var(--line); background: var(--bg); }
+.correlation-card summary { cursor: pointer; padding: 7px; color: var(--text); font-size: 10px; min-height: 34px; }
+.correlation-heading { color: var(--cyan); font-size: 11px; overflow-wrap: anywhere; }
+.correlation-heading strong { font-size: 13px; }
+.correlation-range { display: block; color: var(--dim); font-size: 10px; margin-top: 3px; white-space: normal; }
+.correlation-content { display: grid; gap: 7px; padding: 0 8px 8px; }
+.correlation-content .source-chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.correlation-evidence { display: grid; gap: 5px; }
+.correlation-evidence li { display: grid; gap: 3px; padding: 6px; border-left: 2px solid var(--line-strong); background: var(--panel); font-size: 11px; overflow-wrap: anywhere; }
+.correlation-evidence-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; color: var(--dim); font-size: 9px; }
+.correlation-content .pane-source { white-space: normal; }
