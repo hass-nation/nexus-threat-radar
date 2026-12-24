@@ -35,6 +35,7 @@ import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '.
 import { CountryWeatherBlock, HazardsPane, SpacePane } from './EnvironmentPanes';
 import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, VesselsPane } from './MarketPanes';
 import { SituationPane } from './SituationPanes';
+import { IntelligenceGraphPane } from './IntelligenceGraphPane';
 import { CountryArchivePane } from './CountryArchivePane';
 
 export type RightTab =
@@ -43,6 +44,7 @@ export type RightTab =
   | 'bgp'
   | 'country'
   | 'timeline'
+  | 'graph'
   | 'provenance'
   | 'news'
   | 'maritime'
@@ -343,6 +345,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'bgp', label: 'BGP', count: bgpEvents().length },
     { id: 'country', label: 'COUNTRY', accent: props.selectedCountry ?? undefined },
     { id: 'timeline', label: 'TIMELINE' },
+    { id: 'graph', label: 'GRAPH', accent: props.selectedCountry ?? undefined },
     { id: 'provenance', label: 'SOURCE', count: provenance().length },
     { id: 'news', label: 'NEWS', count: newsCount() },
     { id: 'maritime', label: 'MARITIME', count: chokepointCount() },
@@ -360,6 +363,7 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     props.tab === 'timeline';
   const isPublicApiTab = () => isMarketTab() || props.tab === 'hazards' || props.tab === 'space';
   const headerChip = () => {
+    if (props.tab === 'graph') return { label: 'OBSERVED LINKS', tone: 'cyan' };
     if (isPublicApiTab()) {
       const loaded =
         props.tab === 'hazards'
@@ -1308,6 +1312,12 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
             usingReplay={props.usingReplay}
             onRetry={props.onSpaceRetry}
           />
+        </Show>
+
+        <Show when={props.tab === 'graph'}>
+          <IntelligenceGraphPane overview={props.overview} market={props.market} hazards={props.hazards}
+            space={props.space} countryWeather={props.countryWeather} selectedCountry={props.selectedCountry}
+            nowMs={props.nowMs} usingReplay={props.usingReplay} onLocateCountry={props.onLocateCountry} />
         </Show>
 
         <Show when={props.tab === 'timeline'}>

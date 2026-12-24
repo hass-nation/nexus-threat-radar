@@ -5732,3 +5732,45 @@ kbd {
 .archive-evidence-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .archive-evidence-row span, .archive-repeat { color: var(--dim); font-size: 9px; }
 .archive-repeat { color: var(--amber); display: block; margin-top: 7px; }
+
+/* Evidence relationship explorer: distinct visual encodings, keyboard-accessible list. */
+.graph-pane { display: grid; gap: 8px; min-width: 0; }
+.graph-control { display: grid; gap: 4px; color: var(--dim); font: 10px var(--mono); }
+.graph-control select { width: 100%; background: #081910; color: var(--green-soft); border: 1px solid var(--line); font: 12px var(--mono); padding: 7px; }
+.graph-filter, .graph-legend { display: flex; flex-wrap: wrap; gap: 5px; }
+.graph-filter-active { color: var(--green) !important; border-color: var(--green) !important; }
+.graph-key { font-size: 8.5px; padding: 3px 5px; border: 1px solid currentColor; white-space: normal; }
+.graph-kind-mention { color: #72e4ff; }
+.graph-kind-publisher { color: #a4e6b5; }
+.graph-kind-shared { color: #efb76e; }
+.graph-kind-trade { color: #c4a8ff; }
+.graph-status { font: 9px var(--mono); color: var(--dim); line-height: 1.5; }
+.graph-svg { width: 100%; background: radial-gradient(ellipse at center, rgba(42,110,73,.18), rgba(2,9,7,.7)); border: 1px solid var(--line); }
+.graph-orbit { stroke: rgba(125,255,154,.15); stroke-dasharray: 3 7; }
+.graph-link { stroke: #5a7165; stroke-width: 1.35; opacity: .7; }
+.graph-link-mention { stroke: #72e4ff; }
+.graph-link-publisher { stroke: #a4e6b5; stroke-dasharray: 4 3; }
+.graph-link-shared { stroke: #efb76e; stroke-dasharray: 2 2; }
+.graph-link-trade { stroke: #c4a8ff; }
+.graph-link-selected { stroke-width: 2.7; opacity: 1; }
+.graph-centre { fill: #122c1b; stroke: var(--green); stroke-width: 2; }
+.graph-centre-label { fill: var(--green-soft); font: bold 13px var(--mono); }
+.graph-svg-node { cursor: pointer; outline: none; }
+.graph-svg-node text { fill: #e3f6e7; font: 9px var(--mono); pointer-events: none; }
+.graph-svg-node .graph-node-label { fill: #a7c5b3; font-size: 8px; paint-order: stroke; stroke: #04100b; stroke-width: 2px; }
+.graph-country-node { fill: #163e32; stroke: #79c49a; }
+.graph-source-node { fill: #172c40; stroke: #80a8d2; }
+.graph-svg-selected circle, .graph-svg-selected rect, .graph-svg-node:focus-visible circle, .graph-svg-node:focus-visible rect { stroke: var(--amber); stroke-width: 2.3; }
+.graph-neighbor-list { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.graph-neighbor-list button { display: flex; justify-content: space-between; gap: 8px; padding: 6px; text-align: left; font: 11px var(--mono); background: #071811; color: var(--green-soft); border: 1px solid var(--line); }
+.graph-neighbor-list button small { flex-shrink: 0; color: var(--dim); font-size: 9px; }
+.graph-neighbor-list .graph-neighbor-active, .graph-neighbor-list button:focus-visible { border-color: var(--amber); }
+.graph-detail, .graph-coverage { display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 8px; }
+.graph-edge { border: 1px solid var(--line); padding: 8px; min-width: 0; }
+.graph-edge-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font: 9px var(--mono); color: var(--dim); }
+.graph-trade { display: grid; gap: 3px; margin: 7px 0; color: var(--dim); font-size: 10px; line-height: 1.4; }
+.graph-trade strong { color: #c4a8ff; }
+.graph-evidence { display: grid; gap: 5px; list-style: none; padding: 0; margin: 7px 0; }
+.graph-evidence li { display: grid; gap: 3px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.graph-evidence li a, .graph-coverage a { color: var(--green-soft); text-decoration: underline; text-underline-offset: 2px; }
+.graph-evidence li small { color: var(--dim); font-size: 9px; }

@@ -23,6 +23,7 @@ export const RIGHT_TABS = [
   'bgp',
   'country',
   'timeline',
+  'graph',
   'provenance',
   'news',
   'maritime',

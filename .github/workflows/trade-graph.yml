@@ -1,0 +1,45 @@
+name: trade-graph
+# Annual public preview sample, queried sparingly. No secrets or runtime proxy.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: trade-graph
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify parser and failure handling
+        run: python -m unittest discover -s scripts/tests -p test_fetch_trade_graph.py -v
+      - name: Fetch fixed UN Comtrade sample
+        run: python scripts/fetch-trade-graph.py
+      - name: Publish snapshot through Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/trade-graph.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "chore(trade): refresh UN Comtrade graph sample"
+          pushed=0
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push; then pushed=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          if [ "$pushed" != "1" ]; then exit 1; fi
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

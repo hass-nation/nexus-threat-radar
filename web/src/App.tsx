@@ -760,13 +760,13 @@ export function App() {
     }
   }
 
-  /** Map click: keep the NEWS tab open so its local headlines follow the map. */
+  /** Map click: contextual data tabs follow the map selection without closing. */
   function handleGlobeSelect(cc: string | null): void {
     if (cc) {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news' && rightTab() !== 'markets') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
@@ -1448,6 +1448,13 @@ export function App() {
         hint: 'T',
         keywords: 'timeline events situation merged quakes gdacs eonet outages bgp news weather space chokepoints vessels',
         run: () => showTab('timeline'),
+      },
+      {
+        id: 'tab-graph',
+        group: 'NAVIGATE',
+        label: 'Open country intelligence graph',
+        keywords: 'graph network relations country trade source evidence connections',
+        run: () => showTab('graph'),
       },
       {
         id: 'tab-markets',
