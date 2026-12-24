@@ -198,7 +198,7 @@ export function FlightsBoard(props: FlightsBoardProps) {
       }
       g.lineWidth = 0.7;
       for (const line of geometry.graticule) {
-        g.strokeStyle = line.equator ? 'rgba(92, 240, 214, 0.3)' : 'rgba(92, 240, 214, 0.1)';
+        g.strokeStyle = line.equator ? 'rgba(45, 212, 191, 0.3)' : 'rgba(45, 212, 191, 0.1)';
         g.stroke(new Path2D(line.d));
       }
     }

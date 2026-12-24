@@ -1,7 +1,7 @@
 # NEXUS web terminal
 
 SolidJS + Vite + TypeScript operations terminal for NEXUS. It renders an
-experimental black CRT interface over a flat world map (Natural Earth 1:50m
+experimental dark operations console over a flat world map (Natural Earth 1:50m
 country polygons with borders and country labels) and a custom WebGPU Earth
 (1:50m coastlines + country borders, with a Canvas2D fallback), plus live
 aggregate public threat telemetry (free feeds by default, optional Cloudflare
@@ -292,8 +292,11 @@ benchmark harness.
   replay, palette matching, SQL guard) and thin browser adapters (api, stream,
   wasm, duckdb, motion, smoothScroll, vantaBackground).
 - CSS is one hand-written stylesheet (`src/styles.css`), no Tailwind or UI kit,
-  no remote fonts or assets. Palette: phosphor green `#7dff9a`, amber `#ffb84a`,
-  crimson `#ff3b5c` on near-black `#020504`.
+  no remote fonts or assets. Inter and JetBrains Mono are bundled from
+  `@fontsource-variable` (sans for the interface, mono for figures and SQL).
+  Palette: sky-blue accent `#38bdf8`, emerald `#34d399` for healthy status,
+  amber `#fbbf24`, red `#f87171` on slate `#0b0e14`. Shared chrome (panels,
+  buttons, chips) is refined by the "Modern layer" at the end of the file.
 - CSS `@media` breakpoints: above 1180 px the centre column scrolls below the
   globe (the globe keeps a 280–520 px height) and the left column scrolls below
   its panels; the centre column is focusable (Tab) so keyboard users can scroll

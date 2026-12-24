@@ -28,9 +28,9 @@ const PLOT_H = H - PLOT.top - PLOT.bottom;
 const BOTTOM = PLOT.top + PLOT_H;
 
 const ACCENT_COLOR: Record<'green' | 'amber' | 'cyan', string> = {
-  green: '#7dff9a',
-  amber: '#ffb84a',
-  cyan: '#5cf2d6',
+  green: '#38bdf8',
+  amber: '#fbbf24',
+  cyan: '#2dd4bf',
 };
 
 interface ChartGeometry {
@@ -332,7 +332,7 @@ export function ChartCard(props: ChartCardProps) {
               return (
                 <g pointer-events="none">
                   <line class="chart-crosshair" x1={hp.x} y1={PLOT.top} x2={hp.x} y2={BOTTOM} />
-                  <circle cx={hp.x} cy={hp.y} r="3.4" fill="#020504" stroke={color()} stroke-width="1.4" />
+                  <circle cx={hp.x} cy={hp.y} r="3.4" fill="#050709" stroke={color()} stroke-width="1.4" />
                   <rect class="chart-tooltip-bg" x={box.left} y={box.top} width={box.boxW} height={box.boxH} rx="1" />
                   <text class="chart-tooltip-time" x={box.left + 5} y={box.top + 11}>
                     {fmtUtcCompact(hp.point.ts)}

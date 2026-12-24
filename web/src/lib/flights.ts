@@ -28,9 +28,9 @@ export const FLIGHT_BAND_LABELS = {
 
 export const FLIGHT_BAND_COLORS = {
   ground: '#7f95ad',
-  low: '#ffb84a',
-  mid: '#5cf2d6',
-  high: '#e9fff6',
+  low: '#fbbf24',
+  mid: '#2dd4bf',
+  high: '#f2f4f6',
 } as const;
 
 export type FlightBand = keyof typeof FLIGHT_BAND_LABELS;
