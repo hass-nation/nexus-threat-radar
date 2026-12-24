@@ -63,7 +63,7 @@ SCHEMA_VERSION = 1
 SNAPSHOT_NOTICE = (
     "Scheduled static snapshot refreshed by GitHub Actions from public sources "
     "(Federal Reserve, ECB and U.S. EIA RSS, BBC News, The Guardian, Al Jazeera, "
-    "UN News and CNBC headlines, Google News country headlines, GDELT, U.S. EIA "
+    "UN News, UN Security Council sanctions updates and CNBC headlines, Google News country headlines, GDELT, U.S. EIA "
     "spot prices, U.S. Treasury yields, Cboe VIX). Informational only — not "
     "investment advice."
 )
@@ -75,6 +75,7 @@ WORLD_RSS_FEEDS = (
     ("guardian", "The Guardian", "https://www.theguardian.com/world/rss"),
     ("aljazeera", "Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
     ("un", "UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml"),
+    ("un_sanctions", "UN Security Council sanctions updates", "https://www.un.org/securitycouncil/feed/1.0/updates_unsc_consolidated_list"),
     ("cnbc", "CNBC", "https://www.cnbc.com/id/20910258/device/rss/rss.html"),
 )
 EIA_RSS_FEEDS = (
@@ -187,6 +188,7 @@ NEWS_SOURCE_IDS = (
     "guardian",
     "aljazeera",
     "un",
+    "un_sanctions",
     "cnbc",
     "gdelt",
     "local",
@@ -200,7 +202,7 @@ QUOTE_SOURCE_BY_SYMBOL = {
     "US2Y": "macro",
     "VIX": "vol",
 }
-MAX_NEWS_ITEMS = 90
+MAX_NEWS_ITEMS = 110
 MAX_NEWS_PER_SOURCE = 10
 MAX_GDELT_ITEMS = 15
 MAX_LOCAL_NEWS_PER_COUNTRY = 3
@@ -308,13 +310,26 @@ def parse_rss_xml(
     root = ET.fromstring(raw)
     items: list[dict] = []
     for elem in root.iter():
-        if local_name(elem.tag) != "item":
+        kind = local_name(elem.tag)
+        if kind not in ("item", "entry"):
             continue
         title = " ".join(child_text(elem, "title").split())
         link = child_text(elem, "link")
+        if kind == "entry":
+            link = next((child.get("href", "") for child in elem
+                         if local_name(child.tag) == "link" and child.get("rel", "alternate") == "alternate"), link)
         if not title or not link.startswith(("http://", "https://")):
             continue
         published = rfc2822_to_ms(child_text(elem, "pubdate"))
+        if published is None:
+            timestamp = child_text(elem, "published") or child_text(elem, "updated") or child_text(elem, "date")
+            try:
+                dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                published = int(dt.timestamp() * 1000)
+            except (ValueError, OverflowError):
+                pass
         items.append(
             {
                 "id": item_id(source_id, link),
@@ -811,10 +826,10 @@ def validate_snapshot(snapshot: object) -> None:
     if not isinstance(sources, dict):
         raise ValueError("sources must be an object")
     expected_sources = set(NEWS_SOURCE_IDS) | set(QUOTE_SOURCE_IDS)
-    if set(sources) != expected_sources:
-        raise ValueError(
-            "sources must list exactly " + ", ".join(sorted(expected_sources))
-        )
+    # Existing schema-v1 snapshots predate the sanctions feed. Preserve their valid rows.
+    required_sources = expected_sources - {"un_sanctions"}
+    if not required_sources <= set(sources) <= expected_sources:
+        raise ValueError("sources must include the original sources and only known source IDs")
     for source_id, entry in sources.items():
         if not valid_source_entry(source_id, entry):
             raise ValueError(f"sources.{source_id} is invalid")
@@ -826,7 +841,7 @@ def validate_snapshot(snapshot: object) -> None:
         raise ValueError(f"news has more than {MAX_NEWS_ITEMS} items")
     seen_urls: set[str] = set()
     for index, item in enumerate(news):
-        if not is_valid_news_item(item) or item.get("source_id") == LOCAL_SOURCE_ID:
+        if not is_valid_news_item(item) or item.get("source_id") == LOCAL_SOURCE_ID or item.get("source_id") not in sources:
             raise ValueError(f"news[{index}] is invalid")
         url = str(item["url"]).strip().lower()
         if url in seen_urls:
@@ -1153,13 +1168,14 @@ def main() -> int:
         merged_news.extend(news_by_source.get(source_id, []))
     seen: set[str] = set()
     news: list[dict] = []
-    for item in sorted(merged_news, key=lambda i: i.get("published_at") or 0, reverse=True):
+    # Reserve official notices even when they are older than the news cycle.
+    for item in sorted(merged_news, key=lambda i: (i.get("source_id") == "un_sanctions", i.get("published_at") or 0), reverse=True):
         key = str(item.get("url") or item.get("title") or "").strip().lower()
         if not key or key in seen:
             continue
         seen.add(key)
         news.append(item)
-    news = news[:MAX_NEWS_ITEMS]
+    news = sorted(news[:MAX_NEWS_ITEMS], key=lambda i: i.get("published_at") or 0, reverse=True)
 
     local_news: list[dict] = []
     seen_local: set[tuple[str, str]] = set()
