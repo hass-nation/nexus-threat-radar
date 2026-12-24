@@ -20,8 +20,9 @@ site serves it from its own origin:
 
 A failed source keeps the last good data from the previous snapshot and is
 marked status "error" with its error text; nothing is invented. The script
-does not rewrite the file when the content is unchanged and the previous file
-was written less than two hours ago, so quiet runs do not create commits.
+does not rewrite the market file when the content is unchanged and the previous
+file was written less than two hours ago. A separate operational ledger records
+each completed check, including failures, without rewriting market observations.
 When every source fails, the previous file is kept and the script exits 1.
 
 Usage:
@@ -232,8 +233,28 @@ def now_ms() -> int:
 
 def http_get(url: str, timeout: int = 30) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+    # Google News fans out across countries; GDELT has its own rate-limit
+    # handling. Do not multiply their request volume with generic retries.
+    host = urllib.parse.urlparse(url).hostname
+    attempts = 1 if host in {"news.google.com", "api.gdeltproject.org"} else 2
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            if attempt + 1 == attempts or exc.code not in {429, 500, 502, 503, 504}:
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            # Do not ignore a long server-requested cooldown. Date-form
+            # headers are conservatively left to the next scheduled run.
+            if retry_after and (not retry_after.isdigit() or int(retry_after) > 5):
+                raise
+            time.sleep(max(1, int(retry_after or 1)))
+        except (urllib.error.URLError, TimeoutError):
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(1)
+    raise RuntimeError("request attempts exhausted")
 
 
 def date_str_to_ms(value: str) -> int | None:
@@ -1185,6 +1206,43 @@ def update_country_archive(path: Path, now: int, countries: list[dict],
 # --------------------------------------------------------------------------
 
 
+# The ledger is deliberately independent of the market snapshot: an all-source
+# failure must not make older successful source statuses look like a new check.
+OPERATIONS_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+OPERATIONS_MAX_CHECKS = 672
+
+
+def atomic_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
+def update_operations(path: Path, check: dict) -> dict:
+    """Append actual checks only; no synthetic successes for missed schedules."""
+    now = check["checked_at"]
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        rows = previous.get("checks", []) if isinstance(previous, dict) and previous.get("schema_version") == 1 else []
+    except (OSError, ValueError):
+        rows = []
+    if not isinstance(rows, list):
+        rows = []
+    retained = {
+        row["checked_at"]: row for row in rows
+        if isinstance(row, dict) and is_positive_int(row.get("checked_at"))
+        and now - OPERATIONS_RETENTION_MS <= row["checked_at"] <= now
+    }
+    retained[now] = check
+    ledger = {"schema_version": 1, "checks": sorted(retained.values(), key=lambda row: row["checked_at"])[-OPERATIONS_MAX_CHECKS:]}
+    atomic_json(path, ledger)
+    return ledger
+
+
 def main() -> int:
     out_path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_OUT
     previous = load_previous(out_path)
@@ -1281,7 +1339,27 @@ def main() -> int:
     run_source("macro", fetch_treasury_macro, quotes_by_source, is_valid_quote_item, "observed_at")
     run_source("vol", fetch_cboe_vix, quotes_by_source, is_valid_quote_item, "observed_at")
 
+    def audit(outcome: str, published: dict, archive: str = "not-updated", history: str = "not-updated") -> None:
+        # Keep only structured operational metadata, not errors/URLs or
+        # headlines. This bounds asset size and avoids leaking exception text.
+        states = {
+            sid: {"status": entry["status"], "last_success_at": entry["fetched_at"],
+                  "observed_at": entry["observed_at"]}
+            for sid, entry in sources_out.items()
+        }
+        coverage = len({row.get("country_code") for row in published.get("local_news", [])
+                        if isinstance(row, dict) and row.get("country_code")})
+        update_operations(out_path.parent / "operations-history.json", {
+            "checked_at": now, "outcome": outcome, "sources": states,
+            "local_configured": len(countries), "local_successful": len(fetched_local),
+            "published_country_coverage": coverage,
+            "published_news": len(published.get("news", [])),
+            "published_quotes": len(published.get("quotes", [])),
+            "country_archive": archive, "daily_history": history,
+        })
+
     if not any(entry.get("status") == "ok" for entry in sources_out.values()):
+        audit("all-sources-failed", previous)
         print("::error::[market-snapshot] every source failed; keeping the previous snapshot")
         return 1
 
@@ -1341,36 +1419,40 @@ def main() -> int:
     try:
         validate_snapshot(snapshot)
     except ValueError as exc:
+        audit("invalid-snapshot", previous)
         print(f"::error::[market-snapshot] invalid snapshot, nothing written: {exc}")
         return 1
 
     write, reason = should_write_snapshot(previous, snapshot, now)
     if not write:
+        audit("unchanged", previous)
         print(f"[market-snapshot] unchanged ({reason}); file not rewritten")
         return 0
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
+    atomic_json(out_path, snapshot)
 
     # Record today's history row only when the snapshot is written (content
     # change or the 2-hour liveness refresh). An unchanged 30-minute run must
-    # not bump `updated_at`, or every run would commit and redeploy Pages.
+    # not bump `updated_at`; the operational ledger is updated separately.
+    archive_status = history_status = "not-updated"
     history_path = out_path.parent / "history.json"
     try:
         history = update_history(history_path, snapshot, now)
+        history_status = "written"
         print(f"[market-snapshot] history updated: {history_path.name} ({len(history['days'])} days)")
     except Exception as exc:  # never block the snapshot on the history layer
+        history_status = "error"
         print(f"::warning::[market-snapshot] history update failed: {type(exc).__name__}: {exc}")
     try:
         if countries:
             archive = update_country_archive(out_path.parent / "country-history.json", now, countries,
                                              fetched_local, news_by_source, sources_out)
+            archive_status = "written"
             print(f"[market-snapshot] country archive: {len(archive['days'])} days")
     except Exception as exc:
+        archive_status = "error"
         print(f"::warning::[market-snapshot] country archive failed: {type(exc).__name__}: {exc}")
+    audit("written", snapshot, archive_status, history_status)
     print(
         f"[market-snapshot] wrote {out_path} ({out_path.stat().st_size} bytes, "
         f"{len(news)} news items, {len(local_news)} local news items, "

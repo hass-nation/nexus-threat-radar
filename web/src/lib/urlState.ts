@@ -25,6 +25,7 @@ export const RIGHT_TABS = [
   'timeline',
   'graph',
   'alerts',
+  'operations',
   'provenance',
   'news',
   'maritime',
