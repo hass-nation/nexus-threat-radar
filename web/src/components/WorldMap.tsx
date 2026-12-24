@@ -1104,7 +1104,7 @@ export function WorldMap(props: WorldMapProps) {
                 return (
                   <Show when={count === 1} fallback={<g class="map-vessel-cluster" role="button" tabindex="0" aria-label={`${count} AIS vessels grouped in this map cell`} onClick={ev => { ev.stopPropagation(); if (!suppressClick) zoomCluster(); }} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); zoomCluster(); } }} onPointerMove={showCluster} onPointerLeave={() => setHover(null)}>
                     <circle cx={x} cy={y} r={(count > 99 ? 16 : 13) * markerScale} />
-                    <text x={x} y={y} font-size={11 * markerScale} text-anchor="middle" dominant-baseline="central">{count}</text>
+                    <text x={x} y={y} font-size={(11 * markerScale).toFixed(2)} text-anchor="middle" dominant-baseline="central">{count}</text>
                   </g>}>
                   <g>
                     <circle
