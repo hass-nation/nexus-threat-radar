@@ -6,13 +6,24 @@ name: flight-snapshot
 # to the orphan `flight-data` branch. The web app reads it from
 # raw.githubusercontent.com (CORS `*`), so no Pages rebuild is needed.
 # Anonymous OpenSky quota: 400 credits/day; a global /states/all costs 4
-# credits, so every 20 minutes (72 runs/day = 288 credits) leaves headroom
-# under the quota. On a failed or empty fetch the job exits non-zero and the
-# last good snapshot stays in place.
+# credits, so one fetch every 20 minutes (72/day = 288 credits) leaves headroom.
+#
+# GitHub drops many runs of frequent cron schedules (a 20-minute cron gave
+# refreshes 4-8 hours apart), so each run stays open for up to 5 h 30 min and
+# fetches every 20 minutes itself (scripts/flight-snapshot-loop.sh). The hourly
+# cron only has to start the next run: runs queue behind each other in the
+# concurrency group, so a new loop starts as soon as the previous one ends.
+# A failed round keeps the last good snapshot; a run fails only if it
+# published nothing. Manual runs take a `rounds` input (1 = single fetch).
 on:
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'Fetch rounds, 20 minutes apart (1 = fetch once; 17 = full 5 h 30 min loop)'
+        required: false
+        default: '1'
 
 permissions:
   contents: write
@@ -25,7 +36,7 @@ jobs:
   snapshot:
     name: Refresh OpenSky flight snapshot
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,28 +47,9 @@ jobs:
           python-version: '3.12'
       - name: Run flight snapshot tests
         run: python -m unittest discover -s scripts/tests -p 'test_fetch_flight_snapshot.py' -v
-      - name: Fetch OpenSky snapshot
-        run: python scripts/fetch-flight-snapshot.py --out "$RUNNER_TEMP/flight-snapshot.json"
-      - name: Publish snapshot to the flight-data branch
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          cp "$RUNNER_TEMP/flight-snapshot.json" flight-snapshot.json
-          git checkout --orphan flight-data
-          git rm -rf --cached . >/dev/null
-          git add -f flight-snapshot.json
-          git commit -m "chore(flights): refresh OpenSky flight snapshot"
-          pushed=0
-          for attempt in 1 2 3; do
-            if git push --force origin flight-data; then
-              pushed=1
-              break
-            fi
-            sleep $((attempt * 5))
-          done
-          if [ "$pushed" != "1" ]; then
-            echo "::error::Could not push the flight-data branch after 3 attempts"
-            exit 1
-          fi
-          echo "Published flight-snapshot.json to the flight-data branch."
+      - name: Fetch and publish every 20 minutes
+        env:
+          INTERVAL_SECONDS: '1200'
+          # Scheduled runs loop for 5 h 30 min (17 rounds); manual runs do `rounds`.
+          ROUNDS: ${{ github.event_name == 'workflow_dispatch' && inputs.rounds || '' }}
+        run: bash scripts/flight-snapshot-loop.sh
