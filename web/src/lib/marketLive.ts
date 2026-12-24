@@ -991,6 +991,7 @@ export const SNAPSHOT_NEWS_SOURCE_IDS = [
   'guardian',
   'aljazeera',
   'un',
+  'un_sanctions',
   'cnbc',
   'gdelt',
   'local',
@@ -1002,7 +1003,7 @@ export const SNAPSHOT_SOURCE_ORDER = [
 ] as const;
 
 /** Caps applied at the runtime boundary; the script enforces larger limits. */
-export const MAX_SNAPSHOT_NEWS = 100;
+export const MAX_SNAPSHOT_NEWS = 120;
 export const MAX_SNAPSHOT_LOCAL_NEWS = 600;
 export const MAX_SNAPSHOT_QUOTES = 50;
 
@@ -1024,6 +1025,7 @@ const SNAPSHOT_SOURCE_LABELS: Record<string, string> = {
   guardian: 'The Guardian',
   aljazeera: 'Al Jazeera',
   un: 'UN News',
+  un_sanctions: 'UN Security Council sanctions updates',
   cnbc: 'CNBC',
   gdelt: 'GDELT',
   local: 'Google News local',

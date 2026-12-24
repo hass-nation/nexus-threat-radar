@@ -340,6 +340,10 @@ Country association is explicitly recorded per eligible observation: USGS/GDACS/
 
 The pane lists observed timestamps, country-attribution basis, feed types and original source links where present. At most twelve newest windows are rendered, with an uncapped window count; each shows up to eight representative rows spanning every included feed. This is not independent corroboration or evidence of causality. Partial source errors and timeline caps are disclosed. Correlation is paused during replay because the non-cyber feeds remain at the latest fetch.
 
+### Official sanctions notices
+
+The scheduled market snapshot includes the UN Security Council's consolidated list update RSS feed, identified in its [official subscription instructions](https://main.un.org/securitycouncil/sites/default/files/unsc-rss_instructions.pdf). The source ID is `un_sanctions`; the feed is https://www.un.org/securitycouncil/feed/1.0/updates_unsc_consolidated_list. Up to ten notices retain their publisher title, link, and published date (or null if missing). Existing schema-v1 snapshots without the new source remain readable; the UI reports it as missing until the refresh runs. Failure preserves the last good rows, records source error, and never supplies invented notices. The official notices are reserved in the global cap even when older than general news. These updates are not a complete sanctions registry, country-wide sanctions assessment, risk classification, or market signal. No country is inferred at ingestion.
+
 ### Country intelligence archive (Timeline)
 
 The scheduled market snapshot writes `web/data/country-history.json` only on a successful snapshot write. GitHub Pages copies the optional file to its own origin; no new API, credentials, or backend is required. The archive retains the last 30 **calendar** days in UTC and starts with the first successful run after deployment; existing aggregate history cannot be used to backfill country evidence.
