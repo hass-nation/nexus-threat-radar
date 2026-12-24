@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { AlertPanel } from './components/AlertPanel';
+import { createIntelligenceMonitor } from './lib/createIntelligenceMonitor';
 import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
 import { GlobeViewport } from './components/GlobeViewport';
@@ -349,6 +350,14 @@ export function App() {
   });
 
   const usingReplay = createMemo(() => replayActive() && replayFrames().length > 0);
+  const intelligenceMonitor = createIntelligenceMonitor({
+    storage: safeStorage(),
+    now: nowMs,
+    watchlist,
+    paused: () => STATIC_DEMO || replayActive() || syntheticActive() || benchmarkRunning(),
+    inputs: () => ({ overview: liveOverview(), market: market(), hazards: hazards(), now: nowMs() }),
+  });
+
 
   const replayFrame = createMemo<ReplayFrame | null>(() => {
     const list = replayFrames();
@@ -766,7 +775,7 @@ export function App() {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
@@ -1450,6 +1459,13 @@ export function App() {
         run: () => showTab('timeline'),
       },
       {
+        id: 'tab-intelligence-alerts',
+        group: 'NAVIGATE',
+        label: 'Open intelligence alert log and country rules',
+        keywords: 'alert history watchlist monitoring rules notifications anomaly export',
+        run: () => showTab('alerts'),
+      },
+      {
         id: 'tab-graph',
         group: 'NAVIGATE',
         label: 'Open country intelligence graph',
@@ -1985,6 +2001,7 @@ export function App() {
         <aside class="col-right" aria-label="Intelligence feeds and country profile">
           <IntelligencePanel
             tab={rightTab()}
+            monitor={intelligenceMonitor}
             onTab={setRightTab}
             overview={overview()}
             nowMs={alertNow()}

@@ -5774,3 +5774,34 @@ kbd {
 .graph-evidence li { display: grid; gap: 3px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .graph-evidence li a, .graph-coverage a { color: var(--green-soft); text-decoration: underline; text-underline-offset: 2px; }
 .graph-evidence li small { color: var(--dim); font-size: 9px; }
+
+/* Browser-local intelligence rule editor and persistent evidence ledger. */
+.monitor-pane { display: grid; gap: 8px; min-width: 0; }
+.monitor-status { display: flex; flex-wrap: wrap; gap: 5px; }
+.monitor-status span { flex: 1 1 80px; display: grid; gap: 4px; border: 1px solid var(--line); padding: 7px; font: 9px var(--mono); color: var(--dim); line-height: 1.3; }
+.monitor-status strong { font-size: 17px; color: var(--green-soft); }
+.monitor-scan { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--dim); font: 9px var(--mono); }
+.monitor-form { display: grid; gap: 8px; border: 1px solid var(--line); padding: 9px; background: rgba(9,24,17,.6); }
+.monitor-form label:not(.monitor-check) { display: grid; gap: 4px; font: 10px var(--mono); color: var(--dim); }
+.monitor-form input:not([type=checkbox]), .monitor-form select, .monitor-filter input, .monitor-filter select { border: 1px solid var(--line); background: #071811; color: var(--green-soft); padding: 7px; width: 100%; min-width: 0; font: 11px var(--mono); }
+.monitor-form fieldset { display: grid; gap: 6px; border: 1px solid var(--line); padding: 8px; margin: 0; min-width: 0; }
+.monitor-form legend { font: 9px var(--mono); color: var(--dim); }
+.monitor-check { display: flex; align-items: center; gap: 7px; color: var(--green-soft); font-size: 11px; }
+.monitor-check input { accent-color: var(--green); }
+.monitor-archive-state { color: var(--dim); font-size: 9px; overflow-wrap: anywhere; }
+.monitor-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.monitor-rule, .monitor-entry { display: grid; gap: 6px; border: 1px solid var(--line); padding: 8px; min-width: 0; }
+.monitor-rule strong, .monitor-entry-title { font: bold 12px var(--mono); color: var(--green-soft); overflow-wrap: anywhere; }
+.monitor-rule small, .monitor-entry small { color: var(--dim); font: 9px var(--mono); line-height: 1.5; overflow-wrap: anywhere; }
+.monitor-entry-head { display: flex; justify-content: space-between; gap: 5px; align-items: center; }
+.monitor-entry p { font-size: 11px; line-height: 1.4; margin: 0; color: var(--green-soft); overflow-wrap: anywhere; }
+.monitor-unread { border-left: 2px solid var(--amber); background: rgba(255,184,74,.035); }
+.monitor-priority { font: 9px var(--mono); padding: 3px 5px; border: 1px solid currentColor; }
+.monitor-priority-routine { color: #a3c6b3; }
+.monitor-priority-watch { color: #72d4ef; }
+.monitor-priority-high { color: var(--amber); }
+.monitor-filter { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.monitor-filter input { grid-column: 1/-1; }
+.monitor-evidence { display: grid; gap: 6px; padding: 0; margin: 3px 0 0; list-style: none; }
+.monitor-evidence li { display: grid; gap: 3px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.monitor-evidence a { color: var(--green-soft); text-decoration: underline; text-underline-offset: 2px; }
