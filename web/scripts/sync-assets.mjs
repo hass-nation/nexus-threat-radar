@@ -62,6 +62,13 @@ assets.push({
   required: false,
 });
 
+assets.push({
+  label: 'UN Comtrade annual graph sample',
+  from: resolve(webRoot, 'data', 'trade-graph.json'),
+  to: resolve(publicDir, 'data', 'trade-graph.json'),
+  required: false,
+});
+
 for (const asset of assets) {
   if (!existsSync(asset.from)) {
     console.warn(`[sync-assets] ${asset.label}: source missing (${asset.from}); continuing without it`);
