@@ -49,7 +49,7 @@ function ringPath(ring: LonLat[]): string {
   let d = '';
   for (let i = 0; i < ring.length; i++) {
     const [x, y] = projectFlightLonLat(ring[i][0], ring[i][1]);
-    d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    d += `${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`;
   }
   return d ? `${d}Z` : '';
 }
@@ -67,7 +67,7 @@ export function getFlightMapGeometry(): FlightMapGeometry {
   const graticule: FlightMapLine[] = [];
   for (let lon = -180; lon <= 180; lon += 30) {
     let d = '';
-    for (let lat = -90; lat <= 90; lat += 5) {
+    for (let lat = -90; lat <= 90; lat += 1) {
       const [x, y] = projectFlightLonLat(lon, lat);
       d += `${lat === -90 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
     }
@@ -75,7 +75,7 @@ export function getFlightMapGeometry(): FlightMapGeometry {
   }
   for (let lat = -60; lat <= 60; lat += 30) {
     let d = '';
-    for (let lon = -180; lon <= 180; lon += 5) {
+    for (let lon = -180; lon <= 180; lon += 2) {
       const [x, y] = projectFlightLonLat(lon, lat);
       d += `${lon === -180 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
     }

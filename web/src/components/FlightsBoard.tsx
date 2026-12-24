@@ -40,8 +40,9 @@ interface HoverCard {
   y: number;
 }
 
-/** Pixels per map unit in the cached base-map canvas (2000x1000). */
-const BASE_SCALE = 2;
+/** Base-map stroke widths in CSS pixels: they stay hairlines at every zoom. */
+const BORDER_PX = 0.75;
+const GRATICULE_PX = 0.6;
 
 function drawPlane(
   g: CanvasRenderingContext2D,
@@ -95,7 +96,11 @@ export function FlightsBoard(props: FlightsBoardProps) {
   let host!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
+  // The base map is re-rendered from vectors for each view (so zooming stays
+  // sharp) and cached per view/size, so aircraft-only redraws reuse it.
   let baseCache: HTMLCanvasElement | null = null;
+  let baseKey = '';
+  let basePaths: { land: Path2D; graticule: Path2D; equator: Path2D } | null = null;
   let hits: Hit[] = [];
   let rafId = 0;
   const [view, setView] = createSignal<MapView>(baseMapView());
@@ -179,30 +184,49 @@ export function FlightsBoard(props: FlightsBoardProps) {
     return null;
   });
 
-  function ensureBase(): HTMLCanvasElement {
-    if (baseCache) return baseCache;
-    const cache = document.createElement('canvas');
-    cache.width = MAP_WIDTH * BASE_SCALE;
-    cache.height = MAP_HEIGHT * BASE_SCALE;
+  function paths(): { land: Path2D; graticule: Path2D; equator: Path2D } {
+    if (basePaths) return basePaths;
+    const geometry = getFlightMapGeometry();
+    const land = new Path2D();
+    for (const d of geometry.land) land.addPath(new Path2D(d));
+    const graticule = new Path2D();
+    const equator = new Path2D();
+    for (const line of geometry.graticule) (line.equator ? equator : graticule).addPath(new Path2D(line.d));
+    basePaths = { land, graticule, equator };
+    return basePaths;
+  }
+
+  /** Base map for the current view, drawn as vectors at device resolution. */
+  function renderBase(width: number, height: number, dpr: number, v: MapView, scale: number, ox: number, oy: number): HTMLCanvasElement {
+    const key = `${width}x${height}@${dpr}:${v.x},${v.y},${v.w},${v.h}`;
+    if (baseCache && baseKey === key) return baseCache;
+    const cache = baseCache ?? document.createElement('canvas');
+    if (cache.width !== width || cache.height !== height) {
+      cache.width = width;
+      cache.height = height;
+    } else {
+      cache.getContext('2d')?.clearRect(0, 0, width, height);
+    }
     const g = cache.getContext('2d');
     if (g) {
-      g.scale(BASE_SCALE, BASE_SCALE);
-      const geometry = getFlightMapGeometry();
-      g.fillStyle = '#0b1d33';
-      g.strokeStyle = 'rgba(86, 150, 196, 0.5)';
-      g.lineWidth = 1;
-      for (const d of geometry.land) {
-        const path = new Path2D(d);
-        g.fill(path);
-        g.stroke(path);
-      }
-      g.lineWidth = 0.7;
-      for (const line of geometry.graticule) {
-        g.strokeStyle = line.equator ? 'rgba(45, 212, 191, 0.3)' : 'rgba(45, 212, 191, 0.1)';
-        g.stroke(new Path2D(line.d));
-      }
+      const k = scale * dpr;
+      g.setTransform(k, 0, 0, k, (ox - v.x * scale) * dpr, (oy - v.y * scale) * dpr);
+      g.lineJoin = 'round';
+      const p = paths();
+      g.lineWidth = GRATICULE_PX / scale;
+      g.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+      g.stroke(p.graticule);
+      g.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+      g.stroke(p.equator);
+      g.fillStyle = '#0d1b2e';
+      g.fill(p.land);
+      g.lineWidth = BORDER_PX / scale;
+      g.strokeStyle = 'rgba(125, 170, 214, 0.55)';
+      g.stroke(p.land);
+      g.setTransform(1, 0, 0, 1, 0, 0);
     }
     baseCache = cache;
+    baseKey = key;
     return cache;
   }
 
@@ -233,18 +257,7 @@ export function FlightsBoard(props: FlightsBoardProps) {
     const ox = (rect.width - v.w * scale) / 2;
     const oy = (rect.height - v.h * scale) / 2;
 
-    g.imageSmoothingEnabled = true;
-    g.drawImage(
-      ensureBase(),
-      v.x * BASE_SCALE,
-      v.y * BASE_SCALE,
-      v.w * BASE_SCALE,
-      v.h * BASE_SCALE,
-      ox * dpr,
-      oy * dpr,
-      v.w * scale * dpr,
-      v.h * scale * dpr,
-    );
+    g.drawImage(renderBase(width, height, dpr, v, scale, ox, oy), 0, 0);
 
     const glyph = Math.max(2.6, Math.min(6.4, 3.1 * Math.pow(1000 / v.w, 0.32)));
     const nextHits: Hit[] = [];
