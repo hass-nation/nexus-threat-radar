@@ -21,8 +21,8 @@
   --red: #ff3b5c;
   --violet: #c3a8ff;
   --text: #c7e6d6;
-  --dim: #6d8d7f;
-  --muted: #456356;
+  --dim: #91b1a0;
+  --muted: #789687;
   --mono: "IBM Plex Mono", "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas,
     "Liberation Mono", monospace;
   --glow-green: 0 0 12px rgba(125, 255, 154, 0.24);
@@ -5632,3 +5632,28 @@ kbd {
   gap: 6px;
   margin-top: 5px;
 }
+
+/* Country markets: preserve the terminal palette while prioritising readable data. */
+.country-markets { display: grid; gap: 9px; padding: 10px; border: 1px solid var(--line-strong); background: var(--panel-2); }
+.country-market-name { color: var(--green-soft); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.country-fx { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 11px; }
+.country-fx strong { color: var(--green); font-size: 16px; }
+.country-macro-grid { display: grid; gap: 5px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); }
+.country-macro-cell { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 7px; border: 1px solid var(--line); background: var(--bg); }
+.country-macro-cell a { font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.country-macro-cell strong { color: var(--text); font-size: 17px; }
+.country-macro-cell .pane-source, .country-fx .pane-source { white-space: normal; letter-spacing: 0; }
+.country-macro-cell details { color: var(--dim); font-size: 10px; }
+.country-macro-cell summary { cursor: pointer; }
+.macro-history { margin-top: 5px; }
+.macro-history div { display: flex; justify-content: space-between; gap: 4px; }
+.tab-pane .pane-note { font-size: 10px; line-height: 1.55; }
+.tab-pane .pane-source { font-size: 9px; }
+.tab-pane .section-label { font-size: 10px; }
+.tab-pane .quote-value { font-size: 12px; }
+.tab-pane .quote-meta, .tab-pane .news-title { font-size: 10px; }
+.tab-pane .mini-chip { font-size: 9px; letter-spacing: 0.04em; }
+.tab-pane .pane-label-row { flex-wrap: wrap; }
+
+.country-market-picker { display: flex; align-items: center; gap: 6px; }
+.country-market-picker select { min-width: 0; flex: 1; font-size: 11px; }

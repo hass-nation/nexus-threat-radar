@@ -766,7 +766,7 @@ export function App() {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }

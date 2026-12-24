@@ -833,7 +833,7 @@ export function WorldMap(props: WorldMapProps) {
         preserveAspectRatio="xMidYMid meet"
         role="application"
         tabindex="0"
-        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, amber markers sized by USGS earthquake magnitude, class-coloured glyphs for live AIS vessels, diamonds for GDACS disaster alerts and dots for NASA EONET natural events. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in the NEWS tab the click keeps the tab open and loads that country's local headlines.`}
+        aria-label={`${projection() === 'tilt' ? 'Tilted perspective world map' : 'Flat world map'} (Natural Earth 1:50m) with country name labels, countries shaded by live country share, rings at reported outage locations, cyan markers sized by daily tanker transits at chokepoints, amber markers sized by USGS earthquake magnitude, class-coloured glyphs for live AIS vessels, diamonds for GDACS disaster alerts and dots for NASA EONET natural events. Hover a country to see its local headline count. Drag to pan, pinch or use the wheel or + and - keys to zoom, arrow keys pan, and click a country to open its profile and local news; in NEWS and MARKETS the click keeps the tab open and loads local headlines or country economic context.`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

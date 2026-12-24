@@ -44,6 +44,8 @@ import {
   sourceFreshnessView,
 } from '../lib/marketView';
 
+import { CountryMarkets } from './CountryMarkets';
+
 const NEWS_SOURCE_TAGS: Record<string, string> = {
   fed: 'FED',
   ecb: 'ECB',
@@ -958,8 +960,10 @@ export function MarketsPane(props: MarketPaneProps) {
         </div>
       </Show>
 
+      <CountryMarkets country={props.selectedCountry} rates={fx()} onSelectCountry={props.onSelectCountry} />
+      <div class="pane-divider" />
       <div class="pane-label-row">
-        <span class="section-label">ENERGY, RATES & VOLATILITY</span>
+        <span class="section-label">GLOBAL · ENERGY, RATES & VOLATILITY</span>
         <span class="pane-source">EIA · TREASURY · CBOE</span>
       </div>
       <Show
@@ -1045,7 +1049,7 @@ export function MarketsPane(props: MarketPaneProps) {
 
       <div class="pane-label-row">
         <span class="section-label">FX · USD BASE · FRANKFURTER (ECB)</span>
-        <Badge label={fxView().label} tone={fxView().tone} title={fxView().title} />
+        <Badge label={fxDate() && fxView().tone === 'green' ? `AS OF ${fxDate()}` : fxView().label} tone={fxView().tone} title={fxView().title} />
       </div>
       <Show when={fxResult()?.status === 'error'}>
         <div class="inline-error">
