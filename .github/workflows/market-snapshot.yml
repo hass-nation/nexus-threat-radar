@@ -3,7 +3,8 @@ name: market-snapshot
 # Backend-free static snapshot for news, oil, macro and volatility data. The
 # browser cannot fetch these sources directly (no CORS or rate limits), so this
 # scheduled job writes web/data/market-snapshot.json and commits it to main when
-# the content changed (or when the file is older than two hours). A push made
+# the content changed (or when the file is older than two hours). An independent
+# operations ledger records every completed check, including full failures. A push made
 # with the built-in GITHUB_TOKEN does not start other workflows, so the job
 # dispatches pages.yml explicitly to rebuild and deploy the static site.
 # A failed source keeps its last good data and is marked status "error"; when
@@ -38,21 +39,28 @@ jobs:
       - name: Run snapshot script tests
         run: python -m unittest discover -s scripts/tests -v
       - name: Fetch snapshot (news, oil, macro, volatility)
+        id: fetch
+        continue-on-error: true
         run: python scripts/fetch-market-snapshot.py
       - name: Commit snapshot when it changed and redeploy Pages
         env:
           GH_TOKEN: ${{ github.token }}
+          FETCH_OUTCOME: ${{ steps.fetch.outcome }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/data/market-snapshot.json web/data/history.json
-          if [ -f web/data/country-history.json ]; then git add web/data/country-history.json; fi
+          if [ "$FETCH_OUTCOME" = "success" ]; then
+            for f in market-snapshot history country-history; do
+              if [ -f "web/data/$f.json" ]; then git add "web/data/$f.json"; fi
+            done
+          fi
+          if [ -f web/data/operations-history.json ]; then git add web/data/operations-history.json; fi
           if git diff --cached --quiet; then
-            echo "Snapshot unchanged; nothing to commit."
+            echo "No snapshot or operations changes."
             exit 0
           fi
-          git commit -m "chore(market): refresh static market snapshot"
+          git commit -m "chore(market): record snapshot and source checks"
           pushed=0
           for attempt in 1 2 3; do
             if git pull --rebase origin main && git push; then
@@ -70,3 +78,6 @@ jobs:
           # workflows (pages.yml), so dispatch the Pages build explicitly.
           gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
           echo "Dispatched pages.yml to rebuild and deploy the static site."
+      - name: Preserve failed fetch status after publishing audit
+        if: always() && steps.fetch.outcome == 'failure'
+        run: exit 1

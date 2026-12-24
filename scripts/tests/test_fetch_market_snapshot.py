@@ -760,7 +760,7 @@ class MainTests(unittest.TestCase):
             self.assertTrue(all(s["status"] == "ok" for s in snapshot["sources"].values()))
 
             # Same content ten minutes later: no rewrite, and history is untouched
-            # (so the workflow sees no diff and makes no commit or Pages deploy).
+            # (only the independent operations ledger changes).
             history_written = (Path(tmp) / "history.json").read_text(encoding="utf-8")
             later = NOW + 10 * 60_000
             code, log = self.run_main(out, self.make_fetchers(), later)
@@ -768,6 +768,10 @@ class MainTests(unittest.TestCase):
             self.assertIn("unchanged", log)
             self.assertEqual(out.read_text(encoding="utf-8"), written)
             self.assertEqual((Path(tmp) / "history.json").read_text(encoding="utf-8"), history_written)
+            checks = json.loads((out.parent / 'operations-history.json').read_text())['checks']
+            self.assertEqual([c['outcome'] for c in checks], ['written', 'unchanged'])
+            self.assertEqual(checks[-1]['sources']['fed']['last_success_at'], later)
+            self.assertEqual(checks[-1]['local_successful'], 2)
 
             # GDELT fails: previous GDELT items survive, marked error, others refresh.
             failing = self.make_fetchers()
@@ -819,8 +823,13 @@ class MainTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("::error::", log)
             self.assertEqual(out.read_text(encoding="utf-8"), written)
+            latest = json.loads((out.parent / 'operations-history.json').read_text())['checks'][-1]
+            self.assertEqual(latest['outcome'], 'all-sources-failed')
+            self.assertEqual(latest['sources']['fed']['last_success_at'], NOW)
+            self.assertEqual(latest['published_country_coverage'], 2)
+            self.assertEqual(latest['local_successful'], 0)
 
-    def test_all_sources_failing_without_previous_writes_nothing(self):
+    def test_all_sources_failing_without_previous_writes_only_audit(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "market-snapshot.json"
             failing = {
@@ -836,6 +845,48 @@ class MainTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("::error::", log)
             self.assertFalse(out.exists())
+            check = json.loads((out.parent / 'operations-history.json').read_text())['checks'][-1]
+            self.assertEqual(check['outcome'], 'all-sources-failed')
+            self.assertEqual(check['published_country_coverage'], 0)
+            self.assertTrue(all(s['status'] == 'error' for s in check['sources'].values()))
+
+
+class OperationsTests(unittest.TestCase):
+    def test_retention_deduplicates_and_caps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "operations-history.json"
+            path.write_text(json.dumps({"schema_version": 1, "checks": [
+                {"checked_at": NOW - 15 * DAY}, *[
+                    {"checked_at": NOW - i * 1000} for i in range(1, 700)
+                ], {"checked_at": NOW, "outcome": "old"}, {"checked_at": NOW + DAY}
+            ]}))
+            result = mod.update_operations(path, {"checked_at": NOW, "outcome": "unchanged"})
+            self.assertEqual(len(result["checks"]), mod.OPERATIONS_MAX_CHECKS)
+            self.assertEqual(result["checks"][-1]["outcome"], "unchanged")
+            self.assertEqual(len({row["checked_at"] for row in result["checks"]}), len(result["checks"]))
+            self.assertEqual(json.loads(path.read_text()), result)
+            self.assertFalse(path.with_name(path.name + ".tmp").exists())
+
+    def test_retry_server_error_once(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b"ok"
+        url = "https://example.com/rss"
+        with mock.patch.object(mod.urllib.request, "urlopen", side_effect=[http_error(url, 503), response]) as opened, mock.patch.object(mod.time, "sleep"):
+            self.assertEqual(mod.http_get(url), b"ok")
+            self.assertEqual(opened.call_count, 2)
+
+    def test_no_retry_on_rate_limit_cooldown_or_google(self):
+        url = "https://example.com/rss"
+        err = urllib.error.HTTPError(url, 429, "rate limited", {"Retry-After": "120"}, None)
+        with mock.patch.object(mod.urllib.request, "urlopen", side_effect=err) as opened, mock.patch.object(mod.time, "sleep") as sleep:
+            with self.assertRaises(urllib.error.HTTPError):
+                mod.http_get(url)
+            self.assertEqual(opened.call_count, 1)
+            sleep.assert_not_called()
+        with mock.patch.object(mod.urllib.request, "urlopen", side_effect=http_error(url, 503)) as opened:
+            with self.assertRaises(urllib.error.HTTPError):
+                mod.http_get("https://news.google.com/rss")
+            self.assertEqual(opened.call_count, 1)
 
 
 if __name__ == "__main__":

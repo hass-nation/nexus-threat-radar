@@ -775,7 +775,7 @@ export function App() {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts' && rightTab() !== 'operations') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
@@ -1457,6 +1457,13 @@ export function App() {
         hint: 'T',
         keywords: 'timeline events situation merged quakes gdacs eonet outages bgp news weather space chokepoints vessels',
         run: () => showTab('timeline'),
+      },
+      {
+        id: 'tab-operations',
+        group: 'NAVIGATE',
+        label: 'Open data operations and source health',
+        keywords: 'operations health uptime availability source coverage freshness failures',
+        run: () => showTab('operations'),
       },
       {
         id: 'tab-intelligence-alerts',

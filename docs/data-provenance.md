@@ -371,3 +371,31 @@ The ALERTS tab adds monitoring rules independently of the existing defensive tel
 - **Feed eligibility:** live hazard/earthquake browser fetches must be successful within 15 minutes; IODA overview must be live/empty and within its fetch-staleness bound. World headline source fetch must have succeeded within three hours; cached failed feeds and undated/future/out-of-window records are excluded. Partial news availability remains partial even if one source succeeds. A positive condition can use available rows; clearing a co-occurrence episode requires all selected source types to be available. This is not incident resolution.
 - **Single observation:** dedup by rule revision, country, type and source record identity (headline URL where present). **Co-occurrence:** number of distinct eligible source types in a trailing window, not causation or independent corroboration. One active episode updates with changed evidence; a later below-threshold fully available sample clears the episode, and re-alerting requires new evidence not previously observed for that rule revision and country. **Coverage anomaly:** uses the existing archived modified-z function only on a world capture no more than 48 hours old, with at least seven earlier comparable days and non-zero MAD; one alert per rule/country/UTC archive date. Captured headline volume is not assessed geopolitical risk.
 - Priorities are selected by the user and do not denote assessed threat severity. Rule edits create revisions. The bounded ledger retains up to 250 entries and 3,000 deduplication keys for 30 days, with up to 8 representative source links per alert. Clearing history retains dedup keys; acknowledgement changes display only. Local-storage errors leave the session usable with an explicit persistence warning; cross-tab storage synchronization is best-effort, not transactional. Exports are local JSON or text brief files with source links and first-observed/capture timestamps. No synthetic or backfilled alerts are generated.
+
+
+### Operations ledger and source availability
+
+The optional `web/data/operations-history.json` is written atomically by the
+market snapshot job, including unchanged and all-source-failure runs. It starts
+empty (there is no backfill from snapshots), retains at most 672 actual checks
+within 14 days, and never manufactures missed check times. Each check stores
+source status, last success and latest observation timestamps, configured and
+successful local country feeds, counts present in the retained market file,
+and the outcome of archive/history writes. No raw exception strings or URLs
+are stored in this separate ledger. A partial local success does not mean all
+country feeds succeeded. Counts can describe retained observations, not new
+incidents. The OPS tab reports success/check counts, not continuous uptime or
+an SLA. The latest check is overdue after two hours. If the optional ledger
+is missing or invalid, current market snapshot source statuses remain visible.
+
+Low-fan-out HTTP requests retry transient HTTP 429/5xx or network failures
+once with bounded delay; long or date-form Retry-After values defer to a later
+run. Google News and GDELT are excluded from generic retries to avoid amplified
+requests. The snapshot is preserved on total failure and the workflow publishes
+the audit before returning failure. Each completed check can now trigger a
+Pages rebuild even if the market file itself is unchanged. The browser
+only requests the bounded ledger when the OPS tab is opened, with a timeout
+and an explicit refresh control. Direct browser feeds and cyber provenance
+are shown separately; they are not included in scheduled market availability.
+A cancelled or timed-out workflow may have no audit entry; missing run samples
+cannot establish whether any source was reachable.
