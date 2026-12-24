@@ -960,7 +960,7 @@ export function MarketsPane(props: MarketPaneProps) {
         </div>
       </Show>
 
-      <CountryMarkets country={props.selectedCountry} rates={fx()} />
+      <CountryMarkets country={props.selectedCountry} rates={fx()} onSelectCountry={props.onSelectCountry} />
       <div class="pane-divider" />
       <div class="pane-label-row">
         <span class="section-label">GLOBAL · ENERGY, RATES & VOLATILITY</span>

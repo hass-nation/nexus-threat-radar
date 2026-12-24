@@ -5654,3 +5654,6 @@ kbd {
 .tab-pane .quote-meta, .tab-pane .news-title { font-size: 10px; }
 .tab-pane .mini-chip { font-size: 9px; letter-spacing: 0.04em; }
 .tab-pane .pane-label-row { flex-wrap: wrap; }
+
+.country-market-picker { display: flex; align-items: center; gap: 6px; }
+.country-market-picker select { min-width: 0; flex: 1; font-size: 11px; }

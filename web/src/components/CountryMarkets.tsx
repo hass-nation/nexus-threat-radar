@@ -1,11 +1,12 @@
 import { For, Show, createMemo, createResource } from 'solid-js';
 import { formatNumber } from '../lib/format';
-import { getCountryName } from '../lib/countryGeometry';
+import { getCountryFeatures, getCountryName } from '../lib/countryGeometry';
 import { countryFx, fetchCountryMacro, latestMacro, MACRO_INDICATORS } from '../lib/countryMacro';
 import type { FxRate } from '../lib/marketLive';
 import { formatFxRate } from '../lib/marketView';
 
-export function CountryMarkets(props: { country: string | null; rates: FxRate[] }) {
+export function CountryMarkets(props: { country: string | null; rates: FxRate[]; onSelectCountry: (code: string) => void }) {
+  const countries = [...new Map(getCountryFeatures().flatMap(c => c.cc ? [[c.cc, c.name] as const] : [])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const code = () => (props.country ?? '').trim().toUpperCase();
   const [result, { refetch }] = createResource(
     () => /^[A-Z]{2}$/.test(code()) ? code() : false,
@@ -17,6 +18,13 @@ export function CountryMarkets(props: { country: string | null; rates: FxRate[] 
   const fx = () => countryFx(code(), props.rates);
   return (
     <section class="country-markets" aria-label="Selected country economic context">
+      <label class="local-picker country-market-picker"><span>COUNTRY</span>
+        <select aria-label="Select country for economic indicators" value={code()} onChange={event => props.onSelectCountry(event.currentTarget.value)}>
+          <option value="" disabled>SELECT COUNTRY…</option>
+          <Show when={code() && !countries.some(c => c[0] === code())}><option value={code()}>{code()}</option></Show>
+          <For each={countries}>{([cc, name]) => <option value={cc}>{name}</option>}</For>
+        </select>
+      </label>
       <Show when={code()} fallback={<p class="pane-note">Select a country on the map to view its economic indicators.</p>}>
         <div class="pane-label-row">
           <span class="section-label">COUNTRY ECONOMY · {code()}</span>

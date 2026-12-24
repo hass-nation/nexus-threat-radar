@@ -133,7 +133,7 @@ export function HelpOverlay(props: HelpOverlayProps) {
                   one exists, otherwise a Google News search for the country name. Countries without snapshot rows show NO LOCAL
                   NEWS. News and the map are linked both ways: the country picker highlights the country on the map, clicking a
                   country on the flat map, the tilted map or the 3D globe shows its local headlines (in the NEWS tab the tab stays
-                  open), and every headline with a known country has a MAP button. The flat map uses Natural Earth 1:50m polygons
+                  open; in MARKETS it updates the country economy without switching tabs), and every headline with a known country has a MAP button. The flat map uses Natural Earth 1:50m polygons
                   with borders and country labels (237 countries with an ISO code); the tilted map shows the same polygons in a
                   pitched perspective with the same layers, picking, pan and zoom; the 3D globe uses the same 1:50m coastlines and
                   borders. The NEWS tab can filter headlines by text and source. The COUNTRY tab shows nearby earthquakes and
