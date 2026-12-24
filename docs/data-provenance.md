@@ -315,3 +315,19 @@ To run live free mode, start `nexus-processor`, `nexus-ingest` (default
 README. To use Cloudflare Radar instead, set a valid `CLOUDFLARE_API_TOKEN`
 with Account > Radar > Read. Do not use `NEXUS_CLICKHOUSE_DATABASE=nexus_it` or
 `NEXUS_GATEWAY_DATABASE=nexus_it` for production data.
+
+### Country economic context (Markets tab)
+
+When a country is selected, the terminal requests annual World Development Indicators directly from the World Bank V2 API using a bounded seven-calendar-year window, source 2, and a single multi-indicator query. See [World Bank API documentation](https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures) and the individual indicator links displayed in the pane.
+
+| Indicator | Code | Unit |
+|---|---|---|
+| Real GDP growth | NY.GDP.MKTP.KD.ZG | Annual percent |
+| Consumer price inflation | FP.CPI.TOTL.ZG | Annual percent |
+| Unemployment (modelled ILO estimate) | SL.UEM.TOTL.ZS | Percent of labor force |
+| Current account balance | BN.CAB.XOKA.GD.ZS | Percent of GDP |
+| Exports of goods and services | NE.EXP.GNFS.ZS | Percent of GDP |
+
+Observations are filtered to the selected country and expected indicator codes and years. Null values are omitted, conflicting duplicate observations are excluded, and a malformed or incomplete API response is reported as unavailable. Each observation shows its actual reporting year; individual indicators may have different latest years. A change in percentage points is displayed only between adjacent observed annual years. No estimated, interpolated, or live-price values are introduced by NEXUS. World Bank indicators themselves may incorporate source estimates. A successful result is cached per country for 15 minutes in memory (bounded to 64 entries); errors are retriable. Browser/network restrictions or unsupported countries may leave the pane empty or unavailable.
+
+The selected-country FX reference rate is drawn only from the existing Frankfurter USD-base result and an explicit supported currency mapping; it is not an exchange-traded spot quote. Global daily oil, rate, volatility and crypto data remain separate from the country economy. Replay continues to rewind cybersecurity telemetry only.
