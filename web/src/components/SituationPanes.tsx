@@ -13,6 +13,7 @@ import {
   type SituationResult,
 } from '../lib/situation';
 import type { Overview } from '../lib/types';
+import { CorrelationPane } from './CorrelationPane';
 
 export interface SituationPaneProps {
   mode: 'country' | 'global';
@@ -146,6 +147,10 @@ export function SituationPane(props: SituationPaneProps) {
           </div>
         }
       >
+        <CorrelationPane events={result().events} country={isCountry() ? cc() : null}
+          nowMs={props.nowMs} replay={props.usingReplay}
+          partial={props.loading || result().issues.length > 0 || result().limits.length > 0}
+          onSelectCountry={props.onSelectCountry} />
         <div class="class-chip-row sit-filters" role="group" aria-label="Filter timeline by source">
           <For each={SITUATION_FILTERS}>
             {(item) => (
