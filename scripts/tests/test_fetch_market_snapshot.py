@@ -61,6 +61,7 @@ def news_item(source_id: str, index: int = 1, **overrides) -> dict:
         "guardian": "The Guardian",
         "aljazeera": "Al Jazeera",
         "un": "UN News",
+        "un_sanctions": "UN Security Council sanctions updates",
         "cnbc": "CNBC",
         "gdelt": "GDELT",
     }[source_id]
@@ -147,6 +148,25 @@ def sample_snapshot(checked_at: int = NOW) -> dict:
 
 
 class RssTests(unittest.TestCase):
+    def test_atom_and_iso_dates(self):
+        raw = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <title>List update</title><link rel="self" href="https://example.com/feed"/>
+            <link rel="alternate" href="https://example.com/notice"/>
+            <published>2026-12-15T10:00:00Z</published>
+        </entry></feed>'''
+        item = mod.parse_rss_xml(raw, "un_sanctions", "UN Security Council")[0]
+        self.assertEqual(item["url"], "https://example.com/notice")
+        self.assertEqual(item["published_at"], 1797328800000)
+        self.assertIsNone(item["country"])
+
+    def test_legacy_snapshot_migration(self):
+        snapshot = sample_snapshot()
+        snapshot["sources"].pop("un_sanctions")
+        mod.validate_snapshot(snapshot)
+        snapshot["news"].append(news_item("un_sanctions"))
+        with self.assertRaises(ValueError):
+            mod.validate_snapshot(snapshot)
+
     def test_parse_rss_maps_items_limits_and_sorts_newest_first(self):
         items = [
             (f"Headline {i}", f"https://example.com/{i}", f"Mon, {i:02d} Dec 2026 10:00:00 GMT")
@@ -181,7 +201,7 @@ class RssTests(unittest.TestCase):
 
     def test_world_rss_feeds_are_declared_news_sources(self):
         ids = [feed[0] for feed in mod.WORLD_RSS_FEEDS]
-        self.assertEqual(ids, ["bbc", "guardian", "aljazeera", "un", "cnbc"])
+        self.assertEqual(ids, ["bbc", "guardian", "aljazeera", "un", "un_sanctions", "cnbc"])
         for source_id, source_name, url in mod.WORLD_RSS_FEEDS:
             self.assertIn(source_id, mod.NEWS_SOURCE_IDS)
             self.assertTrue(source_name)
@@ -654,6 +674,7 @@ class MainTests(unittest.TestCase):
                     "guardian",
                     "aljazeera",
                     "un",
+                    "un_sanctions",
                     "cnbc",
                     "gdelt",
                     "local",
@@ -665,12 +686,12 @@ class MainTests(unittest.TestCase):
             self.assertEqual([q["symbol"] for q in snapshot["quotes"]], ["BRENT", "WTI", "US10Y", "US2Y", "VIX"])
             history = json.loads((Path(tmp) / "history.json").read_text(encoding="utf-8"))
             self.assertEqual(len(history["days"]), 1)
-            self.assertEqual(history["days"][0]["news_count"], 16)
+            self.assertEqual(history["days"][0]["news_count"], 18)
             self.assertEqual(history["days"][0]["local_countries"], 2)
             self.assertEqual(history["days"][0]["quotes"]["US10Y"], 4.98)
             self.assertEqual(snapshot["fetched_at"], NOW)
             self.assertEqual(snapshot["checked_at"], NOW)
-            self.assertEqual(len(snapshot["news"]), 16)
+            self.assertEqual(len(snapshot["news"]), 18)
             self.assertEqual(
                 [(i["country_code"], i["id"]) for i in snapshot["local_news"]],
                 [("KE", "local:KE:1"), ("US", "local:US:1")],

@@ -54,6 +54,7 @@ const NEWS_SOURCE_TAGS: Record<string, string> = {
   guardian: 'GUARDIAN',
   aljazeera: 'AL JAZEERA',
   un: 'UN NEWS',
+  un_sanctions: 'UN SANCTIONS',
   cnbc: 'CNBC',
   gdelt: 'GDELT',
   local: 'LOCAL',
@@ -197,6 +198,7 @@ export function NewsPane(props: MarketPaneProps) {
         )
       : [];
   const news = () => snapshot()?.news ?? [];
+  const sanctions = () => news().filter(item => item.source_id === "un_sanctions");
   const localNews = () => snapshot()?.local_news ?? [];
   const localCountries = () => {
     const current = snapshot();
@@ -276,7 +278,7 @@ export function NewsPane(props: MarketPaneProps) {
       </div>
       <p class="pane-note">
         Scheduled snapshot refreshed by GitHub Actions from Federal Reserve, ECB, U.S. EIA, BBC
-        News, The Guardian, Al Jazeera, UN News and CNBC RSS feeds, Google News country feeds and
+        News, The Guardian, Al Jazeera, UN News, UN sanctions updates and CNBC RSS feeds, Google News country feeds and
         GDELT. Headline and link only — no summaries or images. Local headlines follow the country
         selected on the map.
       </p>
@@ -433,6 +435,19 @@ export function NewsPane(props: MarketPaneProps) {
               </ul>
             </Show>
           </Show>
+          </Show>
+        </section>
+        <div class="pane-divider" />
+        <section aria-label="Official sanctions updates">
+          <div class="pane-label-row">
+            <span class="section-label">OFFICIAL SANCTIONS UPDATES</span>
+            <Show when={health().find(entry => entry.id === 'un_sanctions')}>
+              {entry => <Badge label={snapshotHealthView(entry()).label} tone={snapshotHealthView(entry()).tone} title={snapshotHealthView(entry()).title} />}
+            </Show>
+          </div>
+          <p class="pane-note">UN Security Council consolidated list updates. A notice is not a country-wide sanction, risk rating or market signal. No notices shown does not mean no sanctions exist.</p>
+          <Show when={sanctions().length > 0} fallback={<div class="empty-inline">NO OFFICIAL NOTICES IN SNAPSHOT</div>}>
+            <ul class="news-list"><For each={sanctions()}>{item => <NewsRow item={item} nowMs={props.nowMs} lastVisit={props.lastVisit} />}</For></ul>
           </Show>
         </section>
         <div class="pane-divider" />
