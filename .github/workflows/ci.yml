@@ -22,6 +22,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -32,6 +33,10 @@ jobs:
           cargo test --manifest-path analytics-wasm/Cargo.toml --locked
           bash analytics-wasm/build.sh
           node analytics-wasm/verify.mjs
+      - name: Clippy (warnings are errors)
+        run: |
+          cargo clippy --manifest-path analytics-wasm/Cargo.toml --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets --locked -- -D warnings
       - name: Backend tests
         working-directory: backend
         run: cargo test --workspace --locked

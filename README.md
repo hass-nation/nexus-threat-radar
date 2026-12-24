@@ -262,7 +262,9 @@ Operational notes:
 - The gateway is a **local/edge read-only service with no authentication or
   TLS**; terminate TLS and add access control in front of it for any shared
   deployment. It uses plain TCP and closes every non-WebSocket connection (no
-  keep-alive).
+  keep-alive). Each socket has a 10 s receive/send timeout, and at most 512
+  connections (HTTP plus WebSocket) run at once; extra connections get an
+  immediate `503`.
 - NATS and ClickHouse in the Compose file bind loopback and are for local
   development only. The Compose OTel collector profile is optional:
   `docker compose --profile observability up -d otel-collector`, then set

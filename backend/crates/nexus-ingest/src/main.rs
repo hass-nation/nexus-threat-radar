@@ -158,7 +158,7 @@ impl FeedTask {
 enum FeedData {
     Series {
         spec: SeriesSpec,
-        snapshot: SeriesSnapshot,
+        snapshot: Box<SeriesSnapshot>,
     },
     Geo {
         layer: &'static str,
@@ -367,7 +367,10 @@ async fn run_feed_task(
                 FeedTask::Series(spec) => {
                     let snapshot = cloudflare::parse_timeseries_response(&value, &spec, &url, fetched_at_ms)
                         .map_err(|error| format!("parse timeseries: {error}"))?;
-                    Ok(FeedData::Series { spec, snapshot })
+                    Ok(FeedData::Series {
+                        spec,
+                        snapshot: Box::new(snapshot),
+                    })
                 }
                 FeedTask::Geo { layer, direction, .. } => {
                     let rows = cloudflare::parse_top_locations_response(&value, direction)

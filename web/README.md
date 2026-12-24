@@ -184,8 +184,9 @@ contenteditable fields:
    actions are performed.
 5. `lib/duckdb.ts` loads the current displayed buffer into local DuckDB-Wasm
    tables (`series`, `geo`, `flows`, `outages`, `bgp_events`, `anomalies`,
-   `provenance`). The console accepts read-only analytical statements
-   (`lib/sqlGuard.ts`); queries execute in a browser worker and never reach the
+   `provenance`). The console accepts one read-only analytical statement at a
+   time and rejects write keywords anywhere in it (`lib/sqlGuard.ts`); queries
+   execute in a browser worker and never reach the
    backend.
 6. `lib/wasm.ts` instantiates the Rust analytics engine and calls its raw ABI.
 7. `lib/marketLive.ts` fetches IMF PortWatch chokepoint transits, Digitraffic

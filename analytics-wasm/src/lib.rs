@@ -59,8 +59,12 @@ pub extern "C" fn nexus_alloc(len: usize) -> *mut u8 {
 ///
 /// `len` MUST be the same byte count passed to `nexus_alloc`. Null pointers
 /// and invalid lengths are ignored.
+///
+/// # Safety
+/// `ptr` must be null or a pointer returned by `nexus_alloc(len)` that has not
+/// already been freed.
 #[no_mangle]
-pub extern "C" fn nexus_free(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn nexus_free(ptr: *mut u8, len: usize) {
     if ptr.is_null() {
         return;
     }
@@ -87,7 +91,7 @@ unsafe fn f64_slice<'a>(ptr: *const f64, len: usize) -> Option<&'a [f64]> {
         return Some(&[]);
     }
     if ptr.is_null()
-        || (ptr as usize) % std::mem::align_of::<f64>() != 0
+        || !(ptr as usize).is_multiple_of(std::mem::align_of::<f64>())
         || len > (isize::MAX as usize) / std::mem::size_of::<f64>()
     {
         return None;
@@ -105,7 +109,7 @@ unsafe fn u32_slice<'a>(ptr: *const u32, len: usize) -> Option<&'a [u32]> {
         return Some(&[]);
     }
     if ptr.is_null()
-        || (ptr as usize) % std::mem::align_of::<u32>() != 0
+        || !(ptr as usize).is_multiple_of(std::mem::align_of::<u32>())
         || len > (isize::MAX as usize) / std::mem::size_of::<u32>()
     {
         return None;
@@ -124,7 +128,7 @@ pub(crate) fn median(values: &[f64]) -> f64 {
     let mut sorted = values.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
     let mid = sorted.len() / 2;
-    if sorted.len() % 2 == 0 {
+    if sorted.len().is_multiple_of(2) {
         // a + (b - a) / 2 avoids overflow for very large finite values.
         sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2.0
     } else {
@@ -258,8 +262,12 @@ pub fn shannon_entropy(counts: &[u32]) -> f64 {
 ///
 /// Returns `NaN` for invalid pointers, insufficient length, non-finite values
 /// or a zero MAD.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable, initialized values in wasm
+/// memory for the duration of the call.
 #[no_mangle]
-pub extern "C" fn nexus_modified_zscore(ptr: *const f64, len: usize) -> f64 {
+pub unsafe extern "C" fn nexus_modified_zscore(ptr: *const f64, len: usize) -> f64 {
     match unsafe { f64_slice(ptr, len) } {
         Some(values) => modified_zscore(values),
         None => f64::NAN,
@@ -267,8 +275,16 @@ pub extern "C" fn nexus_modified_zscore(ptr: *const f64, len: usize) -> f64 {
 }
 
 /// Exported C ABI: percent change between the two halves at `split`.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable, initialized values in wasm
+/// memory for the duration of the call.
 #[no_mangle]
-pub extern "C" fn nexus_baseline_delta_pct(ptr: *const f64, len: usize, split: usize) -> f64 {
+pub unsafe extern "C" fn nexus_baseline_delta_pct(
+    ptr: *const f64,
+    len: usize,
+    split: usize,
+) -> f64 {
     match unsafe { f64_slice(ptr, len) } {
         Some(values) => baseline_delta_pct(values, split),
         None => f64::NAN,
@@ -276,8 +292,12 @@ pub extern "C" fn nexus_baseline_delta_pct(ptr: *const f64, len: usize, split: u
 }
 
 /// Exported C ABI: count of rolling trailing-baseline modified-z anomalies.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable, initialized values in wasm
+/// memory for the duration of the call.
 #[no_mangle]
-pub extern "C" fn nexus_anomaly_count(
+pub unsafe extern "C" fn nexus_anomaly_count(
     ptr: *const f64,
     len: usize,
     window: usize,
@@ -290,8 +310,12 @@ pub extern "C" fn nexus_anomaly_count(
 }
 
 /// Exported C ABI: Shannon entropy in bits of a `u32` count array.
+///
+/// # Safety
+/// `ptr` must be null or point to `len` readable, initialized values in wasm
+/// memory for the duration of the call.
 #[no_mangle]
-pub extern "C" fn nexus_shannon_entropy(ptr: *const u32, len: usize) -> f64 {
+pub unsafe extern "C" fn nexus_shannon_entropy(ptr: *const u32, len: usize) -> f64 {
     match unsafe { u32_slice(ptr, len) } {
         Some(counts) => shannon_entropy(counts),
         None => f64::NAN,
@@ -318,14 +342,14 @@ mod tests {
         unsafe {
             ptr::write_bytes(p, 0xAB, len);
             assert_eq!(*p.add(len - 1), 0xAB);
+            nexus_free(p, len);
+            nexus_free(ptr::null_mut(), len);
         }
-        nexus_free(p, len);
-        nexus_free(ptr::null_mut(), len);
 
         // Zero-length requests must still return an allocation safe to free.
         let zero = nexus_alloc(0);
         assert!(!zero.is_null());
-        nexus_free(zero, 0);
+        unsafe { nexus_free(zero, 0) };
     }
 
     #[test]
@@ -419,7 +443,9 @@ mod tests {
 
     #[test]
     fn anomaly_count_respects_minimum_window_and_constant_baselines() {
-        let values = [100.0, 102.0, 100.0, 102.0, 100.0, 102.0, 100.0, 102.0, 500.0];
+        let values = [
+            100.0, 102.0, 100.0, 102.0, 100.0, 102.0, 100.0, 102.0, 500.0,
+        ];
         assert_eq!(anomaly_count(&values, 8, 3.5), 1);
         assert_eq!(anomaly_count(&values, 7, 3.5), 0);
         assert_eq!(anomaly_count(&values, 0, 3.5), 0);
@@ -440,7 +466,20 @@ mod tests {
 
     #[test]
     fn anomaly_count_uses_only_the_trailing_window() {
-        let mut values = vec![1_000_000.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 100.0];
+        let mut values = vec![
+            1_000_000.0,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+            7.0,
+            8.0,
+            9.0,
+            10.0,
+            100.0,
+        ];
         // At index 11, the trailing window of 8 is indices 3..11
         // ([4,5,6,7,8,9,10]). Only the final candidate is a large outlier.
         // The extreme value at index 0 lies outside every trailing window.
@@ -467,17 +506,24 @@ mod tests {
     #[test]
     fn exported_pointer_functions_validate_inputs() {
         assert_eq!(nexus_abi_version(), 1);
-        assert!(nexus_modified_zscore(ptr::null(), 5).is_nan());
-        assert_eq!(nexus_anomaly_count(ptr::null(), 5, 24, 3.5), 0);
-        assert!(nexus_modified_zscore(ptr::null(), 0).is_nan());
-        assert!(nexus_baseline_delta_pct(ptr::null(), 0, 1).is_nan());
-        assert!(nexus_shannon_entropy(ptr::null(), 0).is_nan());
+        // SAFETY: each pointer is null or borrows a live local array of `len` values.
+        unsafe {
+            assert!(nexus_modified_zscore(ptr::null(), 5).is_nan());
+            assert_eq!(nexus_anomaly_count(ptr::null(), 5, 24, 3.5), 0);
+            assert!(nexus_modified_zscore(ptr::null(), 0).is_nan());
+            assert!(nexus_baseline_delta_pct(ptr::null(), 0, 1).is_nan());
+            assert!(nexus_shannon_entropy(ptr::null(), 0).is_nan());
 
-        let values = [10.0_f64, 11.0, 12.0, 13.0, 14.0, 20.0];
-        let expected = nexus_modified_zscore(values.as_ptr(), values.len());
-        assert_close(expected, 0.6745 * 8.0, 1e-12);
+            let values = [10.0_f64, 11.0, 12.0, 13.0, 14.0, 20.0];
+            let expected = nexus_modified_zscore(values.as_ptr(), values.len());
+            assert_close(expected, 0.6745 * 8.0, 1e-12);
 
-        let counts = [1_u32, 1, 1, 1];
-        assert_close(nexus_shannon_entropy(counts.as_ptr(), counts.len()), 2.0, 1e-12);
+            let counts = [1_u32, 1, 1, 1];
+            assert_close(
+                nexus_shannon_entropy(counts.as_ptr(), counts.len()),
+                2.0,
+                1e-12,
+            );
+        }
     }
 }
