@@ -129,12 +129,13 @@ export function getMapGraticule(projection: MapProjection = 'atlas'): MapGraticu
 /** Shade a country by its live share relative to the largest observed share. */
 export function shareFill(value: number | undefined, max: number): string {
   if (value === undefined || !Number.isFinite(value) || value <= 0 || !(max > 0)) {
-    return 'rgba(17, 46, 38, 0.82)';
+    return 'rgba(30, 38, 52, 0.9)';
   }
+  // Slate-blue (low share) to sky-400 (largest share).
   const t = Math.max(0, Math.min(1, Math.sqrt(value / max)));
-  const r = Math.round(28 + (125 - 28) * t);
-  const g = Math.round(90 + (255 - 90) * t);
-  const b = Math.round(69 + (154 - 69) * t);
+  const r = Math.round(37 + (56 - 37) * t);
+  const g = Math.round(70 + (189 - 70) * t);
+  const b = Math.round(112 + (248 - 112) * t);
   return `rgba(${r}, ${g}, ${b}, ${(0.6 + 0.38 * t).toFixed(2)})`;
 }
 

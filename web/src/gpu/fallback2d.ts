@@ -413,12 +413,12 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     const R = Math.min(w, h) * 0.295 * this.zoom;
 
     // Deep black background.
-    ctx.fillStyle = '#010403';
+    ctx.fillStyle = '#040608';
     ctx.fillRect(0, 0, w, h);
     const bg = ctx.createRadialGradient(cx, cy, R * 0.7, cx, cy, Math.max(w, h) * 0.72);
-    bg.addColorStop(0, 'rgba(12, 46, 36, 0.42)');
-    bg.addColorStop(0.55, 'rgba(4, 18, 14, 0.25)');
-    bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    bg.addColorStop(0, 'rgba(26, 34, 47, 0.42)');
+    bg.addColorStop(0.55, 'rgba(11, 15, 20, 0.25)');
+    bg.addColorStop(1, 'rgba(2, 3, 4, 0)');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
@@ -426,7 +426,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     for (const s of this.stars) {
       const twinkle = 0.72 + 0.28 * Math.sin(now * 0.0008 + s.phase);
       ctx.globalAlpha = clamp(s.brightness * twinkle, 0, 1);
-      ctx.fillStyle = s.phase > 5.3 ? '#ffd08a' : '#9ef7d7';
+      ctx.fillStyle = s.phase > 5.3 ? '#ffd08a' : '#c2c9d3';
       ctx.beginPath();
       ctx.arc(s.x * w, s.y * h, s.size, 0, TAU);
       ctx.fill();
@@ -435,9 +435,9 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
     // Atmospheric halo.
     const halo = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.5);
-    halo.addColorStop(0, 'rgba(72, 255, 186, 0.22)');
-    halo.addColorStop(0.35, 'rgba(34, 160, 120, 0.10)');
-    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    halo.addColorStop(0, 'rgba(81, 194, 246, 0.22)');
+    halo.addColorStop(0.35, 'rgba(34, 120, 160, 0.10)');
+    halo.addColorStop(1, 'rgba(2, 3, 4, 0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
     ctx.arc(cx, cy, R * 1.55, 0, TAU);
@@ -445,9 +445,9 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
     // Globe body.
     const ocean = ctx.createRadialGradient(cx - R * 0.36, cy - R * 0.4, R * 0.08, cx, cy, R);
-    ocean.addColorStop(0, '#103a34');
-    ocean.addColorStop(0.45, '#071c19');
-    ocean.addColorStop(1, '#010605');
+    ocean.addColorStop(0, '#212b3a');
+    ocean.addColorStop(0.45, '#11161e');
+    ocean.addColorStop(1, '#050709');
     ctx.fillStyle = ocean;
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, TAU);
@@ -465,7 +465,7 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
     // Graticule.
     ctx.lineWidth = 0.8;
-    ctx.strokeStyle = 'rgba(70, 220, 175, 0.20)';
+    ctx.strokeStyle = 'rgba(70, 172, 220, 0.20)';
     for (let lat = -60; lat <= 60; lat += 30) {
       ctx.beginPath();
       let pen = false;
@@ -507,15 +507,15 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
     // Natural Earth 1:50m country borders, then coastlines on top.
     ctx.lineWidth = 0.7;
-    ctx.strokeStyle = 'rgba(86, 224, 166, 0.42)';
+    ctx.strokeStyle = 'rgba(86, 180, 224, 0.42)';
     this.strokeRings(ctx, this.borderRings, rot, cx, cy, R, tilt);
     ctx.lineWidth = 1.25;
-    ctx.strokeStyle = 'rgba(132, 255, 178, 0.92)';
+    ctx.strokeStyle = 'rgba(138, 214, 249, 0.92)';
     this.strokeRings(ctx, this.rings, rot, cx, cy, R, tilt);
 
     // Night-side shading overlay (toward lower right).
     const night = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-    night.addColorStop(0, 'rgba(10, 40, 34, 0.0)');
+    night.addColorStop(0, 'rgba(23, 30, 41, 0.0)');
     night.addColorStop(0.55, 'rgba(0, 8, 8, 0.22)');
     night.addColorStop(1, 'rgba(0, 3, 4, 0.62)');
     ctx.fillStyle = night;
@@ -524,8 +524,8 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
 
     // Rim.
     const rim = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-    rim.addColorStop(0, 'rgba(120, 255, 190, 0.72)');
-    rim.addColorStop(0.55, 'rgba(52, 190, 160, 0.30)');
+    rim.addColorStop(0, 'rgba(127, 210, 248, 0.72)');
+    rim.addColorStop(0.55, 'rgba(52, 146, 190, 0.30)');
     rim.addColorStop(1, 'rgba(255, 150, 60, 0.34)');
     ctx.strokeStyle = rim;
     ctx.lineWidth = 1.2;
@@ -536,9 +536,9 @@ export class FallbackGlobeRenderer implements GlobeRenderer {
     // Subtle sweep line for the terminal feel.
     const sweepY = (this.elapsed * 36) % (h + 80) - 40;
     const sweep = ctx.createLinearGradient(0, sweepY - 24, 0, sweepY + 24);
-    sweep.addColorStop(0, 'rgba(120, 255, 180, 0)');
-    sweep.addColorStop(0.5, 'rgba(120, 255, 180, 0.045)');
-    sweep.addColorStop(1, 'rgba(120, 255, 180, 0)');
+    sweep.addColorStop(0, 'rgba(127, 210, 248, 0)');
+    sweep.addColorStop(0.5, 'rgba(127, 210, 248, 0.045)');
+    sweep.addColorStop(1, 'rgba(127, 210, 248, 0)');
     ctx.fillStyle = sweep;
     ctx.fillRect(0, sweepY - 24, w, 48);
   }

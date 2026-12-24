@@ -13,8 +13,8 @@ console with a custom WebGPU globe and WGSL shaders.
 
 It is delivered as ten milestones; see
 [`docs/milestones.md`](docs/milestones.md) for what is complete and what
-remains blocked. The interface is modelled on a black CRT operations terminal:
-phosphor green, amber and crimson on near-black, a wireframe Earth with
+remains blocked. The interface is a dark slate operations console: a sky-blue
+accent with emerald, amber and red status colours, a wireframe Earth with
 atmosphere, particle fields, H3 country overlays and flow arcs, dense charts,
 binary stream diagnostics, keyboard navigation, a command palette and a
 fullscreen operations mode.
