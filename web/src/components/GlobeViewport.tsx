@@ -438,14 +438,14 @@ export function GlobeViewport(props: GlobeViewportProps) {
         <div class="globe-hud hud-bottom-left">
           <div class="globe-legend-row">
             <span class="legend-label">COUNTRY SHARE</span>
-            <span class="legend-grad" aria-hidden="true" />
-            <span class="legend-range">LOW → HIGH</span>
+            <Show when={(props.overview?.geo?.length ?? 0) > 0} fallback={<span class="legend-range">NO DATA</span>}>
+              <span class="legend-grad" aria-hidden="true" />
+              <span class="legend-range">LOW → HIGH</span>
+            </Show>
           </div>
           <div class="globe-legend-note">
             {flatView()
-              ? `${activeView() === 'tilt' ? 'TILTED PERSPECTIVE · ' : ''}NATURAL EARTH 1:50M POLYGONS + BORDERS · CHOROPLETH BY LIVE COUNTRY SHARE${
-                  props.showChokepoints ? ' · CYAN = PORTWATCH CHOKEPOINT TRANSITS' : ''
-                }${props.showVessels ? ' · CLASS-COLOURED GLYPHS = LIVE AIS VESSELS (DIGITRAFFIC, FINNISH WATERWAYS)' : ''}${props.showHazards ? ' · RED/ORANGE DIAMONDS = GDACS ALERTS · DOTS = NASA EONET EVENTS' : ''}`
+              ? 'NATURAL EARTH 1:50M · NO DATA ≠ ZERO'
               : 'NATURAL EARTH 1:50M COASTLINES + BORDERS · H3 RES 3 HEX OVERLAY'}
           </div>
           <div class="globe-legend-row secondary">
@@ -463,7 +463,7 @@ export function GlobeViewport(props: GlobeViewportProps) {
             </Show>
             <Show when={flatView() && props.showVessels}>
               <span class="legend-dot vessel" aria-hidden="true" />
-              <span class="legend-label">AIS VESSELS · BALTIC SEA (LIVE)</span>
+              <span class="legend-label">AIS · FINNISH WATERWAYS · NUMBERS = GROUPED VESSELS</span>
             </Show>
             <Show when={flatView() && props.showHazards}>
               <span class="legend-dot hazard" aria-hidden="true" />

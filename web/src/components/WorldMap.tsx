@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { clusterMapPoints, pinchMapView, screenToMap, viewportTransform } from '../lib/mapInteraction';
 import { formatNumber, formatValue, fmtUtcCompact } from '../lib/format';
 import type { DisasterAlert, NaturalEvent } from '../lib/environment';
 import { MAX_VESSELS } from '../lib/marketLive';
@@ -111,6 +112,7 @@ const MAJOR_LABEL_CODES = new Set([
 
 const SHORT_COUNTRY_LABELS: Record<string, string> = {
   US: 'United States',
+  CN: 'China',
   CD: 'DR Congo',
   CG: 'Congo',
   CF: 'Central African Rep.',
@@ -143,7 +145,8 @@ export function WorldMap(props: WorldMapProps) {
   );
   const [panning, setPanning] = createSignal(false);
   let reportTimer: ReturnType<typeof setTimeout> | undefined;
-  let firstViewReport = true;
+  const [viewport, setViewport] = createSignal({ left: 0, top: 0, width: MAP_WIDTH, height: MAP_HEIGHT });
+  const pixelsToMap = () => 1 / viewportTransform(view(), viewport()).scale;
   let drag: {
     clientX: number;
     clientY: number;
@@ -161,12 +164,12 @@ export function WorldMap(props: WorldMapProps) {
     cx: number;
     cy: number;
     view: MapView;
-    scale: number;
+    rect: { left: number; top: number; width: number; height: number };
   } | null = null;
 
   function svgScale(): number {
     const rect = svgEl.getBoundingClientRect();
-    return Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
+    return viewportTransform(view(), rect).scale;
   }
 
   function svgToHost(x: number, y: number): { x: number; y: number } {
@@ -191,6 +194,14 @@ export function WorldMap(props: WorldMapProps) {
   }
 
   onMount(() => {
+    const updateViewport = () => {
+      const { left, top, width, height } = svgEl.getBoundingClientRect();
+      if (width > 0 && height > 0) setViewport({ left, top, width, height });
+    };
+    updateViewport();
+    const observer = new ResizeObserver(updateViewport);
+    observer.observe(svgEl);
+    onCleanup(() => observer.disconnect());
     const onWheel = (ev: WheelEvent) => {
       ev.preventDefault();
       const anchor = screenToView(ev.clientX, ev.clientY);
@@ -262,10 +273,6 @@ export function WorldMap(props: WorldMapProps) {
       view,
       (current) => {
         if (!props.onViewChange) return;
-        if (firstViewReport) {
-          firstViewReport = false;
-          return;
-        }
         if (reportTimer !== undefined) clearTimeout(reportTimer);
         reportTimer = setTimeout(() => {
           reportTimer = undefined;
@@ -418,6 +425,21 @@ export function WorldMap(props: WorldMapProps) {
     return rows.slice(0, MAX_VESSELS);
   });
 
+  const projectedVessels = createMemo(() => clusterMapPoints(vesselMarkers(),
+    marker => { const [x, y] = projectLonLat(marker.lon, marker.lat, projection()); return { x, y }; },
+    marker => marker.mmsi, viewportTransform(view(), viewport()).scale, view().w <= MAP_WIDTH / 8 ? 0.01 : 26, props.selectedVessel));
+  const countryOptions = createMemo(() => [...new Map(countries().filter(c => c.cc && c.center)
+    .map(c => [c.cc!, c] as const)).values()].sort((a,b) => a.name.localeCompare(b.name)));
+  function focusCountry(code: string): void {
+    const country = countryOptions().find(c => c.cc === code);
+    if (!country?.center) return;
+    const [x,y] = projectLonLat(country.center[0], country.center[1], projection());
+    const w = Math.min(view().w, MAP_WIDTH / 3);
+    setView(clampMapView({x:x-w/2,y:y-w/4,w,h:w/2}));
+    setHover(null);
+    props.onSelectCountry(code);
+  }
+
   const hazardMarkers = createMemo(() => {
     if (props.showHazards === false) return [];
     return (props.hazards ?? [])
@@ -448,7 +470,7 @@ export function WorldMap(props: WorldMapProps) {
       .slice(0, MAX_NATURAL_MARKERS);
   });
 
-  const labelSize = () => (9.5 * view().w) / 760;
+  const labelSize = () => 10 * pixelsToMap();
 
   // Country name labels: Natural Earth label points where available, polygon
   // centres otherwise. Large countries show at every zoom; all countries show
@@ -514,14 +536,8 @@ export function WorldMap(props: WorldMapProps) {
 
   function screenToView(clientX: number, clientY: number): { vx: number; vy: number } {
     const rect = svgEl.getBoundingClientRect();
-    const scale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1;
-    const offsetX = rect.left + (rect.width - MAP_WIDTH * scale) / 2;
-    const offsetY = rect.top + (rect.height - MAP_HEIGHT * scale) / 2;
-    const current = view();
-    return {
-      vx: current.x + (clientX - offsetX) / scale,
-      vy: current.y + (clientY - offsetY) / scale,
-    };
+    const point = screenToMap(view(), rect, clientX, clientY);
+    return { vx: point.x, vy: point.y };
   }
 
   function zoomBy(factor: number): void {
@@ -591,7 +607,7 @@ export function WorldMap(props: WorldMapProps) {
         cx: (pair[0].x + pair[1].x) / 2,
         cy: (pair[0].y + pair[1].y) / 2,
         view: view(),
-        scale: Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT) || 1,
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       };
       drag = null;
       dragMoved = false;
@@ -624,21 +640,11 @@ export function WorldMap(props: WorldMapProps) {
       const dist = Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y));
       const cx = (pair[0].x + pair[1].x) / 2;
       const cy = (pair[0].y + pair[1].y) / 2;
-      const current = view();
-      // Fingers apart -> dist grows -> factor < 1 -> zoom in.
       const factor = pinch.dist / dist;
-      const anchorVx = current.x + current.w / 2;
-      const anchorVy = current.y + current.h / 2;
-      const zoomed = zoomMapView(current, factor, anchorVx, anchorVy);
-      const nextW = zoomed.w;
-      const nextH = zoomed.h;
-      // Move with the midpoint using the current scale (approx. pinch scale).
-      const scale = pinch.scale * (current.w / pinch.view.w || 1);
-      const dx = (cx - pinch.cx) / (scale || 1);
-      const dy = (cy - pinch.cy) / (scale || 1);
       setPanning(true);
       setHover(null);
-      setView(clampMapView({ x: zoomed.x - dx, y: zoomed.y - dy, w: nextW, h: nextH }));
+      setView(clampMapView(pinchMapView(pinch.view, pinch.rect,
+        { x: pinch.cx, y: pinch.cy }, { x: cx, y: cy }, factor, MAP_WIDTH / 8, MAP_WIDTH)));
       dragMoved = true;
       return;
     }
@@ -909,7 +915,7 @@ export function WorldMap(props: WorldMapProps) {
             {(marker) => {
               const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
               // Keep markers the same screen size while the view box zooms.
-              const markerScale = view().w / MAP_WIDTH;
+              const markerScale = pixelsToMap();
               return (
                 <g>
                   <circle
@@ -944,7 +950,7 @@ export function WorldMap(props: WorldMapProps) {
             <For each={chokepointMarkers()}>
               {(marker) => {
                 const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
-                const markerScale = view().w / MAP_WIDTH;
+                const markerScale = pixelsToMap();
                 return (
                   <circle
                     class="map-chokepoint"
@@ -974,7 +980,7 @@ export function WorldMap(props: WorldMapProps) {
             <For each={quakeMarkers()}>
               {(marker) => {
                 const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
-                const markerScale = view().w / MAP_WIDTH;
+                const markerScale = pixelsToMap();
                 const open = () => {
                   focusQuake(marker);
                   props.onSelectQuake?.(marker.id);
@@ -1026,7 +1032,7 @@ export function WorldMap(props: WorldMapProps) {
             <For each={naturalMarkers()}>
               {(marker) => {
                 const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
-                const markerScale = view().w / MAP_WIDTH;
+                const markerScale = pixelsToMap();
                 return (
                   <g>
                     <circle
@@ -1056,7 +1062,7 @@ export function WorldMap(props: WorldMapProps) {
             <For each={hazardMarkers()}>
               {(marker) => {
                 const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
-                const markerScale = view().w / MAP_WIDTH;
+                const markerScale = pixelsToMap();
                 const half = 3.1 * markerScale;
                 return (
                   <g>
@@ -1086,12 +1092,20 @@ export function WorldMap(props: WorldMapProps) {
 
         <Show when={vesselMarkers().length > 0}>
           <g class="map-vessels" aria-label="Live AIS vessels">
-            <For each={vesselMarkers()}>
-              {(marker) => {
-                const [x, y] = projectLonLat(marker.lon, marker.lat, projection());
-                const markerScale = view().w / MAP_WIDTH;
+            <For each={projectedVessels()}>
+              {(cluster) => {
+                const { x, y, members } = cluster;
+                const marker = members[0];
+                const markerScale = pixelsToMap();
                 const heading = marker.heading_deg ?? marker.course_deg ?? 0;
+                const count = members.length;
+                const showCluster = (ev: MouseEvent) => setHover({ title: `${count} AIS vessels in map grid cell`, lines: ['Visual aggregate · not a vessel position', 'Click to zoom into this cell', 'Digitraffic · Finnish waterways'], ...cardPosition(ev) });
+                const zoomCluster = () => setView(zoomMapView(view(), 0.5, x, y));
                 return (
+                  <Show when={count === 1} fallback={<g class="map-vessel-cluster" role="button" tabindex="0" aria-label={`${count} AIS vessels grouped in this map cell`} onClick={ev => { ev.stopPropagation(); if (!suppressClick) zoomCluster(); }} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); zoomCluster(); } }} onPointerMove={showCluster} onPointerLeave={() => setHover(null)}>
+                    <circle cx={x} cy={y} r={(count > 99 ? 16 : 13) * markerScale} />
+                    <text x={x} y={y} font-size={(11 * markerScale).toFixed(2)} text-anchor="middle" dominant-baseline="central">{count}</text>
+                  </g>}>
                   <g>
                     <circle
                       class="map-vessel-hit"
@@ -1114,6 +1128,7 @@ export function WorldMap(props: WorldMapProps) {
                       pointer-events="none"
                     />
                   </g>
+                  </Show>
                 );
               }}
             </For>
@@ -1121,6 +1136,13 @@ export function WorldMap(props: WorldMapProps) {
         </Show>
       </svg>
 
+      <div class="map-focus-controls">
+        <select aria-label="Focus map on country" value={props.selectedCountry ?? ''} onChange={ev => focusCountry(ev.currentTarget.value)}>
+          <option value="" disabled>FIND COUNTRY…</option>
+          <For each={countryOptions()}>{country => <option value={country.cc!}>{country.name}</option>}</For>
+        </select>
+        <button type="button" disabled={!props.selectedCountry} onClick={() => { const code = props.selectedCountry; if (code) focusCountry(code); }} title="Centre the selected country">FOCUS</button>
+      </div>
       <div class="map-zoom-controls" role="group" aria-label="Map zoom">
         <button type="button" onClick={() => zoomBy(1 / 1.5)} title="Zoom in" aria-label="Zoom in">
           +
