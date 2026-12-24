@@ -69,6 +69,14 @@ assets.push({
   required: false,
 });
 
+assets.push({
+  // Daily FIRST EPSS scores for KEV CVEs, written by .github/workflows/epss-snapshot.yml.
+  label: 'EPSS scores for KEV CVEs',
+  from: resolve(webRoot, 'data', 'epss-kev.json'),
+  to: resolve(publicDir, 'data', 'epss-kev.json'),
+  required: false,
+});
+
 for (const asset of assets) {
   if (!existsSync(asset.from)) {
     console.warn(`[sync-assets] ${asset.label}: source missing (${asset.from}); continuing without it`);

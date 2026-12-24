@@ -79,7 +79,7 @@ and limitations.
 | Streaming | NATS JetStream 2.15.4, stream `NEXUS_TELEMETRY`, durable consumer `nexus-processor`; no synthetic fallback. |
 | Storage | ClickHouse 27.1.1.437 (local) / `26.11.23.9` (CI image): `nexus.snapshots`, `nexus.series_points`, `nexus.anomalies` (`ReplacingMergeTree`, UTC `DateTime64(3)`). |
 | Gateway | Zig 0.14.1 `nexus-gateway`: JSON API, TTL cache with epoch invalidation, allowlisted series/replay queries, raw Apache Arrow IPC stream proxy, W3C trace context, WebSocket fallback with NATS binary forwarding. |
-| Web console | SolidJS 1.9 + Vite 8 + TypeScript 7: WebGPU globe (Canvas2D fallback), custom WGSL shaders, H3 overlays via `h3-js`, DuckDB-Wasm SQL console, FlatBuffers stream decode, WebTransport attempt with WebSocket fallback. |
+| Web console | SolidJS 1.9 + Vite 8 + TypeScript 7: WebGPU globe (Canvas2D fallback), custom WGSL shaders, H3 overlays via `h3-js`, CYBER tab (CISA KEV, FIRST EPSS snapshot, GitHub advisories, Tor relays), DuckDB-Wasm SQL console, FlatBuffers stream decode, WebTransport attempt with WebSocket fallback. |
 | Browser analytics | `analytics-wasm`: dependency-free Rust `cdylib` → `wasm32-unknown-unknown`, raw ABI v1 (modified z-score, baseline delta, anomaly count, Shannon entropy). |
 | Protocol | FlatBuffers schema `NXS1`, `schema_version = 1`, generated and drift-tested Rust + TypeScript bindings (flatc 26.12.11). |
 | Operations | `ops/clickhouse/init.sql`, `ops/nats/nats.conf`, `ops/otel/collector.yaml`, `compose.yaml`, `flake.nix`, GitHub Actions CI (unit/lint/build plus labelled fixture integration). |
