@@ -35,6 +35,7 @@ import type { BgpEvent, Flow, GeoDensity, Outage, Overview, Provenance } from '.
 import { CountryWeatherBlock, HazardsPane, SpacePane } from './EnvironmentPanes';
 import { CountryLocalNews, MaritimePane, MarketsPane, NewsPane, VesselsPane } from './MarketPanes';
 import { SituationPane } from './SituationPanes';
+import { CountryArchivePane } from './CountryArchivePane';
 
 export type RightTab =
   | 'ddos'
@@ -1311,6 +1312,8 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
 
         <Show when={props.tab === 'timeline'}>
           <div class="tab-pane">
+            <CountryArchivePane selectedCountry={props.selectedCountry} compareCountry={props.compareCountry} />
+            <div class="pane-divider" />
             <SituationPane
               mode="global"
               overview={props.overview}

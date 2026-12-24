@@ -592,6 +592,64 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["days"][0]["date"], mod.history_date(NOW))
 
 
+
+class CountryArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.countries = [
+            {"cc": "CN", "name": "People's Republic of China"},
+            {"cc": "US", "name": "United States of America"},
+            {"cc": "GE", "name": "Georgia"},
+            {"cc": "CD", "name": "Democratic Republic of the Congo"},
+            {"cc": "CG", "name": "Republic of the Congo"},
+        ]
+        self.bbc = news_item("bbc", title="China and United States meet")
+        self.guardian = news_item("guardian", title="China and United States meet")
+        self.local = local_news_item("CN", 1, title="Local edition headline")
+        self.ok = {"bbc": {"status": "ok"}, "guardian": {"status": "ok"}}
+
+    def test_match_full_names_and_longest_overlap(self):
+        matchers = mod.country_matchers(self.countries)
+        self.assertEqual(mod.archive_country_mentions("China and United States meet", matchers), ["CN", "US"])
+        self.assertEqual(mod.archive_country_mentions("Chinatown in Georgia", matchers), [])
+        self.assertEqual(mod.archive_country_mentions("Democratic Republic of the Congo", matchers), ["CD"])
+
+    def test_fresh_capture_provenance_and_same_day_partial_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "country-history.json"
+            archive = mod.update_country_archive(path, NOW, self.countries, {"CN": [self.local]},
+                                                 {"bbc": [self.bbc], "guardian": [self.guardian]}, self.ok)
+            first = archive["days"][0]
+            self.assertEqual(first["local"]["CN"]["captured_at"], NOW)
+            self.assertEqual(first["world"]["sources"], ["bbc", "guardian"])
+            self.assertEqual(len(first["world"]["items"]), 2)
+            retained = mod.update_country_archive(path, NOW + HOUR, self.countries, {},
+                                                  {"bbc": [self.bbc]}, {"bbc": {"status": "error"}})
+            self.assertEqual(retained["days"][0], first)
+            self.assertEqual(json.loads(path.read_text()), retained)
+
+    def test_next_day_does_not_relabel_retained_data_and_records_zero_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "country-history.json"
+            mod.update_country_archive(path, NOW, self.countries, {"CN": [self.local]},
+                                       {"bbc": [self.bbc]}, self.ok)
+            next_day = mod.update_country_archive(path, NOW + DAY, self.countries, {},
+                {"bbc": [news_item("bbc", title="Unrelated headline")], "guardian": [self.guardian]},
+                {"bbc": {"status": "ok"}, "guardian": {"status": "error"}})["days"][-1]
+            self.assertEqual(next_day["local"], {})
+            self.assertEqual(next_day["world"]["sources"], ["bbc"])
+            self.assertEqual(next_day["world"]["items"], [])
+
+    def test_local_dedup_and_retention_calendar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "country-history.json"
+            first = mod.update_country_archive(path, NOW, self.countries,
+                {"CN": [self.local, self.local, local_news_item("US", 2)]}, {}, {})
+            self.assertEqual(len(first["days"][0]["local"]["CN"]["items"]), 1)
+            last = mod.update_country_archive(path, NOW + 30*DAY, self.countries, {"CN": [self.local]}, {}, {})
+            self.assertEqual(len(last["days"]), 1)
+            self.assertEqual(last["days"][0]["date"], mod.archive_day(NOW + 30*DAY))
+
+
 class MainTests(unittest.TestCase):
     def make_fetchers(self) -> dict:
         return {
@@ -667,6 +725,9 @@ class MainTests(unittest.TestCase):
             self.assertEqual(len(history["days"]), 1)
             self.assertEqual(history["days"][0]["news_count"], 16)
             self.assertEqual(history["days"][0]["local_countries"], 2)
+            recorded = json.loads((Path(tmp) / "country-history.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(recorded["days"][0]["local"]), {"US", "KE"})
+            self.assertEqual(recorded["days"][0]["world"]["captured_at"], NOW)
             self.assertEqual(history["days"][0]["quotes"]["US10Y"], 4.98)
             self.assertEqual(snapshot["fetched_at"], NOW)
             self.assertEqual(snapshot["checked_at"], NOW)

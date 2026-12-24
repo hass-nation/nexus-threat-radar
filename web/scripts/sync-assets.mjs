@@ -55,6 +55,13 @@ assets.push({
   required: false,
 });
 
+assets.push({
+  label: 'Recorded country intelligence archive',
+  from: resolve(webRoot, 'data', 'country-history.json'),
+  to: resolve(publicDir, 'data', 'country-history.json'),
+  required: false,
+});
+
 for (const asset of assets) {
   if (!existsSync(asset.from)) {
     console.warn(`[sync-assets] ${asset.label}: source missing (${asset.from}); continuing without it`);

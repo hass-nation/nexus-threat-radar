@@ -1045,6 +1045,126 @@ def update_history(path: Path, snapshot: dict, now: int) -> dict:
     return history
 
 
+
+# Country intelligence archive. These are sampled observations, not event totals.
+COUNTRY_ARCHIVE_SCHEMA = 1
+COUNTRY_ARCHIVE_DAYS = 30
+COUNTRY_ARCHIVE_WORLD = ("bbc", "guardian", "aljazeera", "un", "cnbc", "gdelt")
+COUNTRY_ARCHIVE_ALIASES = {
+    "CN": ("China",), "US": ("United States",), "GB": ("United Kingdom",),
+    "CZ": ("Czechia",), "RU": ("Russian Federation",), "TR": ("Türkiye",),
+    "GE": ("Republic of Georgia",), "CD": ("DR Congo",), "KR": ("Republic of Korea",),
+}
+# These exact names often refer to people, US states, foods, or other entities.
+# Avoid them unless a less ambiguous alias above is available.
+COUNTRY_ARCHIVE_AMBIGUOUS = {"georgia", "jordan", "chad", "turkey", "congo", "guinea"}
+COUNTRY_ARCHIVE_NOTICE = (
+    "One latest successful capture per UTC day; local feed editions are not event "
+    "locations, and world rows are literal English country-name matches. Counts are "
+    "sampled headlines, not incident totals, risk scores or independent corroboration."
+)
+
+
+def archive_day(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat()
+
+
+def country_matchers(countries: list[dict]) -> list[tuple[str, re.Pattern]]:
+    candidates = []
+    for country in countries:
+        cc = country.get("cc")
+        if not isinstance(cc, str) or not COUNTRY_CODE_RE.fullmatch(cc):
+            continue
+        for alias in (country.get("name", ""), *COUNTRY_ARCHIVE_ALIASES.get(cc, ())):
+            if (not isinstance(alias, str) or len(alias) < 4
+                    or alias.casefold() in COUNTRY_ARCHIVE_AMBIGUOUS):
+                continue
+            candidates.append((cc, alias))
+    # Longer names claim overlapping text first (e.g. Democratic Republic of Congo).
+    return [(cc, re.compile(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", re.I))
+            for cc, alias in sorted(set(candidates), key=lambda pair: (-len(pair[1]), pair))]
+
+
+def archive_country_mentions(title: str, matchers: list[tuple[str, re.Pattern]]) -> list[str]:
+    occupied: list[tuple[int, int]] = []
+    codes = set()
+    for cc, pattern in matchers:
+        for match in pattern.finditer(title):
+            start, end = match.span()
+            if any(start < right and end > left for left, right in occupied):
+                continue
+            occupied.append((start, end))
+            codes.add(cc)
+    return sorted(codes)
+
+
+def archive_headline(item: dict) -> dict:
+    return {key: item.get(key) for key in ("title", "url", "published_at", "source", "source_id")}
+
+
+def update_country_archive(path: Path, now: int, countries: list[dict],
+                           fresh_local: dict[str, list[dict]], world_news: dict[str, list[dict]],
+                           source_status: dict) -> dict:
+    """Keep fresh per-country captures, never relabel cached previous-run rows as new."""
+    today = archive_day(now)
+    cutoff = archive_day(now - (COUNTRY_ARCHIVE_DAYS - 1) * 86_400_000)
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = {}
+    old_days = previous.get("days", []) if isinstance(previous, dict) and previous.get("schema_version") == COUNTRY_ARCHIVE_SCHEMA else []
+    days = {d["date"]: d for d in old_days if isinstance(d, dict)
+            and isinstance(d.get("date"), str) and DATE_RE.fullmatch(d["date"])
+            and cutoff <= d["date"] <= today}
+    current = days.get(today, {"date": today, "local": {}, "world": None})
+    local = current.get("local") if isinstance(current.get("local"), dict) else {}
+    known = {country["cc"] for country in countries}
+    for code, items in sorted(fresh_local.items()):
+        if code not in known:
+            continue
+        valid = [i for i in items if is_valid_local_news_item(i) and i["country_code"] == code]
+        seen = set()
+        rows = []
+        for item in sorted(valid, key=lambda i: i.get("published_at") or 0, reverse=True):
+            key = item["url"]
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(archive_headline(item))
+            if len(rows) == MAX_LOCAL_NEWS_PER_COUNTRY:
+                break
+        if rows:
+            local[code] = {"captured_at": now, "items": rows}
+    current["local"] = local
+    sources = sorted(s for s in COUNTRY_ARCHIVE_WORLD
+                     if source_status.get(s, {}).get("status") == "ok")
+    if sources:
+        matchers = country_matchers(countries)
+        rows = []
+        for source_id in sources:
+            seen = set()
+            limit = MAX_GDELT_ITEMS if source_id == "gdelt" else MAX_NEWS_PER_SOURCE
+            valid = [i for i in world_news.get(source_id, []) if is_valid_news_item(i)
+                     and i["source_id"] == source_id]
+            for item in sorted(valid, key=lambda i: i.get("published_at") or 0, reverse=True)[:limit]:
+                codes = archive_country_mentions(item["title"], matchers)
+                if not codes or item["url"] in seen:
+                    continue
+                seen.add(item["url"])
+                rows.append({**archive_headline(item), "countries": codes})
+        current["world"] = {"captured_at": now, "sources": sources, "items": rows}
+    if current["local"] or current.get("world") is not None:
+        days[today] = current
+    result = {"schema_version": COUNTRY_ARCHIVE_SCHEMA, "updated_at": now,
+              "notice": COUNTRY_ARCHIVE_NOTICE, "days": [days[d] for d in sorted(days)]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
+                         encoding="utf-8")
+    temporary.replace(path)
+    return result
+
+
 # --------------------------------------------------------------------------
 # Snapshot assembly
 # --------------------------------------------------------------------------
@@ -1118,6 +1238,8 @@ def main() -> int:
             "published_at",
         )
     run_source("gdelt", fetch_gdelt, news_by_source, is_valid_news_item, "published_at")
+    countries: list[dict] = []
+    fetched_local: dict[str, list[dict]] = {}
     try:
         countries = load_countries()
         fetched_local, local_errors = fetch_local_news(countries)
@@ -1226,6 +1348,13 @@ def main() -> int:
         print(f"[market-snapshot] history updated: {history_path.name} ({len(history['days'])} days)")
     except Exception as exc:  # never block the snapshot on the history layer
         print(f"::warning::[market-snapshot] history update failed: {type(exc).__name__}: {exc}")
+    try:
+        if countries:
+            archive = update_country_archive(out_path.parent / "country-history.json", now, countries,
+                                             fetched_local, news_by_source, sources_out)
+            print(f"[market-snapshot] country archive: {len(archive['days'])} days")
+    except Exception as exc:
+        print(f"::warning::[market-snapshot] country archive failed: {type(exc).__name__}: {exc}")
     print(
         f"[market-snapshot] wrote {out_path} ({out_path.stat().st_size} bytes, "
         f"{len(news)} news items, {len(local_news)} local news items, "
