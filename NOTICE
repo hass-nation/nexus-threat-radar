@@ -30,3 +30,10 @@ Third-party data and components:
   via the @duckdb/duckdb-wasm package.
 - FlatBuffers protocol buffers: Google FlatBuffers (Apache-2.0);
   schemas/nexus_telemetry.fbs and generated bindings are in this repo.
+- Local headline similarity (opt-in, browser only): Transformers.js
+  (@huggingface/transformers 4.3.2, Apache-2.0), ONNX Runtime Web (MIT,
+  bundled with the web build as hashed assets and served from this site)
+  and the Xenova/all-MiniLM-L6-v2 ONNX conversion of all-MiniLM-L6-v2
+  (Apache-2.0, about 22 MB, fetched from huggingface.co on first use; the
+  browser caches it). Headline titles are processed in the browser Web
+  Worker and are not sent to huggingface.co or any other host.

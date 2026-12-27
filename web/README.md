@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (22 files, 267 tests)
+npm test               # Vitest unit tests (32 files, 347 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -96,7 +96,10 @@ offline.
   PRINT / PDF dossier, COPY BRIEF / DOWNLOAD JSON export, and a compare
   selector that shows a second country side by side),
   timeline (GLOBAL EVENT TIMELINE merging every loaded feed, newest first,
-  with source filter chips and SHOW MORE paging),
+  with source filter chips and SHOW MORE paging; both the SITUATION list and
+  the timeline have an opt-in SIMILAR action on text rows that ranks related
+  titles and events locally in a Web Worker — text similarity only, not a
+  risk score),
   provenance/freshness, news headlines (map-linked local news first, then
   world headlines with a text search and a source filter; clicking a country
   on the flat map or the 3D globe while on the NEWS tab keeps the tab open and
@@ -249,7 +252,7 @@ contenteditable fields:
     feeds with status error or missing add no rows and go to `issues`; caps
     that hide rows (quakes, chokepoints, vessels, BGP events, SWPC alerts,
     world-news mentions) are recorded in `limits` and shown as `CAPPED ·
-    N OF M ...` above the list. No score or verdict is made.
+    N OF M ...` above the list. No risk score or verdict is made.
     `components/SituationPanes.tsx` renders both views with source filter
     chips, relative time, per-row source label and an optional country jump.
 13. `gpu/**` and `shaders/**` are owned by the WebGPU module; the shell only
@@ -257,6 +260,27 @@ contenteditable fields:
     `update()`, `setSyntheticBenchmark()`, `runSyntheticBenchmark()`,
     `resetView()`, `focusCountry()`, optional
     `getCamera()/setCamera()/orbitBy()/zoomBy()` and `destroy()`.
+14. Local headline similarity (`lib/similarity.ts`, `lib/similarityProtocol.ts`,
+    `workers/similarity.worker.ts`, `lib/similarityClient.ts`,
+    `lib/useLocalSimilarity.ts`) is opt-in and frontend-only. `SIMILAR` appears
+    on eligible rows (news, quakes, GDACS, EONET, outages, BGP, SWPC; title at
+    least 8 characters) in the COUNTRY SITUATION list and the TIMELINE. On
+    first click a Web Worker loads Transformers.js 4.3.2 with
+    `Xenova/all-MiniLM-L6-v2` (q8 ONNX, Apache-2.0; about 22 MB from
+    huggingface.co) and ONNX Runtime Web WASM (MIT; about 27 MB) that is
+    bundled with this site as hashed assets; the browser caches the model.
+    The worker embeds up to 120 eligible titles (newest rows plus the seed)
+    and shows up to 20 other rows at cosine similarity >= 0.50. Match rows
+    keep their real source and time, show `MATCH 0.xx` (cosine text
+    similarity, not a risk score), and the source list is unchanged. The
+    panel shows loading progress, error and retry, CLEAR (cancels an in-flight
+    load and stops the worker) and BACK TO LIST. Work stops with an error
+    after 180 s, and the next attempt starts a new worker. Opening the panel
+    scrolls it into view and moves keyboard focus to it; returning to the
+    list moves focus back to the seed SIMILAR button, or to the list section
+    when the seed row is no longer shown. Headline titles stay in the tab and
+    are not sent to huggingface.co or any other host. The model is
+    English-trained, so other languages are approximate. There is no backend.
 
 No attack events, flows, coordinates or baselines are fabricated. Source-
 reported outages and BGP events are shown as annotations/events, not local
@@ -301,7 +325,8 @@ benchmark harness.
   `@fontsource-variable` (sans for the interface, mono for figures and SQL).
   Palette: sky-blue accent `#38bdf8`, emerald `#34d399` for healthy status,
   amber `#fbbf24`, red `#f87171` on slate `#0b0e14`. Shared chrome (panels,
-  buttons, chips) is refined by the "Modern layer" at the end of the file.
+  buttons, chips) is refined by the "Modern layer" near the end of the file;
+  the local similarity rules follow it and use the same colour variables.
 - CSS `@media` breakpoints: above 1180 px the centre column scrolls below the
   globe (the globe keeps a 280–520 px height) and the left column scrolls below
   its panels; the centre column is focusable (Tab) so keyboard users can scroll
@@ -318,19 +343,22 @@ DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 console is first opened, so the initial terminal loads without them. The SQL
 console component and its DuckDB JS wrapper are also code-split: `SqlConsole`
 is a separate ~209 kB chunk (~50 kB gzip) loaded on first open. The main
-application bundle is ~1,433 kB (~463 kB gzip), including the Natural Earth
+application bundle is ~1,617 kB (~518 kB gzip), including the Natural Earth
 1:50m country polygons (flat, tilted and flights maps, globe borders and click
 picking), GSAP and Lenis. Vanta.js (~13 kB) and three.js (~605 kB,
 ~152 kB gzip) are loaded with dynamic imports in separate chunks after first
-paint, so they do not block the initial load. The stylesheet is ~77 kB
-(~15 kB gzip). Vite reports a
-chunk-size warning for the main bundle, the three.js chunk and the DuckDB
-assets.
+paint, so they do not block the initial load. The stylesheet is ~106 kB
+(~23 kB gzip). The similarity Web Worker is a separate lazy chunk of about
+589 kB, loaded only when `SIMILAR` is first clicked. Vite emits the ONNX
+Runtime Web wasm asset (~26.9 MB, ~6.8 MB gzip) and its JavaScript glue
+(~53 kB) as hashed assets, served from this site; the worker loads them on the
+first `SIMILAR` click (disclosed in the panel). Vite reports a chunk-size
+warning for the main bundle, the three.js chunk and the asset sizes.
 
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 22 files, 267 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 32 files, 347 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -346,10 +374,61 @@ assets.
   (`lib/search.ts`), daily history trends (`lib/history.ts`), modal focus trap
   helpers (`lib/focusTrap.ts`), alert presets (`lib/alerts.ts`), Digitraffic
   AIS vessel mapping, environment feed mapping (`lib/environment.ts`), the
-  merged country situation and global timeline (`lib/situation.ts`), OpenSky
-  flight snapshot normalization/search/formatting
-  (`lib/flights.ts`) and Mollweide map geometry (`lib/flightMap.ts`).
-- Latest feature pass (2026-12-23, country situation view and global timeline):
+  merged country situation and global timeline (`lib/situation.ts`), local
+  headline similarity helpers, ranking and formatting (`lib/similarity.ts`),
+  similarity worker client request routing, errors, restart, timeout and
+  dispose (`lib/similarityClient.ts`, `tests/similarityClient.test.ts`),
+  OpenSky flight snapshot normalization/search/formatting
+  (`lib/flights.ts`) and Mollweide map geometry (`lib/flightMap.ts`), cyber
+  feeds (`lib/cyber.ts`), country correlation (`lib/correlation.ts`), country
+  archive and macro helpers (`lib/countryArchive.ts`, `lib/countryMacro.ts`),
+  intelligence graph and monitor (`lib/intelligenceGraph.ts`,
+  `lib/intelligenceMonitor.ts`, `lib/monitorInputs.ts`) and map interaction
+  (`lib/mapInteraction.ts`).
+- Latest feature pass (2026-12-27, local headline similarity, frontend only):
+  `npm test` passes with 32 files, 347 tests; `npx tsc --noEmit` passes;
+  `VITE_LIVE_PUBLIC=1 npm run build` passes. A
+  `VITE_BASE_PATH=/nexus-threat-radar/` build passes and points the worker,
+  the ONNX runtime JavaScript glue and the wasm file at
+  `/nexus-threat-radar/assets/...`. The branch was rebased onto the current
+  main (CYBER tab, correlation pane, bundled fonts, restyled palette) before
+  this check, and the similarity styles use the current colour variables.
+  This pass adds the opt-in SIMILAR action
+  to the COUNTRY SITUATION list and the TIMELINE, the Transformers.js Web
+  Worker, ONNX Runtime Web WASM files served from this site, the lazy worker
+  client with a 180 s timeout and worker restart, the `useLocalSimilarity`
+  controller, loading progress, error/retry, CLEAR, BACK TO LIST, provenance
+  labels, and unit tests for row eligibility, the pool cap, cosine safety,
+  threshold/limit/ties, score formatting and worker client request routing,
+  errors, restart, timeout and dispose. Headless Chromium checks of the local
+  preview at 127.0.0.1:4173 (CDP, DOM text only): on a fresh profile at
+  800×600, the first click loaded the model from huggingface.co and the
+  runtime and worker from this site (net log showed no jsDelivr requests),
+  returned 11 matches after about 25 s, scrolled the panel into view and
+  moved keyboard focus to it; CLEAR returned focus to the seed SIMILAR
+  button. With the model cached at 1440×900, a TIMELINE seed (`PCE Report
+  Shows Core Inflation At 3 - Year High`) returned 4 matches (top scores
+  0.92, 0.71, 0.55, 0.52) in about 11 s, match rows had no SIMILAR button,
+  and BACK TO LIST restored focus to the seed button when the seed row was
+  still visible (the fallback focus to the list section was not exercised
+  live). Through a local proxy that blocked the first Hugging Face request on
+  a fresh profile, the panel showed `LOCAL MODEL ERROR: Failed to fetch` with
+  CLEAR, RETRY and BACK TO LIST; RETRY loaded the model and returned 10
+  matches in about 31 s. On another fresh profile, CLEAR during the model
+  download at 5% closed the panel, restored 60 rows and returned focus to a
+  SIMILAR button; a second click then loaded the model and returned 10
+  matches in about 31 s. After the rebase onto the current main, a
+  fresh-profile check of the rebuilt preview at 1440×900 returned 17 matches
+  for a BGP seed in about 39 s, with the seed outside the newest 120 titles
+  (`SEARCHED 120 OF 163 TITLES (NEWEST ROWS + SEED)`), focus in the panel,
+  the restyled `MATCH` chip (computed colour `rgb(125, 211, 252)`), and BACK
+  TO LIST restored 60 rows and focus to the seed SIMILAR button; page
+  resource entries showed only the local `assets/similarity.worker-*.js`.
+  No feature console error was recorded in the pre-rebase or post-rebase
+  checks (the pre-rebase runs also showed the existing headless WebGL
+  warning). The UI was checked as DOM text and computed styles only; layout,
+  mobile view and visual styling were not viewed in this pass.
+- Feature pass (2026-12-23, country situation view and global timeline):
   `npm test` passes with 22 files, 267 tests; `VITE_LIVE_PUBLIC=1 npm run
   build` passes. This pass adds `lib/situation.ts`, `components/SituationPanes.tsx`,
   the SITUATION merged timeline in the COUNTRY tab, the TIMELINE tab (global

@@ -178,6 +178,21 @@ good rows and says so; a failed first load shows the error with a retry button.
 | GitHub Advisory Database `api.github.com/advisories?type=reviewed&sort=published&direction=desc&per_page=50` | Browser (`cyber.ts`) | The 50 most recently published GitHub-reviewed advisories: GHSA ID, CVE when assigned, summary, severity (`critical`/`high`/`medium`/`low`, anything else `unknown`), ecosystems and package names, CVSS score and GitHub's EPSS value when present. Only `https://github.com/` links are rendered. Unauthenticated: 60 requests per hour per visitor IP; HTTP 403/429 is shown as rate limiting. | 2 days |
 | Tor Project Onionoo `onionoo.torproject.org/details?type=relay&running=true&fields=country,observed_bandwidth,flags` | Browser (`cyber.ts`) | Running relays counted per country (Tor's GeoIP placement), with exit relays (`Exit` flag) and summed observed bandwidth (bytes/s). Relays without a country (`xz` or missing) are counted separately, never assigned to a country. Relay location is where capacity is hosted, **not** where Tor users are. Freshness comes from `relays_published` (hourly consensus). | 6 hours |
 
+### 2.5 Local headline similarity (opt-in, browser only)
+
+Local headline similarity (COUNTRY SITUATION and TIMELINE views) is opt-in
+and runs only in the browser. On the first `SIMILAR` click a Web Worker loads
+Transformers.js 4.3.2 (Apache-2.0) and the `Xenova/all-MiniLM-L6-v2` model
+(ONNX conversion of `sentence-transformers/all-MiniLM-L6-v2`, Apache-2.0, q8,
+about 22 MB) from `huggingface.co`; the browser caches the model. ONNX Runtime
+Web WASM (MIT, about 27 MB) is bundled with the web build and served from
+this site. The worker embeds up to 120 eligible titles (newest rows plus the
+seed) and shows up to 20 other rows at cosine similarity >= 0.50, labelled
+`MATCH 0.xx`. Titles stay in the browser and are not sent to `huggingface.co`
+or any other host. The value is text similarity, not a risk score, and the
+source rows are unchanged. The model is trained on English text, so other
+languages are approximate. No backend and no API keys are involved.
+
 ## 3. What the values mean — and what they do not mean
 
 - **Aggregate telemetry, not an attack map.** DShield, RIPEstat, IODA and

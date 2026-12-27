@@ -134,7 +134,11 @@ labels; see
 [`docs/data-provenance.md`](docs/data-provenance.md) §2.3. The COUNTRY tab
 merges loaded feeds into one time-ordered country situation list, and the
 TIMELINE tab shows the global event timeline (newest first, source filter
-chips, no score). A separate
+chips, no risk score). Text rows in both lists have an opt-in **SIMILAR**
+action that runs the Apache-2.0 all-MiniLM-L6-v2 embedding model in a Web
+Worker (Transformers.js; model from Hugging Face, ONNX runtime about 27 MB
+served from this site, both cached by the browser). Titles stay in the
+browser, and matches are cosine text similarity, not a risk score. A separate
 **FLIGHTS** view plots every aircraft in the OpenSky Network global
 snapshot on a Mollweide map; `.github/workflows/flight-snapshot.yml` writes
 that snapshot to the orphan `flight-data` branch every 20 minutes (OpenSky
