@@ -232,20 +232,12 @@ export function SituationPane(props: SituationPaneProps) {
     if (seedId) restoreSeedFocus(seedId);
   };
 
-  // Bring a newly opened panel into view (narrow stacked layouts) and move
-  // keyboard focus into it. Phase changes keep focus in the panel when a
-  // button such as RETRY is replaced.
-  let wasActive = false;
-  createEffect(() => {
-    const active = similarity().phase !== 'idle';
-    if (active === wasActive) return;
-    wasActive = active;
-    if (!active) return;
-    queueMicrotask(() => {
-      panelRef?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      panelRef?.focus({ preventScroll: true });
-    });
-  });
+  // Bring a newly opened panel to the top of its scroll area and move
+  // keyboard focus into it. Re-align on each phase change: when the short
+  // loading panel grows into a tall match list, scroll anchoring can keep the
+  // panel bottom fixed and push the header and seed out of view. Phase
+  // changes also keep focus in the panel when a button such as RETRY is
+  // replaced.
   let lastPhase = similarity().phase;
   createEffect(() => {
     const phase = similarity().phase;
@@ -253,8 +245,29 @@ export function SituationPane(props: SituationPaneProps) {
     lastPhase = phase;
     if (phase === 'idle') return;
     queueMicrotask(() => {
-      if (!panelRef || panelRef.contains(document.activeElement)) return;
-      panelRef.focus({ preventScroll: true });
+      const panel = panelRef;
+      if (!panel) return;
+      panel.scrollIntoView({ block: 'start', inline: 'nearest' });
+      if (panel.contains(document.activeElement)) return;
+      panel.focus({ preventScroll: true });
+    });
+    if (phase === 'loading-model' || phase === 'embedding') return;
+    // After layout and scroll anchoring settle, keep the panel header in view.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const panel = panelRef;
+        if (!panel) return;
+        const rect = panel.getBoundingClientRect();
+        const scroller = panel.closest<HTMLElement>('.tab-content');
+        const scrollerRect = scroller?.getBoundingClientRect();
+        const scrolls = Boolean(
+          scroller && scrollerRect && scroller.scrollHeight > scroller.clientHeight + 1,
+        );
+        const top = scrolls && scrollerRect ? scrollerRect.top : 0;
+        if (rect.top < top + 4) {
+          panel.scrollIntoView({ block: 'start', inline: 'nearest' });
+        }
+      });
     });
   });
 
@@ -438,9 +451,7 @@ export function SituationPane(props: SituationPaneProps) {
               }}
             >
               <div class="pane-label-row">
-                <span class="section-label">
-                  LOCAL SIMILARITY · {SIMILARITY_MODEL_NAME.toUpperCase()}
-                </span>
+                <span class="section-label">LOCAL SIMILARITY</span>
                 <button type="button" class="mini-button" onClick={closeSimilarity}>
                   CLEAR
                 </button>
@@ -465,7 +476,7 @@ export function SituationPane(props: SituationPaneProps) {
                     />
                   </Show>
                 </div>
-                <div class="pane-source sit-sim-disclosure">
+                <div class="sit-sim-disclosure">
                   FIRST LOAD DOWNLOADS THE MODEL FILE (ABOUT 22 MB) FROM{' '}
                   {SIMILARITY_MODEL_HOST.toUpperCase()}. THE ONNX RUNTIME (ABOUT 27 MB) IS
                   SERVED FROM THIS SITE. BOTH ARE CACHED BY THE BROWSER. NO TITLE LEAVES THIS TAB.
@@ -478,14 +489,14 @@ export function SituationPane(props: SituationPaneProps) {
                     <div class="inline-error sit-sim-error" role="alert">
                       LOCAL MODEL ERROR: {state().message}
                     </div>
-                    <div class="pane-source sit-sim-disclosure">
+                    <div class="sit-sim-disclosure">
                       SOURCE ROWS ARE NOT AFFECTED. CHECK THAT THIS BROWSER CAN REACH{' '}
                       {SIMILARITY_MODEL_HOST.toUpperCase()}, THEN RETRY.
                     </div>
-                    <div class="local-picker-row">
+                    <div class="local-picker-row sit-sim-actions">
                       <button
                         type="button"
-                        class="mini-button"
+                        class="mini-button sit-sim-retry"
                         onClick={() => void local.start(state().seed)}
                       >
                         RETRY
@@ -501,17 +512,20 @@ export function SituationPane(props: SituationPaneProps) {
               <Show when={readySimilarity()}>
                 {(state) => (
                   <>
-                    <div class="pane-source sit-sim-meta" role="status">
-                      MODEL {SIMILARITY_MODEL_NAME} ({SIMILARITY_MODEL_LICENSE}) · COSINE ≥{' '}
-                      {SIMILARITY_THRESHOLD.toFixed(2)} · SEARCHED {state().searched} OF{' '}
-                      {state().eligibleTotal} TITLES
-                      {state().eligibleTotal > state().searched ? ' (NEWEST ROWS + SEED)' : ''} · SHOWING{' '}
-                      {state().matches.length} OF {state().totalMatches} MATCHES
-                    </div>
-                    <div class="pane-source sit-sim-meta">
-                      ELIGIBLE ROWS: {SIMILARITY_SOURCE_TEXT} · ENGLISH-TRAINED MODEL, OTHER
-                      LANGUAGES APPROXIMATE · TEXT SIMILARITY ONLY, NOT A RISK SCORE · SNAPSHOT AT
-                      CLICK TIME · SOURCE AND TIME SHOWN PER ROW
+                    <div class="sit-sim-meta" role="status">
+                      <span>
+                        MODEL {SIMILARITY_MODEL_NAME} ({SIMILARITY_MODEL_LICENSE}) · COSINE ≥{' '}
+                        {SIMILARITY_THRESHOLD.toFixed(2)} · SNAPSHOT AT CLICK TIME
+                      </span>
+                      <span>
+                        SEARCHED {state().searched} OF {state().eligibleTotal} TITLES
+                        {state().eligibleTotal > state().searched ? ' (NEWEST + SEED)' : ''}
+                      </span>
+                      <span class="sit-sim-meta-note">
+                        TEXT SIMILARITY ONLY, NOT A RISK SCORE. NO TITLE LEAVES THIS TAB.
+                        ENGLISH-TRAINED MODEL; OTHER LANGUAGES APPROXIMATE. ELIGIBLE ROWS:{' '}
+                        {SIMILARITY_SOURCE_TEXT}. SOURCE AND TIME SHOWN PER ROW.
+                      </span>
                     </div>
                     <Show
                       when={state().matches.length > 0}
@@ -539,9 +553,9 @@ export function SituationPane(props: SituationPaneProps) {
                         </For>
                       </ul>
                       <div class="sit-foot">
-                        <span class="pane-source">
-                          SHOWING {state().matches.length} OF {state().totalMatches} MATCHES · SORTED
-                          BY SIMILARITY · HIGHER SCORE MEANS MORE SIMILAR TEXT
+                        <span class="sit-sim-foot-note">
+                          SHOWING {state().matches.length} OF {state().totalMatches} MATCHES. SORTED BY
+                          SIMILARITY. HIGHER SCORE MEANS MORE SIMILAR TEXT.
                         </span>
                         <button type="button" class="mini-button" onClick={closeSimilarity}>
                           BACK TO LIST

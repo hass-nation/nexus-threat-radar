@@ -428,6 +428,30 @@ warning for the main bundle, the three.js chunk and the asset sizes.
   checks (the pre-rebase runs also showed the existing headless WebGL
   warning). The UI was checked as DOM text and computed styles only; layout,
   mobile view and visual styling were not viewed in this pass.
+- Visual review pass (2026-12-27, local headline similarity): the deployed
+  GitHub Pages site was opened in Chromium and the SIMILAR panel was viewed at
+  1440×900 and 390×844 in its loading, match, error and post-CLEAR focus
+  states (the error state used a browser route that blocks huggingface.co).
+  That review found clipped meta, disclosure and footer text (`white-space:
+  nowrap` came from `.pane-source`), a panel title and CLEAR button that
+  wrapped onto two lines, and a phone header that moved above the viewport
+  when the short loading panel grew into the match list. It also found 32 px
+  SIMILAR buttons and 9 px MATCH chips on touch screens. Fixes: the header is
+  one row (`LOCAL SIMILARITY` + CLEAR), the seed is boxed and the model name
+  moved to a wrapping meta block; prose uses sentences and wraps; the panel
+  aligns to the top of its scroll area on open and after each phase change,
+  with a post-layout check; the loading bar and meta layout were restyled;
+  MATCH chips are 10–10.5 px; and SIMILAR buttons are 40 px on coarse
+  pointers. The rebuilt base-path preview was re-checked at 1440×900,
+  390×844 and 360×740 with fresh browser profiles: loading progress was
+  visible on the first load; a news seed returned 3 matches (0.95, 0.68,
+  0.66) with no horizontal overflow; the panel header stayed visible on open;
+  keyboard and mouse CLEAR returned focus to the seed SIMILAR button when the
+  row was still in the refreshed list (focus ring visible after keyboard use;
+  otherwise the pane itself takes focus); the blocked-download state showed
+  `LOCAL MODEL ERROR: Failed to fetch` with RETRY and BACK TO LIST; and the
+  feature logged no console errors. `npx tsc --noEmit`, `npx vitest run`
+  (32 files, 347 tests) and the `VITE_BASE_PATH` build passed.
 - Feature pass (2026-12-23, country situation view and global timeline):
   `npm test` passes with 22 files, 267 tests; `VITE_LIVE_PUBLIC=1 npm run
   build` passes. This pass adds `lib/situation.ts`, `components/SituationPanes.tsx`,

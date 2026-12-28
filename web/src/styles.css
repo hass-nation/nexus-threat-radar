@@ -6135,85 +6135,179 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 9.5px;
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 10px;
   letter-spacing: 0.04em;
   touch-action: manipulation;
 }
 .sit-sim-panel {
   margin: 6px 0 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--accent-rgb), 0.32);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.02);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.06), rgba(255, 255, 255, 0.02));
+  scroll-margin-top: 10px;
+  scroll-margin-bottom: 12px;
 }
 .sit-sim-panel:focus-visible,
 .situation-pane:focus-visible {
   outline: 2px solid rgba(var(--accent-rgb), 0.8);
   outline-offset: 2px;
 }
+.sit-sim-panel .pane-label-row {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+.sit-sim-panel .section-label {
+  min-width: 0;
+  color: var(--green-soft);
+}
 .sit-sim-seed {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin: 6px 0 2px;
+  margin: 8px 0 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: rgba(148, 163, 184, 0.05);
 }
 .sit-sim-seed .cat-badge {
   flex: 0 0 auto;
   margin-top: 1px;
 }
+.sit-sim-seed .pane-source {
+  color: var(--dim);
+}
 .sit-sim-seed-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 .sit-sim-seed-title {
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .sit-sim-status {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
+  gap: 6px;
+  min-height: 28px;
+  margin-top: 8px;
   color: var(--green-soft);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
+  line-height: 1.45;
 }
 .sit-sim-progress {
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
-  height: 4px;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.18);
   accent-color: var(--green);
 }
-.sit-sim-disclosure,
-.sit-sim-meta {
-  display: block;
-  margin-top: 5px;
-  line-height: 1.5;
+.sit-sim-progress::-webkit-progress-bar {
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
 }
-.sit-sim-error {
-  margin-top: 5px;
+.sit-sim-progress::-webkit-progress-value {
+  background: var(--green);
+  border-radius: 999px;
+}
+.sit-sim-progress::-moz-progress-bar {
+  background: var(--green);
+  border-radius: 999px;
+}
+.sit-sim-disclosure {
+  display: block;
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.015em;
+  line-height: 1.5;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
+.sit-sim-meta {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: 10.5px;
+  letter-spacing: 0.015em;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sit-sim-meta-note {
+  margin-top: 2px;
+}
+.sit-sim-error {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.sit-sim-actions {
+  margin-top: 8px;
+}
+.sit-sim-retry {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--green-soft);
+}
 .sit-sim-score {
-  padding: 1px 5px;
+  padding: 2px 6px;
   border: 1px solid rgba(125, 211, 252, 0.4);
   border-radius: 999px;
   background: rgba(125, 211, 252, 0.08);
   color: var(--green-soft);
   font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
   white-space: nowrap;
+}
+.sit-sim-panel .sit-list {
+  margin-top: 6px;
+}
+.sit-sim-panel .sit-foot {
+  margin-top: 8px;
+}
+.sit-sim-foot-note {
+  flex: 1 1 180px;
+  color: var(--dim);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 860px) {
   .sit-sim-button {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: 36px;
+    padding: 6px 11px;
+    font-size: 11px;
+  }
+  .sit-sim-seed-title {
+    font-size: 12.5px;
+  }
+  .sit-sim-score {
     font-size: 10.5px;
+    padding: 2px 7px;
+  }
+}
+@media (pointer: coarse) {
+  .sit-sim-button {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 11.5px;
   }
 }
