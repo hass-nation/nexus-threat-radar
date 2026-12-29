@@ -1,8 +1,9 @@
 // Shared controller for the multi-API NEXUS terminal desk.
 //
-// Feeds load lazily on first open, refresh on per-source TTLs while the desk is
-// visible, keep the last good rows on a failed refresh, and stop polling when
-// the desk is closed. Lookups (IP / CVE / ticker) and text search run on demand.
+// Feeds load lazily on first open, refresh on per-source TTLs while the terminal
+// screen is open, keep the last good rows on a failed refresh, and stop polling
+// when the screen is left. Lookups (IP / CVE / ticker) and text search run on
+// demand.
 
 import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import {
@@ -139,7 +140,7 @@ export function createTerminalDesk(options: TerminalDeskOptions = {}) {
     await Promise.all(TERMINAL_SOURCE_KEYS.map((key) => refreshSource(key, force)));
   }
 
-  /** Start or stop polling; called when the overlay or docked tab opens/closes. */
+  /** Start or stop polling; called when the terminal screen opens or closes. */
   function setActive(value: boolean): void {
     if (active() === value) return;
     setActiveSignal(value);

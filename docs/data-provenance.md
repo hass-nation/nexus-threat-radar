@@ -178,16 +178,20 @@ good rows and says so; a failed first load shows the error with a retry button.
 | GitHub Advisory Database `api.github.com/advisories?type=reviewed&sort=published&direction=desc&per_page=50` | Browser (`cyber.ts`) | The 50 most recently published GitHub-reviewed advisories: GHSA ID, CVE when assigned, summary, severity (`critical`/`high`/`medium`/`low`, anything else `unknown`), ecosystems and package names, CVSS score and GitHub's EPSS value when present. Only `https://github.com/` links are rendered. Unauthenticated: 60 requests per hour per visitor IP; HTTP 403/429 is shown as rate limiting. | 2 days |
 | Tor Project Onionoo `onionoo.torproject.org/details?type=relay&running=true&fields=country,observed_bandwidth,flags` | Browser (`cyber.ts`) | Running relays counted per country (Tor's GeoIP placement), with exit relays (`Exit` flag) and summed observed bandwidth (bytes/s). Relays without a country (`xz` or missing) are counted separately, never assigned to a country. Relay location is where capacity is hosted, **not** where Tor users are. Freshness comes from `relays_published` (hourly consensus). | 6 hours |
 
-### 2.5 Multi-API terminal (TERMINAL tab and Y overlay, backend-free)
+### 2.5 Multi-API terminal screen (dedicated screen, backend-free)
 
-The TERMINAL tab (16th right-column tab, `?tab=terminal`, also in the command
-palette) and the full-screen terminal overlay (TopBar `TERMINAL` button, key
-`Y`, also in the palette) render one shared desk
-(`web/src/lib/createTerminalDesk.ts`, `web/src/components/TerminalPane.tsx`,
-`web/src/lib/terminal.ts`). Feeds load only while the overlay or docked tab is
-visible. A 5-second local check refreshes each source on its own TTL (15 s for
-ISS, 60 s for spot quotes and fees, 2–15 minutes for the rest); polling stops
-when both views are closed. A failed refresh keeps the last good rows and
+The terminal is its own screen (`?screen=terminal`; the legacy `?tab=terminal`
+opens the same screen). The TopBar `TERMINAL` button, key `Y` and the command
+palette open it, and it replaces the dashboard. Its BACK button, `Esc` and the
+browser Back button return to the dashboard with its previous tab, scroll
+position and selection kept. The screen renders one desk
+(`web/src/lib/createTerminalDesk.ts`, `web/src/components/TerminalScreen.tsx`,
+`web/src/lib/terminal.ts`). Opening it pushes one history entry, so browser
+Back and Forward move between the dashboard and the terminal. Feeds load only
+while the terminal screen is open. A 5-second local check refreshes each source
+on its own TTL (15 s for ISS, 60 s for spot quotes and fees, 2–15 minutes for
+the rest); polling stops when the screen is left. A failed refresh keeps the
+last good rows and
 shows `LAST GOOD · T-…` with the failed refresh noted inline; a failed first
 load shows the error with RETRY (`UNAVAILABLE`). A malformed non-empty
 provider payload is treated as a failed refresh, so it cannot replace

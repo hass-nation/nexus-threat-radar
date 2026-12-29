@@ -1,7 +1,7 @@
 /* ==========================================================================
-   NEXUS multi-API terminal (Y)
-   Full-screen terminal window and docked TERMINAL tab. Dense dark mono chrome,
-   amber command accents, cyan source badges. Loaded only while visible.
+   NEXUS multi-API terminal screen (Y, ?screen=terminal)
+   Dedicated full-viewport screen. Dense dark mono chrome, amber command
+   accents, cyan source badges. Feeds load only while this screen is open.
    ========================================================================== */
 .term-open-button {
   border-color: rgba(251, 191, 36, 0.45);
@@ -18,20 +18,19 @@
   color: #fde68a;
 }
 
-.terminal-overlay {
+.term-screen {
   position: fixed;
   inset: 0;
-  z-index: 280;
+  z-index: 200;
   display: flex;
   align-items: stretch;
   justify-content: center;
-  padding: 14px;
+  padding: 12px;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.08), transparent 55%),
-    rgba(3, 6, 10, 0.93);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  animation: backdrop-in 120ms ease-out;
+    radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.09), transparent 55%),
+    linear-gradient(180deg, #06090e, #04070b 60%, #030508);
+  color: var(--text);
+  font-family: var(--mono);
 }
 
 .terminal-window {
@@ -81,6 +80,7 @@
   line-height: 1.35;
 }
 .term-window-title {
+  margin: 0;
   color: #f8fafc;
   font-size: 14px;
   font-weight: 800;
@@ -152,17 +152,15 @@
 /* Desk shell -------------------------------------------------------------- */
 .term-desk {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   color: var(--text);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1.4;
-}
-.term-desk-overlay {
-  flex: 1 1 auto;
-  overflow: hidden;
 }
 
 .term-cmdbar {
@@ -234,15 +232,15 @@
   background: rgba(251, 191, 36, 0.22);
   color: #fff7e0;
 }
-.term-close-btn {
-  border-color: rgba(248, 113, 113, 0.42);
-  background: rgba(248, 113, 113, 0.1);
-  color: #fecaca;
+.term-back-btn {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
 }
-.term-close-btn:hover {
-  border-color: var(--red);
-  background: rgba(248, 113, 113, 0.2);
-  color: #fff1f2;
+.term-back-btn:hover {
+  border-color: var(--amber);
+  background: rgba(251, 191, 36, 0.22);
+  color: #fff7e0;
 }
 .term-cmd-btn kbd,
 .term-open-btn kbd {
@@ -332,7 +330,7 @@
   padding: 8px 0 0;
   min-width: 0;
 }
-.term-desk-overlay .term-grid-wrap {
+.term-desk > .term-grid-wrap {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -382,7 +380,7 @@
   background: var(--amber);
   box-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
 }
-.term-panel-name h3 {
+.term-panel-name h2 {
   margin: 0;
   overflow: hidden;
   color: #f1f5f9;
@@ -1270,82 +1268,7 @@ a.term-row-title:hover {
   margin-top: 0;
 }
 
-/* Docked pane ------------------------------------------------------------- */
-.term-pane {
-  gap: 6px;
-  min-width: 0;
-}
-.term-dock-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 7px 8px;
-  border: 1px solid rgba(56, 189, 248, 0.2);
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.06), rgba(6, 10, 16, 0.5));
-}
-.term-dock-head .pane-note {
-  margin-top: 2px;
-  font-size: 9.5px;
-  line-height: 1.5;
-}
-.term-open-btn.mini-button {
-  align-self: flex-start;
-  padding: 5px 8px;
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(251, 191, 36, 0.1);
-  color: #fde68a;
-  font-size: 9px;
-  letter-spacing: 0.05em;
-}
-.term-open-btn.mini-button:hover:not(:disabled) {
-  border-color: var(--amber);
-  background: rgba(251, 191, 36, 0.2);
-  color: #fff7e0;
-}
-.term-pane .term-desk {
-  gap: 0;
-}
-.term-pane .term-cmdbar {
-  flex-wrap: nowrap;
-  gap: 4px;
-  padding: 6px 0 5px;
-  border-top: 1px solid var(--line-soft);
-  border-bottom: 1px solid var(--line-soft);
-  background: transparent;
-}
-.term-pane .term-cmd-input {
-  flex-basis: 60px;
-  padding: 6px 6px;
-  font-size: 11px;
-}
-.term-pane .term-cmd-go,
-.term-pane .term-cmd-btn {
-  padding: 5px 6px;
-  font-size: 8.5px;
-  letter-spacing: 0.04em;
-}
-.term-pane .term-prompt {
-  font-size: 15px;
-}
-.term-pane .term-cmd-meta {
-  padding: 4px 0 5px;
-  font-size: 8px;
-}
-.term-pane .term-tape-wrap {
-  margin: 0 -1px;
-}
-.term-pane .term-tape-cell {
-  padding: 6px 10px;
-}
-.term-pane .term-grid-wrap {
-  padding: 7px 0 0;
-}
-.term-pane .term-grid {
-  columns: 1;
-}
-.term-pane .term-panel {
-  margin-bottom: 7px;
-}
+/* Desk footer ------------------------------------------------------------- */
 .term-desk-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1360,18 +1283,13 @@ a.term-row-title:hover {
   letter-spacing: 0.045em;
   line-height: 1.45;
 }
-.term-pane .term-desk-foot {
-  padding: 6px 0 0;
-  background: transparent;
-}
 
-.terminal-window button:focus-visible,
-.term-pane button:focus-visible,
-.term-pane input:focus-visible {
+.term-screen button:focus-visible,
+.term-screen input:focus-visible {
   outline: 1px solid var(--amber);
   outline-offset: 1px;
 }
-.terminal-window .term-cmd-input:focus-visible {
+.term-screen .term-cmd-input:focus-visible {
   outline: none;
 }
 
@@ -1398,7 +1316,7 @@ a.term-row-title:hover {
   }
 }
 @media (max-width: 760px) {
-  .terminal-overlay {
+  .term-screen {
     padding: 0;
   }
   .terminal-window {
@@ -1453,7 +1371,6 @@ a.term-row-title:hover {
   .term-cmd-go,
   .term-cmd-btn,
   .term-quick.mini-button,
-  .term-open-btn.mini-button,
   .term-empty .mini-button {
     min-height: 34px;
   }
@@ -1466,7 +1383,6 @@ a.term-row-title:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .terminal-overlay,
   .term-live-dot {
     animation: none;
   }

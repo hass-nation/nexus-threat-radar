@@ -6,7 +6,7 @@ import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
 import { GlobeViewport } from './components/GlobeViewport';
 import { HelpOverlay } from './components/HelpOverlay';
-import { TerminalOverlay } from './components/TerminalPane';
+import { TerminalScreen } from './components/TerminalScreen';
 import { MarketTicker } from './components/MarketTicker';
 import {
   IntelligencePanel,
@@ -66,7 +66,16 @@ import {
   matchQuakes,
   searchableCountries,
 } from './lib/search';
-import { buildUrlSearch, parseUrlState, type UrlGlobeView, type UrlStateInput, type ViewMode } from './lib/urlState';
+import {
+  buildUrlSearch,
+  isTerminalHistoryEntry,
+  parseUrlState,
+  screenFromSearch,
+  type Screen,
+  type UrlGlobeView,
+  type UrlStateInput,
+  type ViewMode,
+} from './lib/urlState';
 import {
   MAX_WATCHLIST,
   loadLastVisit,
@@ -255,7 +264,10 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = createSignal(false);
   const [helpOpen, setHelpOpen] = createSignal(false);
   const [sqlOpen, setSqlOpen] = createSignal(false);
-  const [terminalOpen, setTerminalOpen] = createSignal(false);
+  /* Top-level screen: the dashboard, or the dedicated multi-API terminal (?screen=terminal). */
+  const [screen, setScreen] = createSignal<Screen>(
+    screenFromSearch(typeof window !== 'undefined' ? window.location.search : ''),
+  );
   const [ops, setOps] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
 
@@ -284,12 +296,15 @@ export function App() {
   let replayRequest = 0;
   let flightsRequest = 0;
   let weatherRequest = 0;
+  let savedWindowScroll = 0;
+  let savedColumnScroll: Array<[string, number]> = [];
+  let terminalLeaving = false;
   const weatherCache = new Map<
     string,
     { at: number; result: MarketSourceResult<CountryWeather> }
   >();
 
-  /* Multi-API terminal desk: feeds load only while the overlay or docked tab is visible. */
+  /* Multi-API terminal desk: feeds load only while the terminal screen is open. */
   const terminalDesk = createTerminalDesk();
 
   /* ---------------------------------------------------------------- */
@@ -333,7 +348,7 @@ export function App() {
   );
 
   createEffect(() => {
-    terminalDesk.setActive(terminalOpen() || rightTab() === 'terminal');
+    terminalDesk.setActive(screen() === 'terminal');
   });
 
   /** Everything the URL encodes; defaults are omitted inside buildUrlSearch. */
@@ -341,6 +356,7 @@ export function App() {
     return {
       country: selectedCountry(),
       tab: rightTab() === 'ddos' ? null : rightTab(),
+      screen: screen() === 'terminal' ? 'terminal' : null,
       view: viewMode() === 'map' ? null : viewMode(),
       chokepoints: showChokepoints() ? null : false,
       quakes: showQuakes() ? null : false,
@@ -359,10 +375,19 @@ export function App() {
     if (typeof window === 'undefined') return;
     const search = buildUrlSearch(currentUrlState(), window.location.search);
     try {
-      window.history.replaceState(null, '', `${window.location.pathname}${search}${window.location.hash}`);
+      // Keep any history state (the terminal entry marker) on the current entry.
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
     } catch {
       // URL sync is best-effort (for example in sandboxed frames).
     }
+  });
+
+  createEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title =
+      screen() === 'terminal'
+        ? 'NEXUS // MULTI-API TERMINAL'
+        : 'NEXUS // GLOBAL CYBER THREAT INTELLIGENCE';
   });
 
   const usingReplay = createMemo(() => replayActive() && replayFrames().length > 0);
@@ -811,7 +836,7 @@ export function App() {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts' && rightTab() !== 'terminal') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
@@ -1045,7 +1070,6 @@ export function App() {
     }
     setHelpOpen(false);
     setSqlOpen(false);
-    setTerminalOpen(false);
     setPaletteOpen(true);
   }
 
@@ -1056,22 +1080,98 @@ export function App() {
     }
     setPaletteOpen(false);
     setSqlOpen(false);
-    setTerminalOpen(false);
     setHelpOpen(true);
   }
 
   function openSql(): void {
     setPaletteOpen(false);
     setHelpOpen(false);
-    setTerminalOpen(false);
     setSqlOpen(true);
   }
 
+  const DASHBOARD_SCROLL_AREAS = ['.col-left', '.col-center', '.tab-content'] as const;
+
+  /** Save the dashboard scroll offsets before the terminal screen replaces it. */
+  function saveDashboardScroll(): void {
+    if (typeof window === 'undefined') return;
+    savedWindowScroll = window.scrollY;
+    savedColumnScroll = [];
+    for (const selector of DASHBOARD_SCROLL_AREAS) {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element) savedColumnScroll.push([selector, element.scrollTop]);
+    }
+  }
+
+  /** Put the dashboard back where it was when the terminal screen closes. */
+  function restoreDashboardScroll(): void {
+    if (typeof window === 'undefined') return;
+    for (const [selector, top] of savedColumnScroll) {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element) element.scrollTop = top;
+    }
+    window.scrollTo({ top: savedWindowScroll, left: 0, behavior: 'auto' });
+  }
+
+  /** Open the dedicated terminal screen. It gets its own history entry. */
   function openTerminal(): void {
+    if (screen() === 'terminal') return;
+    terminalLeaving = false;
     setPaletteOpen(false);
     setHelpOpen(false);
     setSqlOpen(false);
-    setTerminalOpen(true);
+    saveDashboardScroll();
+    try {
+      if (typeof window !== 'undefined') {
+        const search = buildUrlSearch(
+          { ...currentUrlState(), screen: 'terminal' },
+          window.location.search,
+        );
+        window.history.pushState(
+          { nexusScreen: 'terminal' },
+          '',
+          `${window.location.pathname}${search}${window.location.hash}`,
+        );
+      }
+    } catch {
+      // History entries are best-effort (for example in sandboxed frames).
+    }
+    setScreen('terminal');
+  }
+
+  /** Leave the terminal screen. A pushed entry is popped so browser Back/Forward stay in sync. */
+  function closeTerminal(): void {
+    if (screen() !== 'terminal' || terminalLeaving) return;
+    try {
+      if (typeof window !== 'undefined' && isTerminalHistoryEntry(window.history.state)) {
+        // Guard against a second BACK click or Esc keydown before popstate
+        // arrives: two history.back() calls would leave the site.
+        terminalLeaving = true;
+        window.history.back();
+        // If the browser never delivers popstate, still show the dashboard.
+        window.setTimeout(() => {
+          if (terminalLeaving && screen() === 'terminal') {
+            terminalLeaving = false;
+            setScreen('dashboard');
+          }
+        }, 600);
+        return;
+      }
+    } catch {
+      // Fall through to the in-app screen switch.
+    }
+    setScreen('dashboard');
+  }
+
+  /** Keep the screen in sync with browser Back/Forward between the dashboard and terminal. */
+  function handlePopState(): void {
+    if (typeof window === 'undefined') return;
+    terminalLeaving = false;
+    const next = screenFromSearch(window.location.search);
+    if (next === screen()) return;
+    setPaletteOpen(false);
+    setHelpOpen(false);
+    setSqlOpen(false);
+    setScreen(next);
   }
 
   function focusGlobe(): void {
@@ -1163,6 +1263,12 @@ export function App() {
     const lower = key.toLowerCase();
     const modifier = event.ctrlKey || event.metaKey;
 
+    if (screen() === 'terminal') {
+      // The terminal screen owns the keyboard; Esc is the only global shortcut.
+      if (key === 'Escape' && !event.repeat) closeTerminal();
+      return;
+    }
+
     if (modifier && lower === 'k') {
       event.preventDefault();
       togglePalette();
@@ -1185,17 +1291,13 @@ export function App() {
         setSqlOpen(false);
         return;
       }
-      if (terminalOpen()) {
-        setTerminalOpen(false);
-        return;
-      }
       if (typing) return;
       if (selectedCountry()) clearCountry();
       return;
     }
 
     if (typing) return;
-    if (paletteOpen() || helpOpen() || sqlOpen() || terminalOpen()) return;
+    if (paletteOpen() || helpOpen() || sqlOpen()) return;
     if (event.repeat && key !== '[' && key !== ']') return;
 
     if (key === ' ') {
@@ -1548,17 +1650,10 @@ export function App() {
       {
         id: 'open-terminal',
         group: 'NAVIGATE',
-        label: 'Open NEXUS terminal (multi-API desk)',
+        label: 'Open the NEXUS terminal screen (multi-API desk)',
         hint: 'Y',
         keywords: 'terminal bloomberg desk multi api crypto macro cve ip ticker metals polymarket space grid fear greed',
         run: openTerminal,
-      },
-      {
-        id: 'tab-terminal',
-        group: 'NAVIGATE',
-        label: 'Dock terminal in intelligence panel',
-        keywords: 'terminal dock panel multi api feeds desk',
-        run: () => showTab('terminal'),
       },
       {
         id: 'toggle-chokepoints',
@@ -1727,11 +1822,31 @@ export function App() {
     }),
   );
 
+  // Smooth wheel scrolling belongs to the dashboard screen: rebuild Lenis when
+  // the dashboard mounts again after a terminal visit.
+  createEffect(
+    on(screen, (value) => {
+      stopSmoothScroll?.();
+      stopSmoothScroll = undefined;
+      if (value === 'dashboard') stopSmoothScroll = setupSmoothScroll();
+    }),
+  );
+
+  // Put the dashboard back where it was when the terminal screen closes.
+  createEffect(
+    on(screen, (value, previous) => {
+      if (value !== 'dashboard' || previous !== 'terminal' || typeof window === 'undefined') return;
+      window.requestAnimationFrame(() => {
+        restoreDashboardScroll();
+        document.querySelector<HTMLButtonElement>('.term-open-button')?.focus({ preventScroll: true });
+      });
+    }),
+  );
+
   /* ---------------------------------------------------------------- */
   /* Lifecycle                                                         */
   /* ---------------------------------------------------------------- */
   onMount(() => {
-    stopSmoothScroll = setupSmoothScroll();
     stopVanta = startVantaBackground(vantaHost);
     stopBoot = animateBoot(document.querySelector('.app') ?? document.body);
 
@@ -1758,6 +1873,7 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('pagehide', persistLastVisit);
+    window.addEventListener('popstate', handlePopState);
     document.addEventListener('fullscreenchange', onFullscreenChange);
 
     streamClient = new StreamClient({
@@ -1832,6 +1948,7 @@ export function App() {
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('pagehide', persistLastVisit);
+    window.removeEventListener('popstate', handlePopState);
     persistLastVisit();
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     streamClient?.close();
@@ -1854,341 +1971,336 @@ export function App() {
         'is-synthetic': syntheticActive() || benchmarkRunning(),
       }}
     >
-      <a class="skip-link" href="#main-workspace">Skip to main content</a>
-
       <div class="vanta-bg" ref={vantaHost} aria-hidden="true" />
 
       <div class="crt-overlay" aria-hidden="true" />
 
-      <TopBar
-        nowMs={nowMs()}
-        stateLabel={stateDescriptor().label}
-        stateTone={stateDescriptor().tone}
-        freshness={ageOrDash(overview()?.feed.last_fetched_at)}
-        replay={usingReplay()}
-        synthetic={syntheticActive() || benchmarkRunning()}
-        ops={ops()}
-        streamLabel={transportLabel(streamStatus())}
-        streamState={streamStatus().state}
-        healthClickhouse={health()?.dependencies.clickhouse}
-        healthNats={health()?.dependencies.nats}
-        onOpenPalette={togglePalette}
-        onOpenTerminal={openTerminal}
-        onToggleFullscreen={toggleFullscreen}
-        onOpenHelp={toggleHelp}
-      />
-
-      <Show when={syntheticActive() || benchmarkRunning()}>
-        <div class="synthetic-rail" role="alert">
-          <span class="synthetic-warning" aria-hidden="true">
-            ▲
-          </span>
-          SYNTHETIC BENCHMARK — NOT TELEMETRY
-          <span class="synthetic-rail-note">PROCEDURAL GPU PRIMITIVES ONLY · NEVER WRITTEN TO CLICKHOUSE OR NATS</span>
-          <Show when={benchmarkRunning()}>
-            <span class="synthetic-running">MEASURING…</span>
-          </Show>
-        </div>
+      <Show when={screen() === 'terminal'}>
+        <TerminalScreen desk={terminalDesk} market={market()} nowMs={nowMs()} onBack={closeTerminal} />
       </Show>
 
-      <Show when={STATIC_DEMO}>
-        <div class="synthetic-rail" role="alert">
-          <span class="synthetic-warning" aria-hidden="true">
-            ▲
-          </span>
-          SYNTHETIC DEMO SNAPSHOT — NOT LIVE TELEMETRY
-          <span class="synthetic-rail-note">
-            CAPTURED FROM THE LABELLED FIXTURE PIPELINE · NO GATEWAY RUNS ON THIS STATIC SITE · TIMESTAMPS SHIFTED TO PAGE LOAD
-          </span>
-        </div>
-      </Show>
+      <Show when={screen() === 'dashboard'}>
+        <a class="skip-link" href="#main-workspace">Skip to main content</a>
 
-      <main class="workspace" id="main-workspace">
-        <aside class="col-left" aria-label="Alert rules, replay and watchlist">
-          <AlertPanel
-            rules={alertRules()}
-            alerts={alertEvaluation().alerts}
-            presets={allPresets()}
-            engineLabel={alertEngineLabel()}
-            baselineCount={alertEvaluation().baselines.length}
-            seriesCount={overview()?.series.length ?? 0}
-            nowMs={alertNow()}
-            replayContext={usingReplay()}
-            wasmError={wasmError()}
-            onChange={updateRules}
-            onApplyPreset={applyAlertPreset}
-            onSavePreset={saveAlertPreset}
-            onDeletePreset={removeAlertPreset}
-          />
+        <TopBar
+          nowMs={nowMs()}
+          stateLabel={stateDescriptor().label}
+          stateTone={stateDescriptor().tone}
+          freshness={ageOrDash(overview()?.feed.last_fetched_at)}
+          replay={usingReplay()}
+          synthetic={syntheticActive() || benchmarkRunning()}
+          ops={ops()}
+          streamLabel={transportLabel(streamStatus())}
+          streamState={streamStatus().state}
+          healthClickhouse={health()?.dependencies.clickhouse}
+          healthNats={health()?.dependencies.nats}
+          onOpenPalette={togglePalette}
+          onOpenTerminal={openTerminal}
+          onToggleFullscreen={toggleFullscreen}
+          onOpenHelp={toggleHelp}
+        />
 
-          <ReplayPanel
-            active={replayActive()}
-            loading={replayLoading()}
-            playing={replayPlaying()}
-            error={replayError()}
-            frameCount={replayFrames().length}
-            cursor={replayCursor()}
-            frameFetchedAt={replayFrame()?.fetched_at ?? null}
-            frameObservedAt={replayFrame()?.observed_at ?? null}
-            firstFetchedAt={replayFrames()[0]?.fetched_at ?? null}
-            lastFetchedAt={replayFrames()[replayFrames().length - 1]?.fetched_at ?? null}
-            onToggle={toggleReplay}
-            onPlayToggle={toggleReplayPlay}
-            onStep={stepReplay}
-            onCursor={setReplayIndex}
-          />
+        <Show when={syntheticActive() || benchmarkRunning()}>
+          <div class="synthetic-rail" role="alert">
+            <span class="synthetic-warning" aria-hidden="true">
+              ▲
+            </span>
+            SYNTHETIC BENCHMARK — NOT TELEMETRY
+            <span class="synthetic-rail-note">PROCEDURAL GPU PRIMITIVES ONLY · NEVER WRITTEN TO CLICKHOUSE OR NATS</span>
+            <Show when={benchmarkRunning()}>
+              <span class="synthetic-running">MEASURING…</span>
+            </Show>
+          </div>
+        </Show>
 
-          <WatchlistPanel
-            countries={searchableCountries()}
-            watchlist={watchlist()}
-            lastVisit={lastVisit()}
-            snapshot={marketSnapshot()}
-            selectedCountry={selectedCountry()}
-            onSelect={selectWatchedCountry}
-            onToggle={toggleWatch}
-          />
-        </aside>
+        <Show when={STATIC_DEMO}>
+          <div class="synthetic-rail" role="alert">
+            <span class="synthetic-warning" aria-hidden="true">
+              ▲
+            </span>
+            SYNTHETIC DEMO SNAPSHOT — NOT LIVE TELEMETRY
+            <span class="synthetic-rail-note">
+              CAPTURED FROM THE LABELLED FIXTURE PIPELINE · NO GATEWAY RUNS ON THIS STATIC SITE · TIMESTAMPS SHIFTED TO PAGE LOAD
+            </span>
+          </div>
+        </Show>
 
-        <section class="col-center" aria-label="Global observatory" tabindex="0">
-          <GlobeViewport
-            overview={overview()}
-            dataState={effectiveDataState()}
-            usingReplay={usingReplay()}
-            syntheticActive={syntheticActive()}
-            benchmarkRunning={benchmarkRunning()}
-            syntheticPrimitives={syntheticPrimitives()}
-            benchmarkResult={benchmarkResult()}
-            benchmarkError={benchmarkError()}
-            gatewayError={gatewayError()}
-            chokepoints={marketChokepoints()}
-            quakes={marketQuakes()}
-            localNewsCounts={localNewsCounts()}
-            showChokepoints={showChokepoints()}
-            onToggleChokepoints={() => setShowChokepoints((value) => !value)}
-            quakesLayer={showQuakes()}
-            onToggleQuakes={() => setShowQuakes((value) => !value)}
-            vessels={marketVessels()}
-            showVessels={showVessels()}
-            onToggleVessels={() => setShowVessels((value) => !value)}
-            selectedVessel={selectedVessel()}
-            onSelectVessel={handleSelectVessel}
-            hazards={hazardDisasters()}
-            naturalEvents={hazardEvents()}
-            showHazards={showHazards()}
-            onToggleHazards={() => setShowHazards((value) => !value)}
-            flights={flights()}
-            flightsLoading={flightsLoading()}
-            nowMs={nowMs()}
-            onFlightsRetry={() => void refreshFlights()}
-            viewMode={viewMode()}
-            onViewMode={setViewMode}
-            initialMapView={mapView()}
-            onMapViewChange={setMapView}
-            initialGlobeView={globeView()}
-            onGlobeViewChange={setGlobeView}
-            selectedChokepoint={selectedChokepoint()}
-            onSelectChokepoint={handleSelectChokepoint}
-            onSelectQuake={handleSelectQuake}
-            selectedCountry={selectedCountry()}
-            onSelectCountry={handleGlobeSelect}
-            onReady={(renderer) => {
-              rendererRef = renderer;
-            }}
-            onStats={(stats) => {
-              setGpuStats(stats);
-              if (stats) setGpuError(null);
-            }}
-            onError={(message) => setGpuError(message)}
-            onExitSynthetic={exitSynthetic}
-            onDismissBenchmarkError={() => setBenchmarkError(null)}
-          />
+        <main class="workspace" id="main-workspace">
+          <aside class="col-left" aria-label="Alert rules, replay and watchlist">
+            <AlertPanel
+              rules={alertRules()}
+              alerts={alertEvaluation().alerts}
+              presets={allPresets()}
+              engineLabel={alertEngineLabel()}
+              baselineCount={alertEvaluation().baselines.length}
+              seriesCount={overview()?.series.length ?? 0}
+              nowMs={alertNow()}
+              replayContext={usingReplay()}
+              wasmError={wasmError()}
+              onChange={updateRules}
+              onApplyPreset={applyAlertPreset}
+              onSavePreset={saveAlertPreset}
+              onDeletePreset={removeAlertPreset}
+            />
 
-          <MarketTicker market={market()} nowMs={nowMs()} loading={marketLoading()} />
+            <ReplayPanel
+              active={replayActive()}
+              loading={replayLoading()}
+              playing={replayPlaying()}
+              error={replayError()}
+              frameCount={replayFrames().length}
+              cursor={replayCursor()}
+              frameFetchedAt={replayFrame()?.fetched_at ?? null}
+              frameObservedAt={replayFrame()?.observed_at ?? null}
+              firstFetchedAt={replayFrames()[0]?.fetched_at ?? null}
+              lastFetchedAt={replayFrames()[replayFrames().length - 1]?.fetched_at ?? null}
+              onToggle={toggleReplay}
+              onPlayToggle={toggleReplayPlay}
+              onStep={stepReplay}
+              onCursor={setReplayIndex}
+            />
 
-          <NowStrip
-            overview={overview()}
-            market={market()}
-            hazards={hazards()}
-            space={space()}
-            watchlist={watchlist()}
-            lastVisit={lastVisit()}
-          />
+            <WatchlistPanel
+              countries={searchableCountries()}
+              watchlist={watchlist()}
+              lastVisit={lastVisit()}
+              snapshot={marketSnapshot()}
+              selectedCountry={selectedCountry()}
+              onSelect={selectWatchedCountry}
+              onToggle={toggleWatch}
+            />
+          </aside>
 
-          <section class="center-metrics" aria-label="Current buffer summary">
-            <div class="metric-cell">
-              <span class="metric-key">BUFFER</span>
-              <span class={`metric-val tone-${stateDescriptor().tone}`}>{stateDescriptor().label}</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">LAST FETCH</span>
-              <span class="metric-val">{ageOrDash(overview()?.feed.last_fetched_at)}</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">OBSERVED</span>
-              <span class="metric-val">
-                {overview()?.feed.latest_observation_at ? fmtUtcCompact(overview()!.feed.latest_observation_at!) : '—'}
-              </span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">BUFFER ROWS</span>
-              <span class="metric-val">{bufferRows().toLocaleString('en-US')}</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">ANOMALIES</span>
-              <span class="metric-val" classList={{ 'tone-red': (overview()?.anomalies.length ?? 0) > 0 }}>
-                {overview()?.anomalies.length ?? 0}
-              </span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">ALERT ENGINE</span>
-              <span class="metric-val" classList={{ 'tone-green': alertEngineLabel().startsWith('WASM') }}>{alertEngineLabel()}</span>
-            </div>
-            <div class="metric-cell">
-              <span class="metric-key">SELECTED</span>
-              <span class="metric-val" classList={{ 'tone-amber': Boolean(selectedCountry()) }}>
-                {selectedCountry() ?? '—'}
-              </span>
-            </div>
+          <section class="col-center" aria-label="Global observatory" tabindex="0">
+            <GlobeViewport
+              overview={overview()}
+              dataState={effectiveDataState()}
+              usingReplay={usingReplay()}
+              syntheticActive={syntheticActive()}
+              benchmarkRunning={benchmarkRunning()}
+              syntheticPrimitives={syntheticPrimitives()}
+              benchmarkResult={benchmarkResult()}
+              benchmarkError={benchmarkError()}
+              gatewayError={gatewayError()}
+              chokepoints={marketChokepoints()}
+              quakes={marketQuakes()}
+              localNewsCounts={localNewsCounts()}
+              showChokepoints={showChokepoints()}
+              onToggleChokepoints={() => setShowChokepoints((value) => !value)}
+              quakesLayer={showQuakes()}
+              onToggleQuakes={() => setShowQuakes((value) => !value)}
+              vessels={marketVessels()}
+              showVessels={showVessels()}
+              onToggleVessels={() => setShowVessels((value) => !value)}
+              selectedVessel={selectedVessel()}
+              onSelectVessel={handleSelectVessel}
+              hazards={hazardDisasters()}
+              naturalEvents={hazardEvents()}
+              showHazards={showHazards()}
+              onToggleHazards={() => setShowHazards((value) => !value)}
+              flights={flights()}
+              flightsLoading={flightsLoading()}
+              nowMs={nowMs()}
+              onFlightsRetry={() => void refreshFlights()}
+              viewMode={viewMode()}
+              onViewMode={setViewMode}
+              initialMapView={mapView()}
+              onMapViewChange={setMapView}
+              initialGlobeView={globeView()}
+              onGlobeViewChange={setGlobeView}
+              selectedChokepoint={selectedChokepoint()}
+              onSelectChokepoint={handleSelectChokepoint}
+              onSelectQuake={handleSelectQuake}
+              selectedCountry={selectedCountry()}
+              onSelectCountry={handleGlobeSelect}
+              onReady={(renderer) => {
+                rendererRef = renderer;
+              }}
+              onStats={(stats) => {
+                setGpuStats(stats);
+                if (stats) setGpuError(null);
+              }}
+              onError={(message) => setGpuError(message)}
+              onExitSynthetic={exitSynthetic}
+              onDismissBenchmarkError={() => setBenchmarkError(null)}
+            />
+
+            <MarketTicker market={market()} nowMs={nowMs()} loading={marketLoading()} />
+
+            <NowStrip
+              overview={overview()}
+              market={market()}
+              hazards={hazards()}
+              space={space()}
+              watchlist={watchlist()}
+              lastVisit={lastVisit()}
+            />
+
+            <section class="center-metrics" aria-label="Current buffer summary">
+              <div class="metric-cell">
+                <span class="metric-key">BUFFER</span>
+                <span class={`metric-val tone-${stateDescriptor().tone}`}>{stateDescriptor().label}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">LAST FETCH</span>
+                <span class="metric-val">{ageOrDash(overview()?.feed.last_fetched_at)}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">OBSERVED</span>
+                <span class="metric-val">
+                  {overview()?.feed.latest_observation_at ? fmtUtcCompact(overview()!.feed.latest_observation_at!) : '—'}
+                </span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">BUFFER ROWS</span>
+                <span class="metric-val">{bufferRows().toLocaleString('en-US')}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">ANOMALIES</span>
+                <span class="metric-val" classList={{ 'tone-red': (overview()?.anomalies.length ?? 0) > 0 }}>
+                  {overview()?.anomalies.length ?? 0}
+                </span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">ALERT ENGINE</span>
+                <span class="metric-val" classList={{ 'tone-green': alertEngineLabel().startsWith('WASM') }}>{alertEngineLabel()}</span>
+              </div>
+              <div class="metric-cell">
+                <span class="metric-key">SELECTED</span>
+                <span class="metric-val" classList={{ 'tone-amber': Boolean(selectedCountry()) }}>
+                  {selectedCountry() ?? '—'}
+                </span>
+              </div>
+            </section>
+
+            <section class="panel charts-panel" aria-label="Layer trend charts">
+              <header class="panel-head">
+                <div>
+                  <div class="panel-kicker">SIGNAL ANALYSIS</div>
+                  <h2 class="panel-title">LAYER TRENDS</h2>
+                </div>
+                <span class="mini-chip tone-green">{LIVE_PUBLIC ? 'PUBLIC APIS · LIVE' : 'LIVE FEEDS · AGG'}</span>
+              </header>
+              <div class="charts-stack">
+                <For each={LIVE_PUBLIC ? LIVE_SERIES_KEY_ORDER : chartKeys()}>
+                  {(key, index) => (
+                    <ChartCard
+                      index={index()}
+                      seriesKey={key}
+                      accent={SERIES_META[key]?.accent ?? LIVE_SERIES_META[key]?.accent ?? 'green'}
+                      series={seriesFor(key)}
+                      anomalies={overview()?.anomalies ?? []}
+                      nowMs={nowMs()}
+                      replay={usingReplay()}
+                    />
+                  )}
+                </For>
+              </div>
+              <div class="truth-note">
+                {LIVE_PUBLIC
+                  ? 'LIVE PUBLIC-API DATA (IODA + RIPE RIS) · SOURCES SHOWN PER PANEL · EMPTY PANELS MEAN NO VALIDATED DATA'
+                  : 'LIVE AGGREGATE PUBLIC THREAT TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA'}
+              </div>
+            </section>
           </section>
 
-          <section class="panel charts-panel" aria-label="Layer trend charts">
-            <header class="panel-head">
-              <div>
-                <div class="panel-kicker">SIGNAL ANALYSIS</div>
-                <h2 class="panel-title">LAYER TRENDS</h2>
+          <aside class="col-right" aria-label="Intelligence feeds and country profile">
+            <IntelligencePanel
+              tab={rightTab()}
+              monitor={intelligenceMonitor}
+              onTab={setRightTab}
+              overview={overview()}
+              nowMs={alertNow()}
+              usingReplay={usingReplay()}
+              selectedCountry={selectedCountry()}
+              onSelectCountry={handleRankSelect}
+              onLocateCountry={locateCountry}
+              ddosLayer={ddosLayer()}
+              onDdosLayer={setDdosLayer}
+              ddosDirection={ddosDirection()}
+              onDdosDirection={setDdosDirection}
+              market={market()}
+              marketLoading={marketLoading()}
+              marketError={marketError()}
+              onMarketRetry={() => void refreshMarket(true)}
+              selectedChokepoint={selectedChokepoint()}
+              onSelectChokepoint={handleSelectChokepoint}
+              selectedVessel={selectedVessel()}
+              onSelectVessel={handleSelectVessel}
+              hazards={hazards()}
+              hazardsLoading={hazardsLoading()}
+              onHazardsRetry={() => void refreshHazards()}
+              cyber={cyber()}
+              cyberLoading={cyberLoading()}
+              onCyberRetry={() => void refreshCyber()}
+              space={space()}
+              spaceLoading={spaceLoading()}
+              onSpaceRetry={() => void refreshSpace()}
+              countryWeather={selectedCountryWeather()}
+              countryWeatherLoading={selectedCountryWeatherLoading()}
+              watchlist={watchlist()}
+              onToggleWatch={toggleWatch}
+              lastVisit={lastVisit()}
+              compareCountry={compareCountry()}
+              onCompareCountry={setCompareCountry}
+              newsQuery={newsQuery()}
+              onNewsQuery={setNewsQuery}
+              newsSource={newsSource()}
+              onNewsSource={setNewsSource}
+              history={history()}
+              historyLoading={historyLoading()}
+              onHistoryRetry={() => void refreshHistory()}
+            />
+          </aside>
+        </main>
+
+        <StreamStrip
+          streamStatus={streamStatus()}
+          framesReceived={framesReceived()}
+          framesRejected={framesRejected()}
+          framesPerMinute={framesPerMinute()}
+          lastFrame={lastFrame()}
+          recent={recentDiag()}
+          wasmState={wasmState()}
+          wasmError={wasmError()}
+          duckStatus={duckStatus()}
+          duckMessage={duckMessage()}
+          gpuStats={gpuStats()}
+          gpuError={gpuError()}
+          nowMs={nowMs()}
+        />
+
+        <CommandPalette
+          open={paletteOpen()}
+          actions={paletteActions()}
+          search={globalSearchActions}
+          onClose={() => setPaletteOpen(false)}
+        />
+
+        <HelpOverlay open={helpOpen()} onClose={() => setHelpOpen(false)} />
+
+        <Show when={sqlOpen()}>
+          <Suspense
+            fallback={
+              <div class="modal-backdrop sql-backdrop">
+                <div class="sql-panel" role="status">
+                  LOADING SQL CONSOLE…
+                </div>
               </div>
-              <span class="mini-chip tone-green">{LIVE_PUBLIC ? 'PUBLIC APIS · LIVE' : 'LIVE FEEDS · AGG'}</span>
-            </header>
-            <div class="charts-stack">
-              <For each={LIVE_PUBLIC ? LIVE_SERIES_KEY_ORDER : chartKeys()}>
-                {(key, index) => (
-                  <ChartCard
-                    index={index()}
-                    seriesKey={key}
-                    accent={SERIES_META[key]?.accent ?? LIVE_SERIES_META[key]?.accent ?? 'green'}
-                    series={seriesFor(key)}
-                    anomalies={overview()?.anomalies ?? []}
-                    nowMs={nowMs()}
-                    replay={usingReplay()}
-                  />
-                )}
-              </For>
-            </div>
-            <div class="truth-note">
-              {LIVE_PUBLIC
-                ? 'LIVE PUBLIC-API DATA (IODA + RIPE RIS) · SOURCES SHOWN PER PANEL · EMPTY PANELS MEAN NO VALIDATED DATA'
-                : 'LIVE AGGREGATE PUBLIC THREAT TELEMETRY · NOT INDIVIDUALLY OBSERVED ATTACKS · EMPTY PANELS MEAN NO VALIDATED DATA'}
-            </div>
-          </section>
-        </section>
-
-        <aside class="col-right" aria-label="Intelligence feeds and country profile">
-          <IntelligencePanel
-            tab={rightTab()}
-            monitor={intelligenceMonitor}
-            onTab={setRightTab}
-            overview={overview()}
-            nowMs={alertNow()}
-            usingReplay={usingReplay()}
-            selectedCountry={selectedCountry()}
-            onSelectCountry={handleRankSelect}
-            onLocateCountry={locateCountry}
-            ddosLayer={ddosLayer()}
-            onDdosLayer={setDdosLayer}
-            ddosDirection={ddosDirection()}
-            onDdosDirection={setDdosDirection}
-            market={market()}
-            marketLoading={marketLoading()}
-            marketError={marketError()}
-            onMarketRetry={() => void refreshMarket(true)}
-            selectedChokepoint={selectedChokepoint()}
-            onSelectChokepoint={handleSelectChokepoint}
-            selectedVessel={selectedVessel()}
-            onSelectVessel={handleSelectVessel}
-            hazards={hazards()}
-            hazardsLoading={hazardsLoading()}
-            onHazardsRetry={() => void refreshHazards()}
-            cyber={cyber()}
-            cyberLoading={cyberLoading()}
-            onCyberRetry={() => void refreshCyber()}
-            space={space()}
-            spaceLoading={spaceLoading()}
-            onSpaceRetry={() => void refreshSpace()}
-            countryWeather={selectedCountryWeather()}
-            countryWeatherLoading={selectedCountryWeatherLoading()}
-            watchlist={watchlist()}
-            onToggleWatch={toggleWatch}
-            lastVisit={lastVisit()}
-            compareCountry={compareCountry()}
-            onCompareCountry={setCompareCountry}
-            newsQuery={newsQuery()}
-            onNewsQuery={setNewsQuery}
-            newsSource={newsSource()}
-            onNewsSource={setNewsSource}
-            history={history()}
-            historyLoading={historyLoading()}
-            onHistoryRetry={() => void refreshHistory()}
-            terminal={terminalDesk}
-            onOpenTerminal={openTerminal}
-            clockMs={nowMs()}
-          />
-        </aside>
-      </main>
-
-      <StreamStrip
-        streamStatus={streamStatus()}
-        framesReceived={framesReceived()}
-        framesRejected={framesRejected()}
-        framesPerMinute={framesPerMinute()}
-        lastFrame={lastFrame()}
-        recent={recentDiag()}
-        wasmState={wasmState()}
-        wasmError={wasmError()}
-        duckStatus={duckStatus()}
-        duckMessage={duckMessage()}
-        gpuStats={gpuStats()}
-        gpuError={gpuError()}
-        nowMs={nowMs()}
-      />
-
-      <CommandPalette
-        open={paletteOpen()}
-        actions={paletteActions()}
-        search={globalSearchActions}
-        onClose={() => setPaletteOpen(false)}
-      />
-
-      <HelpOverlay open={helpOpen()} onClose={() => setHelpOpen(false)} />
-
-      <TerminalOverlay
-        open={terminalOpen()}
-        desk={terminalDesk}
-        market={market()}
-        nowMs={nowMs()}
-        onClose={() => setTerminalOpen(false)}
-      />
-
-      <Show when={sqlOpen()}>
-        <Suspense
-          fallback={
-            <div class="modal-backdrop sql-backdrop">
-              <div class="sql-panel" role="status">
-                LOADING SQL CONSOLE…
-              </div>
-            </div>
-          }
-        >
-          <SqlConsole
-            open={sqlOpen()}
-            overview={overview() ?? emptyOverview(nowMs())}
-            replay={usingReplay()}
-            onClose={() => setSqlOpen(false)}
-            onStatus={(status, message) => {
-              setDuckStatus(status);
-              setDuckMessage(message);
-            }}
-          />
-        </Suspense>
+            }
+          >
+            <SqlConsole
+              open={sqlOpen()}
+              overview={overview() ?? emptyOverview(nowMs())}
+              replay={usingReplay()}
+              onClose={() => setSqlOpen(false)}
+              onStatus={(status, message) => {
+                setDuckStatus(status);
+                setDuckMessage(message);
+              }}
+            />
+          </Suspense>
+        </Show>
       </Show>
 
       <Show when={toast()}>{(message) => <div class="toast" role="status">{message()}</div>}</Show>

@@ -3,16 +3,19 @@ import { DEFAULT_ALERT_RULES } from '../src/lib/alerts';
 import { MAP_HEIGHT, MAP_WIDTH } from '../src/lib/worldMap';
 import {
   buildUrlSearch,
+  isTerminalHistoryEntry,
   parseCameraParam,
   parseMapParam,
   parseRulesParam,
   parseUrlState,
   RIGHT_TABS,
+  screenFromSearch,
 } from '../src/lib/urlState';
 
 const EMPTY = {
   country: null,
   tab: null,
+  screen: null,
   view: null,
   chokepoints: null,
   quakes: null,
@@ -51,6 +54,16 @@ describe('parseUrlState', () => {
     for (const tab of RIGHT_TABS) {
       expect(parseUrlState(`?tab=${tab}`).tab).toBe(tab);
     }
+    expect(RIGHT_TABS).not.toContain('terminal');
+  });
+
+  it('opens the terminal screen from ?screen=terminal and the legacy ?tab=terminal alias', () => {
+    expect(parseUrlState('?screen=terminal')).toMatchObject({ screen: 'terminal', tab: null });
+    expect(parseUrlState('?screen=TERMINAL')).toMatchObject({ screen: 'terminal', tab: null });
+    expect(parseUrlState('?tab=terminal')).toMatchObject({ screen: 'terminal', tab: null });
+    expect(parseUrlState('?tab=news&screen=terminal')).toMatchObject({ screen: 'terminal', tab: 'news' });
+    expect(parseUrlState('?screen=dashboard&tab=news')).toMatchObject({ screen: null, tab: 'news' });
+    expect(parseUrlState('?screen=bogus')).toMatchObject({ screen: null, tab: null });
   });
 
   it('does not throw on malformed input', () => {
@@ -123,6 +136,32 @@ describe('parseUrlState', () => {
     expect(state.query).not.toBeNull();
     expect(state.query!.length).toBeLessThanOrEqual(80);
     expect(state.query!.startsWith('a a')).toBe(true);
+  });
+});
+
+describe('screenFromSearch', () => {
+  it('returns the terminal screen for ?screen=terminal and the legacy tab alias', () => {
+    expect(screenFromSearch('?screen=terminal')).toBe('terminal');
+    expect(screenFromSearch('?tab=terminal')).toBe('terminal');
+    expect(screenFromSearch('?tab=news&screen=terminal')).toBe('terminal');
+  });
+
+  it('returns the dashboard for every other query string', () => {
+    expect(screenFromSearch('')).toBe('dashboard');
+    expect(screenFromSearch('?tab=news')).toBe('dashboard');
+    expect(screenFromSearch('?screen=dashboard')).toBe('dashboard');
+    expect(screenFromSearch('?screen=bogus')).toBe('dashboard');
+  });
+});
+
+describe('isTerminalHistoryEntry', () => {
+  it('recognises only the pushed terminal entry marker', () => {
+    expect(isTerminalHistoryEntry({ nexusScreen: 'terminal' })).toBe(true);
+    expect(isTerminalHistoryEntry({ nexusScreen: 'dashboard' })).toBe(false);
+    expect(isTerminalHistoryEntry(null)).toBe(false);
+    expect(isTerminalHistoryEntry(undefined)).toBe(false);
+    expect(isTerminalHistoryEntry('terminal')).toBe(false);
+    expect(isTerminalHistoryEntry({})).toBe(false);
   });
 });
 
@@ -215,6 +254,18 @@ describe('buildUrlSearch', () => {
   it('ignores invalid country and tab values', () => {
     expect(buildUrlSearch({ country: 'X', tab: null }, '?country=DE')).toBe('');
     expect(buildUrlSearch({ country: null, tab: 'bogus' as never }, '?tab=news')).toBe('');
+  });
+
+  it('builds and clears the terminal screen parameter', () => {
+    expect(buildUrlSearch({ country: null, tab: null, screen: 'terminal' }, '')).toBe('?screen=terminal');
+    expect(buildUrlSearch({ country: 'DE', tab: 'news', screen: 'terminal' }, '')).toBe(
+      '?country=DE&tab=news&screen=terminal',
+    );
+    expect(buildUrlSearch({ country: 'DE', tab: 'news', screen: null }, '?country=DE&tab=news&screen=terminal')).toBe(
+      '?country=DE&tab=news',
+    );
+    const state = parseUrlState(buildUrlSearch({ country: 'DE', tab: 'news', screen: 'terminal' }, ''));
+    expect(state).toMatchObject({ country: 'DE', tab: 'news', screen: 'terminal' });
   });
 
   it('round-trips the full view state', () => {

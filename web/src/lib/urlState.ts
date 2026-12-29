@@ -1,8 +1,9 @@
 /**
  * Shareable deep-link state for the static NEXUS terminal.
  *
- * The query string encodes the whole view: selected country and open tab,
- * map, tilt, globe or flights mode, map layers (chokepoints, quakes,
+ * The query string encodes the whole view: selected country, open tab and
+ * screen (dashboard or the dedicated terminal), map, tilt, globe or flights
+ * mode, map layers (chokepoints, quakes,
  * vessels, hazards), map zoom box, globe camera, compare country, local alert rules
  * and the news text/source filter. Every helper is pure, validates its
  * inputs and never throws on malformed values.
@@ -33,11 +34,15 @@ export const RIGHT_TABS = [
   'space',
   'markets',
   'cyber',
-  'terminal',
 ] as const;
 
 export type RightTab = (typeof RIGHT_TABS)[number];
 export type ViewMode = 'map' | 'tilt' | 'globe' | 'flights';
+
+/** Top-level views: the dashboard, or the dedicated multi-API terminal screen. */
+export type Screen = 'dashboard' | 'terminal';
+/** URL form of the screen: null means the dashboard. */
+export type UrlScreen = 'terminal' | null;
 
 /** Globe orbit camera in radians. */
 export interface UrlGlobeView {
@@ -49,6 +54,8 @@ export interface UrlGlobeView {
 export interface UrlState {
   country: string | null;
   tab: RightTab | null;
+  /** `?screen=terminal` (or the legacy `?tab=terminal`) opens the dedicated terminal screen. */
+  screen: UrlScreen;
   view: ViewMode | null;
   /** null = default (layer on); true/false = explicit layer state. */
   chokepoints: boolean | null;
@@ -66,6 +73,7 @@ export interface UrlState {
 export interface UrlStateInput {
   country?: string | null;
   tab?: RightTab | null;
+  screen?: UrlScreen;
   view?: ViewMode | null;
   chokepoints?: boolean | null;
   quakes?: boolean | null;
@@ -173,6 +181,7 @@ export function parseUrlState(search: string): UrlState {
     return {
       country: null,
       tab: null,
+      screen: null,
       view: null,
       chokepoints: null,
       quakes: null,
@@ -193,6 +202,9 @@ export function parseUrlState(search: string): UrlState {
   const rawTabInput = (params.get('tab') ?? '').trim().toLowerCase();
   // Legacy alias: the tankers tab is now the all-vessel tab.
   const rawTab = rawTabInput === 'tankers' ? 'vessels' : rawTabInput;
+  // The terminal is a separate screen now; `?tab=terminal` is a legacy alias.
+  const rawScreen = (params.get('screen') ?? '').trim().toLowerCase();
+  const screen: UrlScreen = rawScreen === 'terminal' || rawTab === 'terminal' ? 'terminal' : null;
   const tab = isRightTab(rawTab) ? rawTab : null;
 
   const rawView = (params.get('view') ?? '').trim().toLowerCase();
@@ -213,6 +225,7 @@ export function parseUrlState(search: string): UrlState {
   return {
     country,
     tab,
+    screen,
     view,
     chokepoints: parseBoolParam((params.get('choke') ?? '').trim()),
     quakes: parseBoolParam((params.get('quakes') ?? '').trim()),
@@ -225,6 +238,20 @@ export function parseUrlState(search: string): UrlState {
     query: cleanQuery(params.get('q')),
     source,
   };
+}
+
+/** Screen named by a query string. Anything except the terminal aliases is the dashboard. */
+export function screenFromSearch(search: string): Screen {
+  return parseUrlState(search).screen === 'terminal' ? 'terminal' : 'dashboard';
+}
+
+/** True when this browser history entry was pushed when the terminal screen opened. */
+export function isTerminalHistoryEntry(state: unknown): boolean {
+  return (
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { nexusScreen?: unknown }).nexusScreen === 'terminal'
+  );
 }
 
 function formatDegrees(radians: number): string {
@@ -286,6 +313,7 @@ export function buildUrlSearch(state: UrlStateInput, currentSearch = ''): string
 
   const rawTab = (state.tab ?? '').trim().toLowerCase();
   setOrDelete('tab', state.tab && isRightTab(rawTab) ? rawTab : null);
+  setOrDelete('screen', state.screen === 'terminal' ? 'terminal' : null);
 
   setOrDelete(
     'view',

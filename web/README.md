@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (34 files, 383 tests)
+npm test               # Vitest unit tests (34 files, 388 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -123,11 +123,15 @@ offline.
   and bandwidth). Market tabs poll every 65 s; hazards poll every 5 min,
   cyber feeds every 15 min and space weather every 2 min; country weather is cached for 10 min. All
   keep the last good data on failure.
-- **Multi-API terminal**: the TERMINAL tab (`?tab=terminal`, also in the
-  command palette) and the full-screen overlay (key `Y`, TopBar `TERMINAL`
-  button, palette entry) share one lazy desk that loads only while either view
-  is visible and stops polling when both are closed. It combines 22 key-free
-  public API providers (19 background source rows plus 3 on-demand lookups)
+- **Multi-API terminal**: a dedicated screen (`?screen=terminal`; the legacy
+  `?tab=terminal` opens the same screen) reached from key `Y`, the TopBar
+  `TERMINAL` button or the command palette. It replaces the dashboard; BACK,
+  `Esc` or browser Back return to the dashboard at the same view and scroll
+  position. Opening it adds one history entry, so browser Back/Forward move
+  between the dashboard and the terminal. It runs one lazy desk that loads
+  only while the screen is open and stops polling when the screen is left. It
+  combines 22 key-free public API providers (19 background source rows plus 3
+  on-demand lookups)
   in 10 panels: crypto tape (Binance USDT quotes, CoinPaprika, Alternative.me
   Fear & Greed, Coinbase/Kraken BTC-USD venue basis), prediction markets
   (Polymarket implied probabilities, not forecasts), rates/debt/metals
@@ -152,7 +156,8 @@ offline.
   are informational only — not investment
   advice. See `docs/data-provenance.md` §2.5 for per-source semantics.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
-  open tab, map, tilt, globe or flights mode, chokepoints/quakes/vessels/
+  open tab, screen (dashboard or `?screen=terminal`), map, tilt, globe or
+  flights mode, chokepoints/quakes/vessels/
   hazards layer state, flat map box, globe camera, compare country, alert
   rules, news text and source filter (`?country=DE&tab=news&view=globe&...`,
   `view=tilt` for the tilted map, `view=flights` for the flights board,
@@ -167,7 +172,8 @@ offline.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
-  console, full-screen multi-API terminal (`Y`), toast notifications.
+  console, toast notifications. The multi-API terminal is a separate screen
+  (`Y`), not an overlay.
 - **Motion & background**: GSAP staggers the frame into view on load and
   animates overlays and tab panes; Lenis smooths wheel scrolling in the
   dashboard columns and on the responsive page; Vanta.js draws a subtle NET
@@ -193,7 +199,7 @@ contenteditable fields:
 | `8` | Open live AIS vessels of all classes intelligence tab |
 | `H` / `K` | Open hazards (GDACS, NASA EONET) / space weather (NOAA SWPC) intelligence tab |
 | `T` | Open the global event timeline (all loaded feeds merged, newest first) |
-| `Y` | Open the multi-API terminal overlay (`?tab=terminal` docks it in the right column) |
+| `Y` | Open the multi-API terminal screen (BACK, `Esc` or browser Back returns to the dashboard) |
 | `9` | Open the flights board (OpenSky snapshot on a Mollweide map) |
 | `R` | Load or exit 24 h historical replay |
 | `[` / `]` | Step replay backward / forward |
@@ -201,7 +207,7 @@ contenteditable fields:
 | `F` | Toggle fullscreen operations mode |
 | `B` | Toggle synthetic GPU benchmark overlay (WebGPU only) |
 | `?` | Help and data notes |
-| `Esc` | Close top overlay, then clear country selection |
+| `Esc` | Close overlay or leave the terminal screen, then clear country selection |
 
 ## Data flow and truthfulness
 
@@ -387,7 +393,7 @@ warning for the main bundle, the three.js chunk and the asset sizes.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 34 files, 383 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 34 files, 388 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -418,7 +424,73 @@ warning for the main bundle, the three.js chunk and the asset sizes.
   controller, loader failure handling and on-demand lookup fetches
   (`lib/createTerminalDesk.ts`, `tests/terminalDesk.test.ts`) and map
   interaction (`lib/mapInteraction.ts`).
-- Latest feature pass (2026-12-29, multi-API terminal, frontend only):
+- Latest feature pass (2026-12-29, terminal as a dedicated screen, frontend
+  only): `npx tsc --noEmit` passes; `npm test` passes with 34 files, 388 tests
+  (5 new URL-state tests); `npx vitest run tests/urlState.test.ts
+  tests/terminal.test.ts tests/terminalDesk.test.ts` passes (67 tests); the
+  `VITE_BASE_PATH=/nexus-threat-radar/ VITE_LIVE_PUBLIC=1 npm run build`
+  passes. The multi-API terminal is no longer an overlay or a right-column tab:
+  `?screen=terminal` renders a dedicated full-viewport screen that replaces the
+  dashboard (the docked TERMINAL tab, overlay and focus trap are removed). The
+  TopBar `TERMINAL` button, key `Y`, the command palette and the legacy
+  `?tab=terminal` alias open it; the header BACK button, `Esc` and browser Back
+  return to the dashboard with its tab, scroll offsets and selection kept, and
+  focus returns to the TopBar button. Opening the terminal pushes one history
+  entry (marked in `history.state`) so browser Back/Forward move between the
+  two screens; deep links fall back to an ordinary screen switch. Feeds poll
+  only while the screen is open, and the document title names the screen.
+  Headless Chromium checks of the local base-path preview at 1440×900 and
+  390×844: 34 of 35 checks passed on the first run. The one failure (the panel
+  wall scroll height, measured before the feeds loaded) passed on a re-check
+  after loading: the wall scrolls inside the screen on desktop and mobile, the
+  footer stays in view, and the page itself does not scroll. Verified: `Y`
+  opened the screen with `?country=DE&tab=news&screen=terminal`; the dashboard
+  chrome was absent (0 `.topbar`, 0 `.workspace`, one `<main>`) and all 10
+  panels rendered (4 columns desktop, 1 column mobile, no horizontal overflow
+  at 390 px); the command input was focused; `1` and `Ctrl+K` were ignored on
+  the terminal screen; a `BTC` lookup returned a Binance USDT quote; `Esc`
+  returned to `?country=DE&tab=news` with the NEWS tab, `.col-center` (220 px)
+  and `.tab-content` (90 px) scroll offsets and focus on the TopBar button;
+  browser Back/Forward moved between the screens; the TopBar button, the
+  palette entry (the "Dock terminal" entry is gone) and the on-screen BACK
+  button worked; the deep link `?screen=terminal&tab=news` loaded without the
+  dashboard, loaded 18/19 feeds and its BACK button left `?tab=news`; legacy
+  `?tab=terminal` redirected to `?screen=terminal` and BACK returned to the
+  default view; mobile loaded 14/19 feeds and BACK returned to `?tab=markets`.
+  The desktop and mobile screenshots were inspected. No console errors, failed
+  requests or HTTP ≥ 400 responses were logged in those runs (feed counts
+  varied 14–18/19 with provider latency and rate limits). Firefox and Safari
+  were not verified. A follow-up pass fixed the defects found in review: BACK
+  and Esc ignore re-entry while a history pop is pending (a double click or
+  key repeat can no longer call `history.back()` twice and leave the site; a
+  600 ms fallback returns to the dashboard if no popstate arrives);
+  `.term-screen` is in Lenis's native-scroll selector so wheel scrolling over
+  the panel wall works at widths ≤ 1180 px where Lenis smooths the page;
+  smooth scrolling is set up and torn down with the dashboard screen, so it is
+  restored after a terminal visit; the TopBar terminal button has an
+  `aria-label` for narrow screens where its text is hidden; panel headings are
+  `<h2>` under the screen `<h1>`; the component file is renamed
+  `TerminalScreen.tsx`; the screen name and the history-entry marker live in
+  `lib/urlState.ts` (`screenFromSearch`, `isTerminalHistoryEntry`) with unit
+  tests; and the redundant `.term-desk-screen` class was removed. Re-checks on
+  the rebuilt preview after those fixes: at 1440×900, `.col-left` and
+  `.tab-content` had the `.lenis` class before the visit and again after `Esc`;
+  a double BACK click in one task and double `Esc` keydowns (one with
+  `repeat`) stayed on the dashboard URL with `.topbar` present; `Y`, browser
+  Back and Forward still worked; the terminal screen had one `h1`, ten `h2`
+  panel headings and no `h3`; the TopBar button's accessible name was `Open
+  the NEXUS multi-API terminal screen` (also on mobile, where its text span is
+  hidden by CSS); at 1000×800, four wheel ticks over the terminal panel wall
+  scrolled it (scrollTop 1279) and, after BACK, window Lenis was active again,
+  wheel ticks over the dashboard scrolled the window (tested over the top bar,
+  left column and now-strip; the globe viewport keeps its own wheel control),
+  and a window scroll of 900 px was restored after a terminal visit; deep link
+  and legacy alias checks passed; on mobile the screen filled 390×844 in one
+  column and BACK returned to `?tab=markets`. The only console and network
+  errors in these runs were Launch Library 2 HTTP 429 responses (the 1000 px
+  run loaded 18/19 feeds). Firefox and Safari were not verified.
+- Earlier pass (2026-12-29, multi-API terminal, frontend only; later
+  superseded: the terminal is now a dedicated screen, see the entry above):
   `npx tsc --noEmit` passes; `npx vitest run tests/terminal.test.ts
   tests/terminalDesk.test.ts tests/urlState.test.ts` passes (62 tests);
   `npm test` passes with 34 files, 383 tests; the base-path `VITE_LIVE_PUBLIC=1`

@@ -1,5 +1,4 @@
-import { For, Show, createEffect, createMemo, onCleanup, type JSX } from 'solid-js';
-import { installFocusTrap } from '../lib/focusTrap';
+import { For, Show, createEffect, createMemo, onMount, type JSX } from 'solid-js';
 import {
   fmtRelativeTime,
   fmtUtcCompact,
@@ -31,19 +30,11 @@ import {
 } from '../lib/terminal';
 import type { TerminalDesk } from '../lib/createTerminalDesk';
 
-export interface TerminalPaneProps {
+export interface TerminalScreenProps {
   desk: TerminalDesk;
   market: MarketOverview | null;
   nowMs: number;
-  onOpenOverlay: () => void;
-}
-
-export interface TerminalOverlayProps {
-  open: boolean;
-  desk: TerminalDesk;
-  market: MarketOverview | null;
-  nowMs: number;
-  onClose: () => void;
+  onBack: () => void;
 }
 
 interface PanelProps {
@@ -186,7 +177,7 @@ function Panel(props: {
       <header class="term-panel-head">
         <div class="term-panel-name">
           <span class="term-panel-mark" aria-hidden="true" />
-          <h3>{props.title}</h3>
+          <h2>{props.title}</h2>
         </div>
         <div class="term-panel-head-right">{props.head}</div>
       </header>
@@ -1507,11 +1498,6 @@ function QueryPanel(props: PanelProps) {
     if (state.status === 'idle' || state === lastLookup) return;
     lastLookup = state;
     queueMicrotask(() => {
-      // The docked pane and the overlay share one desk. While the overlay is
-      // open, only its own Query Desk may scroll; otherwise the hidden docked
-      // copy would scroll the page behind the fixed overlay (very visible on
-      // mobile, where the right column sits below the main workspace).
-      if (document.querySelector('.terminal-overlay') && !sectionRef?.closest('.terminal-overlay')) return;
       if (sectionRef && typeof sectionRef.scrollIntoView === 'function') {
         sectionRef.scrollIntoView({ block: 'nearest', behavior: 'auto' });
       }
@@ -1528,7 +1514,7 @@ function QueryPanel(props: PanelProps) {
       <header class="term-panel-head">
         <div class="term-panel-name">
           <span class="term-panel-mark" aria-hidden="true" />
-          <h3>QUERY DESK</h3>
+          <h2>QUERY DESK</h2>
         </div>
         <div class="term-panel-head-right">
           <span class="mini-chip tone-cyan">ON-DEMAND</span>
@@ -1654,10 +1640,10 @@ function CommandBar(props: PanelProps) {
   );
 }
 
-function DeskView(props: PanelProps & { variant: 'overlay' | 'pane' }) {
+function DeskView(props: PanelProps) {
   const tape = createMemo(() => buildTapeRows(props.desk, props.market));
   return (
-    <div class="term-desk" classList={{ 'term-desk-overlay': props.variant === 'overlay' }}>
+    <div class="term-desk">
       <CommandBar desk={props.desk} market={props.market} nowMs={props.nowMs} />
       <div class="term-cmd-meta">
         <span>
@@ -1714,98 +1700,55 @@ function DeskView(props: PanelProps & { variant: 'overlay' | 'pane' }) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Docked pane and full-screen overlay                                      */
+/* Dedicated terminal screen (?screen=terminal)                             */
 /* ------------------------------------------------------------------------ */
 
-export function TerminalPane(props: TerminalPaneProps) {
-  return (
-    <div class="tab-pane term-pane">
-      <div class="term-dock-head">
-        <div>
-          <div class="section-label">MULTI-API TERMINAL</div>
-          <p class="pane-note">
-            One dense desk for markets, prediction odds, macro, cyber, US emergency alerts, space, tech, the UK grid and
-            live IP / CVE / ticker lookups. Every panel names its source and fetch age. Open the full-screen terminal for
-            the complete wall layout.
-          </p>
-        </div>
-        <button type="button" class="mini-button term-open-btn" onClick={() => props.onOpenOverlay()}>
-          OPEN FULLSCREEN <kbd>Y</kbd>
-        </button>
-      </div>
-      <DeskView variant="pane" desk={props.desk} market={props.market} nowMs={props.nowMs} />
-    </div>
-  );
-}
+export function TerminalScreen(props: TerminalScreenProps) {
+  let screenRef: HTMLElement | undefined;
 
-export function TerminalOverlay(props: TerminalOverlayProps) {
-  let panelRef: HTMLElement | undefined;
-  let trap: (() => void) | undefined;
-
-  createEffect(() => {
-    if (!props.open) {
-      trap?.();
-      trap = undefined;
-      return;
-    }
-    queueMicrotask(() => {
-      if (!props.open) return;
-      trap = installFocusTrap(panelRef);
-      panelRef?.querySelector<HTMLInputElement>('.term-cmd-input')?.focus({ preventScroll: true });
-    });
-  });
-
-  onCleanup(() => {
-    trap?.();
-    trap = undefined;
+  onMount(() => {
+    // Ready for typing as soon as the screen opens. This is a page, not a
+    // modal dialog, so there is no focus trap: Tab moves through the desk.
+    screenRef?.querySelector<HTMLInputElement>('.term-cmd-input')?.focus({ preventScroll: true });
   });
 
   return (
-    <Show when={props.open}>
-      <div class="terminal-overlay">
-        <section
-          ref={(element) => {
-            panelRef = element;
-          }}
-          tabindex="-1"
-          class="terminal-window"
-          role="dialog"
-          aria-modal="true"
-          aria-label="NEXUS multi-API terminal"
-        >
-          <header class="term-window-bar">
-            <div class="term-window-brand">
-              <span class="term-brand-chip">NEXUS</span>
-              <span class="term-window-title">TERMINAL</span>
-              <span class="term-window-sub">MULTI-API MARKET &amp; WORLD DESK</span>
-            </div>
-            <div class="term-window-meta">
-              <span class="term-window-stat">
-                <b>{props.desk.okCount()}</b>/{props.desk.totalCount} FEEDS
-              </span>
-              <span class="term-window-stat">{TERMINAL_PROVIDER_COUNT} API PROVIDERS</span>
-              <span class="term-window-stat term-utc">
-                UTC {new Date(props.nowMs).toISOString().slice(0, 19).replace('T', ' ')}
-              </span>
-              <span class="term-live-mark">
-                <span class="term-live-dot" aria-hidden="true" />
-                PUBLIC APIS · NO KEYS
-              </span>
-            </div>
-            <div class="term-window-actions">
-              <button
-                type="button"
-                class="term-cmd-btn term-close-btn"
-                onClick={() => props.onClose()}
-                title="Close terminal (Esc)"
-              >
-                CLOSE <kbd>ESC</kbd>
-              </button>
-            </div>
-          </header>
-          <DeskView variant="overlay" desk={props.desk} market={props.market} nowMs={props.nowMs} />
-        </section>
-      </div>
-    </Show>
+    <main ref={screenRef} class="term-screen" id="terminal-screen" aria-label="NEXUS multi-API terminal">
+      <section class="terminal-window" aria-label="Multi-API terminal desk">
+        <header class="term-window-bar">
+          <div class="term-window-brand">
+            <span class="term-brand-chip">NEXUS</span>
+            <h1 class="term-window-title">TERMINAL</h1>
+            <span class="term-window-sub">MULTI-API MARKET &amp; WORLD DESK</span>
+          </div>
+          <div class="term-window-meta">
+            <span class="term-window-stat">
+              <b>{props.desk.okCount()}</b>/{props.desk.totalCount} FEEDS
+            </span>
+            <span class="term-window-stat">{TERMINAL_PROVIDER_COUNT} API PROVIDERS</span>
+            <span class="term-window-stat term-utc">
+              UTC {new Date(props.nowMs).toISOString().slice(0, 19).replace('T', ' ')}
+            </span>
+            <span class="term-live-mark">
+              <span class="term-live-dot" aria-hidden="true" />
+              PUBLIC APIS · NO KEYS
+            </span>
+          </div>
+          <div class="term-window-actions">
+            <button
+              type="button"
+              class="term-cmd-btn term-back-btn"
+              onClick={() => props.onBack()}
+              title="Back to dashboard (Esc)"
+              aria-label="Back to dashboard"
+              aria-keyshortcuts="Escape"
+            >
+              ← BACK <kbd>ESC</kbd>
+            </button>
+          </div>
+        </header>
+        <DeskView desk={props.desk} market={props.market} nowMs={props.nowMs} />
+      </section>
+    </main>
   );
 }

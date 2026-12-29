@@ -84,7 +84,8 @@ export function TopBar(props: TopBarProps) {
           type="button"
           class="term-button term-open-button"
           onClick={() => props.onOpenTerminal()}
-          title="Open NEXUS multi-API terminal (Y)"
+          title="Open the NEXUS multi-API terminal screen (Y)"
+          aria-label="Open the NEXUS multi-API terminal screen"
           aria-keyshortcuts="Y"
         >
           <kbd>Y</kbd>

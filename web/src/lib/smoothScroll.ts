@@ -4,10 +4,13 @@ import { prefersReducedMotion } from './motion';
 const DESKTOP_QUERY = '(min-width: 1181px)';
 
 /**
- * Wheel events over these areas belong to their own scroll box or modal, so
- * Lenis must leave them to the browser.
+ * Wheel events over these areas belong to their own scroll box, modal or the
+ * dedicated terminal screen, so Lenis must leave them to the browser. This
+ * keeps the terminal panel wall scrollable at widths where Lenis smooths the
+ * whole page.
  */
-const BASE_NATIVE_SELECTOR = '.modal-backdrop, .alert-feed, .sql-table-scroll, .top-readouts';
+const BASE_NATIVE_SELECTOR =
+  '.modal-backdrop, .alert-feed, .sql-table-scroll, .top-readouts, .term-screen';
 
 function nativeScrollCheck(extra: string[]): (node: HTMLElement) => boolean {
   const selector = [BASE_NATIVE_SELECTOR, ...extra].join(', ');

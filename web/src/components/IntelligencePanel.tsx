@@ -40,10 +40,7 @@ import { IntelligenceMonitorPane } from './IntelligenceMonitorPane';
 import type { IntelligenceMonitor } from '../lib/createIntelligenceMonitor';
 import { CountryArchivePane } from './CountryArchivePane';
 import { CyberPane } from './CyberPane';
-import { TerminalPane } from './TerminalPane';
 import { kevAddedWithin, type CyberOverview } from '../lib/cyber';
-import type { TerminalDesk } from '../lib/createTerminalDesk';
-import { TERMINAL_SOURCE_KEYS } from '../lib/terminal';
 
 export type RightTab =
   | 'ddos'
@@ -60,8 +57,7 @@ export type RightTab =
   | 'hazards'
   | 'space'
   | 'markets'
-  | 'cyber'
-  | 'terminal';
+  | 'cyber';
 export type DdosDirection = 'origin' | 'target';
 export type DdosLayer = 'L3' | 'L7';
 
@@ -118,11 +114,6 @@ export interface IntelligencePanelProps {
   history: MarketSourceResult<MarketHistory> | null;
   historyLoading: boolean;
   onHistoryRetry: () => void;
-  /** Multi-API terminal desk (lazy; polls only while visible). */
-  terminal: TerminalDesk;
-  onOpenTerminal: () => void;
-  /** Wall-clock time for the terminal (not the replay cursor). */
-  clockMs: number;
 }
 
 interface TabDef {
@@ -380,7 +371,6 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
     { id: 'space', label: 'SPACE', count: spaceAlertCount() },
     { id: 'markets', label: 'MARKETS', count: marketQuoteCount() },
     { id: 'cyber', label: 'CYBER', count: cyberCount() },
-    { id: 'terminal', label: 'TERMINAL' },
   ]);
 
   const isMarketTab = () =>
@@ -394,22 +384,6 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
   const headerChip = () => {
     if (props.tab === 'graph') return { label: 'OBSERVED LINKS', tone: 'cyan' };
     if (props.tab === 'alerts') return { label: props.monitor.paused() ? 'MONITOR PAUSED' : 'LOCAL MONITOR', tone: props.monitor.paused() ? 'amber' : 'cyan' };
-    if (props.tab === 'terminal') {
-      const ok = props.terminal.okCount();
-      if (ok > 0) {
-        return {
-          label: `PUBLIC APIS · ${ok}/${props.terminal.totalCount}`,
-          tone: ok === props.terminal.totalCount ? 'green' : 'amber',
-        };
-      }
-      if (TERMINAL_SOURCE_KEYS.some((key) => props.terminal.loading(key))) {
-        return { label: 'PUBLIC APIS · LOADING', tone: 'amber' };
-      }
-      if (TERMINAL_SOURCE_KEYS.some((key) => Boolean(props.terminal.results()[key]))) {
-        return { label: 'PUBLIC APIS · OFFLINE', tone: 'red' };
-      }
-      return { label: 'PUBLIC APIS · ON DEMAND', tone: 'cyan' };
-    }
     if (isPublicApiTab()) {
       const loaded =
         props.tab === 'hazards'
@@ -1432,14 +1406,6 @@ export function IntelligencePanel(props: IntelligencePanelProps) {
           />
         </Show>
 
-        <Show when={props.tab === 'terminal'}>
-          <TerminalPane
-            desk={props.terminal}
-            market={props.market}
-            nowMs={props.clockMs}
-            onOpenOverlay={props.onOpenTerminal}
-          />
-        </Show>
       </div>
     </section>
   );
