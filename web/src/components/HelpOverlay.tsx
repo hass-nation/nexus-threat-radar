@@ -9,6 +9,7 @@ export interface HelpOverlayProps {
 
 const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/⌘ + K  ·  :', action: 'Open command palette' },
+  { keys: 'Y', action: 'Open NEXUS multi-API terminal (full-screen desk; Esc closes it)' },
   { keys: 'G', action: 'Focus globe viewport (then drag / wheel / click; arrows orbit, + / − zoom, 0 reset)' },
   { keys: 'Map arrows', action: 'In the flat or tilted map: arrows pan, + / − zoom, 0 reset, pinch on touch' },
   { keys: 'Flights board', action: 'In the FLIGHTS view: drag pan, wheel or + / − zoom, arrows pan, 0 reset, click a marker for details, search callsign / hex / country' },
@@ -100,6 +101,18 @@ export function HelpOverlay(props: HelpOverlayProps) {
                 instead.
               </p>
               <ul>
+                <li>
+                  <b>NEXUS terminal (Y):</b> a dense multi-API desk fetched directly by your browser from key-free public APIs:
+                  Binance spot, CoinPaprika, Alternative.me Fear &amp; Greed, DefiLlama, mempool.space, Coinbase and Kraken BTC spot,
+                  Polymarket markets, U.S. Treasury FiscalData debt and average interest rates, Gold API metals, NVD critical CVEs
+                  (last 48 hours), U.S. NWS extreme alerts, OpenFEMA declarations, Where-The-ISS, Launch Library 2, Spaceflight News,
+                  Hacker News, Wikimedia pageviews and National Grid ESO carbon intensity. The QUERY DESK command bar runs on-demand
+                  lookups against Shodan InternetDB, RIPEstat, MITRE CVE Services, Binance and Gold API for an IP, CVE ID or ticker;
+                  any other text searches rows already loaded in the browser. Each panel shows its source and fetch age. A failed
+                  refresh keeps the last good rows and shows LAST GOOD with the failed refresh noted inline. If one Bitcoin venue or one metal fails,
+                  the panel keeps the other rows and shows PARTIAL. Values are as reported, not verified by NEXUS;
+                  informational only, not investment advice. Keyboard keys are ignored while typing in the command bar.
+                </li>
                 <li>
                   <b>No feed:</b> if ingestion has not stored data, telemetry panels stay empty and the terminal says so. The globe
                   still shows procedural geometry and stars only.

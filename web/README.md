@@ -16,7 +16,7 @@ cd web
 npm install            # already installed in this workspace
 npm run dev            # http://127.0.0.1:5173, proxies /api -> 127.0.0.1:8080
 npm run build          # sync assets -> tsc --noEmit -> vite build -> dist/
-npm test               # Vitest unit tests (32 files, 347 tests)
+npm test               # Vitest unit tests (34 files, 383 tests)
 npm run preview        # serve dist on 127.0.0.1:4173
 ```
 
@@ -123,6 +123,34 @@ offline.
   and bandwidth). Market tabs poll every 65 s; hazards poll every 5 min,
   cyber feeds every 15 min and space weather every 2 min; country weather is cached for 10 min. All
   keep the last good data on failure.
+- **Multi-API terminal**: the TERMINAL tab (`?tab=terminal`, also in the
+  command palette) and the full-screen overlay (key `Y`, TopBar `TERMINAL`
+  button, palette entry) share one lazy desk that loads only while either view
+  is visible and stops polling when both are closed. It combines 22 key-free
+  public API providers (19 background source rows plus 3 on-demand lookups)
+  in 10 panels: crypto tape (Binance USDT quotes, CoinPaprika, Alternative.me
+  Fear & Greed, Coinbase/Kraken BTC-USD venue basis), prediction markets
+  (Polymarket implied probabilities, not forecasts), rates/debt/metals
+  (FiscalData debt and average interest rates, Gold API XAU/XAG USD spot,
+  snapshot quotes), cyber threats (NVD critical CVEs from the last 48 h), US
+  emergency watch (NWS Extreme alerts, OpenFEMA declarations; US only),
+  onchain & DeFi (mempool.space fees, DefiLlama chain TVL), space & orbit
+  (Where-The-ISS, Launch Library 2, Spaceflight News), tech & culture (Hacker
+  News front page, Wikimedia pageviews), UK grid & carbon (National Grid ESO
+  carbon intensity, generation mix and 24 h range; UK only), and a QUERY DESK.
+  The command bar accepts `HELP`/`?`, `CLEAR`/`CLS`, `REFRESH`/`RELOAD`, CVE IDs
+  (MITRE CVE Services), IPv4/IPv6 addresses (Shodan InternetDB + RIPEstat) and
+  tickers (`$SYMBOL`, uppercase known symbols or `*USDT` via Binance USDT pairs
+  or Gold API); other text searches the rows already loaded in the browser.
+  Binance quotes and volumes are labelled USDT, not USD; Coinbase, Kraken and
+  Gold API quotes are USD; a venue basis therefore includes the USDT/USD
+  difference. Each source shows LIVE / STALE / LAST GOOD / UNAVAILABLE with a
+  freshness badge and RETRY button; a failed refresh keeps the last good rows
+  (`LAST GOOD · T-…` with the reason inline), malformed non-empty payloads are
+  treated as failures, and a single failed venue or metal shows `PARTIAL` and
+  is excluded from the header feed count. Values are shown as published and
+  are informational only — not investment
+  advice. See `docs/data-provenance.md` §2.5 for per-source semantics.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
   open tab, map, tilt, globe or flights mode, chokepoints/quakes/vessels/
   hazards layer state, flat map box, globe camera, compare country, alert
@@ -139,7 +167,7 @@ offline.
 - **Bottom strip**: binary stream diagnostics, WASM/DuckDB/renderer engine
   status, keyboard hints.
 - **Overlays**: command palette, shortcut/data-notes help, DuckDB-Wasm SQL
-  console, toast notifications.
+  console, full-screen multi-API terminal (`Y`), toast notifications.
 - **Motion & background**: GSAP staggers the frame into view on load and
   animates overlays and tab panes; Lenis smooths wheel scrolling in the
   dashboard columns and on the responsive page; Vanta.js draws a subtle NET
@@ -165,6 +193,7 @@ contenteditable fields:
 | `8` | Open live AIS vessels of all classes intelligence tab |
 | `H` / `K` | Open hazards (GDACS, NASA EONET) / space weather (NOAA SWPC) intelligence tab |
 | `T` | Open the global event timeline (all loaded feeds merged, newest first) |
+| `Y` | Open the multi-API terminal overlay (`?tab=terminal` docks it in the right column) |
 | `9` | Open the flights board (OpenSky snapshot on a Mollweide map) |
 | `R` | Load or exit 24 h historical replay |
 | `[` / `]` | Step replay backward / forward |
@@ -343,12 +372,12 @@ DuckDB-Wasm emits two large engine bundles (`eh` preferred, `mvp` fallback,
 console is first opened, so the initial terminal loads without them. The SQL
 console component and its DuckDB JS wrapper are also code-split: `SqlConsole`
 is a separate ~209 kB chunk (~50 kB gzip) loaded on first open. The main
-application bundle is ~1,617 kB (~518 kB gzip), including the Natural Earth
+application bundle is ~1,701 kB (~542 kB gzip), including the Natural Earth
 1:50m country polygons (flat, tilted and flights maps, globe borders and click
 picking), GSAP and Lenis. Vanta.js (~13 kB) and three.js (~605 kB,
 ~152 kB gzip) are loaded with dynamic imports in separate chunks after first
-paint, so they do not block the initial load. The stylesheet is ~106 kB
-(~23 kB gzip). The similarity Web Worker is a separate lazy chunk of about
+paint, so they do not block the initial load. The stylesheet is ~129 kB
+(~27 kB gzip). The similarity Web Worker is a separate lazy chunk of about
 589 kB, loaded only when `SIMILAR` is first clicked. Vite emits the ONNX
 Runtime Web wasm asset (~26.9 MB, ~6.8 MB gzip) and its JavaScript glue
 (~53 kB) as hashed assets, served from this site; the worker loads them on the
@@ -358,7 +387,7 @@ warning for the main bundle, the three.js chunk and the asset sizes.
 ## Tests and verification performed
 
 - `npm run build` passes (`tsc --noEmit` + Vite production build).
-- `npm test` passes: 32 files, 347 tests — FlatBuffers `NXS1` decoding, schema
+- `npm test` passes: 34 files, 383 tests — FlatBuffers `NXS1` decoding, schema
   version/short/identifier rejection, transport helpers, local alert rules,
   replay frames/provenance/cursors, formatting/BGP summaries, http(s)-only
   URL normalization, GPU math helpers (`src/gpu/__tests__/` — included in
@@ -383,8 +412,58 @@ warning for the main bundle, the three.js chunk and the asset sizes.
   feeds (`lib/cyber.ts`), country correlation (`lib/correlation.ts`), country
   archive and macro helpers (`lib/countryArchive.ts`, `lib/countryMacro.ts`),
   intelligence graph and monitor (`lib/intelligenceGraph.ts`,
-  `lib/intelligenceMonitor.ts`, `lib/monitorInputs.ts`) and map interaction
-  (`lib/mapInteraction.ts`).
+  `lib/intelligenceMonitor.ts`, `lib/monitorInputs.ts`), the multi-API terminal
+  registry, URL builders, mappers, freshness, command parsing, lookups and
+  search (`lib/terminal.ts`, `tests/terminal.test.ts`), the shared terminal
+  controller, loader failure handling and on-demand lookup fetches
+  (`lib/createTerminalDesk.ts`, `tests/terminalDesk.test.ts`) and map
+  interaction (`lib/mapInteraction.ts`).
+- Latest feature pass (2026-12-29, multi-API terminal, frontend only):
+  `npx tsc --noEmit` passes; `npx vitest run tests/terminal.test.ts
+  tests/terminalDesk.test.ts tests/urlState.test.ts` passes (62 tests);
+  `npm test` passes with 34 files, 383 tests; the base-path `VITE_LIVE_PUBLIC=1`
+  production build passes. This pass adds the shared lazy terminal desk, the
+  docked TERMINAL tab and the full-screen overlay (`Y`, TopBar button, palette),
+  10 panels covering 19 background source rows and 22 key-free public CORS API
+  providers, the QUERY DESK command bar with CVE, IP and ticker lookups plus
+  local text search, per-source freshness, last-good retention and retry, the
+  dedicated `terminal.css` stylesheet, URL tab parsing (`tab=terminal`), help
+  overlay and palette entries, and unit tests for the source registry, provider
+  count, URL builders, formatters, mappers, freshness, CVE/IP/ticker parsing,
+  lookups, search, the terminal controller, loader failure handling and lookup
+  fetches. A follow-up pass hardened data truthfulness after an audit: malformed
+  non-empty Binance, NVD, Polymarket, DefiLlama, FiscalData rates, FEMA, NWS,
+  Hacker News and Spaceflight News payloads are rejected as failed refreshes
+  so they cannot replace last-good rows; rows with missing or invalid
+  Polymarket prices are dropped instead of becoming 0%; a failed Coinbase/Kraken
+  or gold/silver leg shows `PARTIAL` with the leg named and is excluded from the
+  header feed count; last-good badges now show `LAST GOOD · T-…` with the
+  refresh error inline; failed sources wait at least 60 s before retrying even
+  if their TTL is shorter; Binance ticker results label the browser fetch time
+  as `FETCHED`; and the help text now matches the LAST GOOD/PARTIAL labels.
+  Headless Chromium checks of the rebuilt local base-path preview
+  (`/nexus-threat-radar/`): an earlier run loaded all 19 feeds (19/19) at
+  1440×900 and 390×844, rendered all 10 panels (four columns on desktop, one on
+  mobile), showed the venue-basis row, auto-focused the command input, opened
+  the overlay with `Y`, closed it with Escape, kept the docked TERMINAL tab
+  command bar on one row, and logged zero console errors, failed requests or
+  HTTP status ≥ 400. Screenshots of the desktop overlay, docked right column,
+  mobile overlay and mobile query result were inspected. After the
+  truthfulness fixes, the same live check loaded 18/19 feeds because Launch
+  Library 2 returned HTTP 429 (anonymous rate limit); SPACE & ORBIT showed
+  `Launch Library unavailable: HTTP 429` with RETRY while ISS and Spaceflight
+  News loaded, and the header showed `18/19 FEEDS`. On that build, a routed
+  Coinbase 500 showed the PARTIAL badge and
+  `PARTIAL: Coinbase unavailable: HTTP 500`, kept the Kraken and Binance rows,
+  and reduced the header count to 17/19 (Launch Library still 429); a routed
+  `{}` HTTP 200 for Binance after REFRESH kept all eight crypto rows and showed
+  `LAST GOOD · T-11s`, `LAST GOOD: refresh failed: invalid Binance response`
+  and RETRY. The mobile `BTC` lookup was re-checked on the post-fix build and
+  still showed the Binance USDT quote. QUERY DESK lookups (`BTC`, `XAU`,
+  `CVE-2024-3094`, `8.8.8.8`, local search for `bitcoin`, CLEAR) were exercised
+  in an earlier headless check before the final USDT label, scroll and
+  truthfulness fixes and were not all re-run afterwards. Firefox and Safari
+  were not verified.
 - Latest feature pass (2026-12-27, local headline similarity, frontend only):
   `npm test` passes with 32 files, 347 tests; `npx tsc --noEmit` passes;
   `VITE_LIVE_PUBLIC=1 npm run build` passes. A

@@ -178,7 +178,74 @@ good rows and says so; a failed first load shows the error with a retry button.
 | GitHub Advisory Database `api.github.com/advisories?type=reviewed&sort=published&direction=desc&per_page=50` | Browser (`cyber.ts`) | The 50 most recently published GitHub-reviewed advisories: GHSA ID, CVE when assigned, summary, severity (`critical`/`high`/`medium`/`low`, anything else `unknown`), ecosystems and package names, CVSS score and GitHub's EPSS value when present. Only `https://github.com/` links are rendered. Unauthenticated: 60 requests per hour per visitor IP; HTTP 403/429 is shown as rate limiting. | 2 days |
 | Tor Project Onionoo `onionoo.torproject.org/details?type=relay&running=true&fields=country,observed_bandwidth,flags` | Browser (`cyber.ts`) | Running relays counted per country (Tor's GeoIP placement), with exit relays (`Exit` flag) and summed observed bandwidth (bytes/s). Relays without a country (`xz` or missing) are counted separately, never assigned to a country. Relay location is where capacity is hosted, **not** where Tor users are. Freshness comes from `relays_published` (hourly consensus). | 6 hours |
 
-### 2.5 Local headline similarity (opt-in, browser only)
+### 2.5 Multi-API terminal (TERMINAL tab and Y overlay, backend-free)
+
+The TERMINAL tab (16th right-column tab, `?tab=terminal`, also in the command
+palette) and the full-screen terminal overlay (TopBar `TERMINAL` button, key
+`Y`, also in the palette) render one shared desk
+(`web/src/lib/createTerminalDesk.ts`, `web/src/components/TerminalPane.tsx`,
+`web/src/lib/terminal.ts`). Feeds load only while the overlay or docked tab is
+visible. A 5-second local check refreshes each source on its own TTL (15 s for
+ISS, 60 s for spot quotes and fees, 2–15 minutes for the rest); polling stops
+when both views are closed. A failed refresh keeps the last good rows and
+shows `LAST GOOD · T-…` with the failed refresh noted inline; a failed first
+load shows the error with RETRY (`UNAVAILABLE`). A malformed non-empty
+provider payload is treated as a failed refresh, so it cannot replace
+last-good rows with an empty `LIVE` panel. When one leg of a combined source
+fails (Coinbase or Kraken; gold or silver), the surviving rows stay and the
+panel shows `PARTIAL · T-…` with the failed leg named inline. `LIVE · T-…`
+means a successful browser fetch inside the stale window; `STALE · T-…`
+means older than that window. The header feed count counts only sources
+without an error, warning or last-good fallback; the total stays 19. Failure
+retries wait at least 60 seconds. The desk uses 19 key-free background source
+rows and 3 on-demand lookup providers: 22 public API providers in total
+(Coinbase and Kraken share one source row). Values are shown as published,
+nothing is estimated, and NEXUS does not verify provider data.
+
+| Panel | Source | Fetch path | Data and semantics | Stale after |
+| --- | --- | --- | --- | --- |
+| CRYPTO TAPE | Binance spot `api.binance.com/api/v3/ticker/24hr?symbols=[…]` | Browser (`terminal.ts`) | Eight USDT pairs (BTC, ETH, SOL, BNB, XRP, DOGE, ADA, AVAX): last price, 24 h change, 24 h high and quote volume. **Quotes and volumes are in USDT, not USD**, and are labelled that way. Rows without a positive last price are dropped; configured order is kept. | 10 minutes (TTL 60 s) |
+| CRYPTO TAPE | CoinPaprika `/v1/global` | Browser | Global market cap (USD), 24 h volume (USD), BTC dominance, asset count and 24 h market-cap change. | 15 minutes (TTL 2 min) |
+| CRYPTO TAPE | Alternative.me `fng/?limit=2` | Browser | Crypto Fear & Greed Index value and classification for today, plus the previous reading (used only for the Δ value). Observation time from the payload timestamp. | 1 hour (TTL 5 min) |
+| CRYPTO TAPE | Coinbase `/v2/prices/BTC-USD/spot` and Kraken `/0/public/Ticker?pair=XBTUSD` | Browser | BTC spot in USD from each venue; the desk shows the difference in basis points from Binance BTCUSDT. Because Binance is USDT-quoted and both venues are USD-quoted, that basis includes the USDT/USD difference. One venue failing keeps the other and shows PARTIAL with the failed venue named; both failing is an error. | 10 minutes (TTL 60 s) |
+| PREDICTION MARKETS | Polymarket Gamma `/markets?limit=10&active=true&closed=false&order=volume24hr&ascending=false` | Browser | Active, non-closed binary markets with matching outcome/price counts, top 8 by 24 h volume. Rows with a missing, non-numeric or out-of-range (outside 0–1) outcome price are dropped, never replaced with 0%. The highest-priced outcome is labelled leading; the percentage is the market-implied probability from prices, **not a NEXUS forecast**. Each question links to its Polymarket event page. | 15 minutes (TTL 2 min) |
+| RATES, DEBT & METALS | FiscalData `debt_to_penny` (`sort=-record_date`, 5 rows) | Browser | Latest US public debt outstanding (USD) with public and intra-governmental holdings; the 1-day change compares the latest record date with the previous available record date. | 24 hours (TTL 15 min) |
+| RATES, DEBT & METALS | FiscalData `avg_interest_rates` (`sort=-record_date`, 10 rows) | Browser | Latest record month only, ordered by source line: average interest rates on Treasury Bills, Notes, Bonds, TIPS and FRN. | 24 hours (TTL 15 min) |
+| RATES, DEBT & METALS | Gold API `/price/XAU` and `/price/XAG` | Browser | Gold and silver spot prices as published (USD, `currency` field shown as USD). One metal failing keeps the other and shows PARTIAL with the failed metal named; both failing is an error. | 10 minutes (TTL 60 s) |
+| RATES, DEBT & METALS | Existing NEXUS snapshot (`data/market-snapshot.json`) | Static snapshot job | Brent, WTI, US 10Y, US 2Y and VIX with their quote dates, shown as scheduled snapshot values (see §2.3). Not fetched by the terminal desk. | Quote date shown (5 days in §2.3) |
+| CYBER THREATS | NVD CVE API 2.0 `rest/json/cves/2.0` | Browser | Critical-severity CVEs published in the 48 hours before the fetch (`pubStartDate`/`pubEndDate` computed at fetch time, `cvssV3Severity=CRITICAL`). Results are sorted newest first and the panel shows up to 8 with CVSS base score (v4, v3.1, v3.0 or v2, first available), description and NVD link. If the first 50-row page is full, one follow-up request reads the tail of the window. | 30 minutes (TTL 5 min) |
+| US EMERGENCY WATCH | NWS `api.weather.gov/alerts/active?status=actual&severity=Extreme` | Browser | Active US alerts with Extreme severity, deduplicated by event, area and sent text, newest first; up to 6 kept and 4 shown. Event, area, severity, sent and expiry are as published. **US coverage only.** | 15 minutes (TTL 2 min) |
+| US EMERGENCY WATCH | OpenFEMA `DisasterDeclarationsSummaries` (`$top=40`, newest first) | Browser | Latest US disaster declarations, deduplicated by `disasterNumber`; up to 8 kept and 5 shown. Type, number, state, incident type, title, declaration date and FEMA link. **US coverage only.** | 6 hours (TTL 15 min) |
+| ONCHAIN & DEFI | mempool.space `/api/v1/fees/recommended` | Browser | Recommended Bitcoin fees in sat/vB: fastest, half-hour, hour, economy and minimum. | 15 minutes (TTL 60 s) |
+| ONCHAIN & DEFI | DefiLlama `/v2/chains` | Browser | Chains with a positive TVL, sorted highest first, top 6 in the panel; TVL as reported. | 1 hour (TTL 5 min) |
+| SPACE & ORBIT | Where-The-ISS `api.wheretheiss.at/v1/satellites/25544` | Browser | ISS latitude, longitude, altitude (km), velocity (km/h), visibility and the payload timestamp. | 2 minutes (TTL 15 s) |
+| SPACE & ORBIT | Launch Library 2 `ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=5` | Browser | Upcoming launches with a valid start time, sorted by start. Rows whose start is more than 5 minutes in the past and rows whose status says success/failure are dropped; provider, status and pad location are kept when present. Panel shows 3 and does not link the raw API URL. The anonymous API can return HTTP 429; the panel then shows `Launch Library unavailable: HTTP 429` with RETRY while the other sources load. | 1 hour (TTL 5 min) |
+| SPACE & ORBIT | Spaceflight News API v4 `/articles/?limit=5` | Browser | Latest headline, news site, publish time, link and short summary (up to 4 rows, panel shows 3). Link is kept only when it starts with `http(s)`. | 1 hour (TTL 5 min) |
+| TECH & CULTURE | Hacker News Algolia `search?tags=front_page&hitsPerPage=8` | Browser | Front-page stories in Algolia's returned order, up to 6: title, external link (or HN item link), points, comments, author, time and domain. The panel's numbers are list positions, not HN's official ranking. | 30 minutes (TTL 3 min) |
+| TECH & CULTURE | Wikimedia pageviews `metrics/pageviews/top/en.wikipedia/all-access/YYYY/MM/DD` | Browser | Most-read English Wikipedia articles for the latest published UTC day (tries 2 days back, then 3). Main page and namespace pages (titles containing `:`) are skipped; up to 6 shown with view count. | 6 hours (TTL 10 min) |
+| UK GRID & CARBON | National Grid ESO Carbon Intensity `/intensity`, `/generation`, `/intensity/{from}/{to}` | Browser | Current half-hour UK carbon intensity (gCO2/kWh; actual if published, otherwise forecast labelled FORECAST), the published index, 24 hours of half-hour slots (solid actual, faded forecast) and the generation mix shares sorted highest first. Current intensity is required; generation mix or range failure leaves only those parts empty. **UK national grid only.** | 2 hours (TTL 5 min) |
+
+On-demand lookups run only when entered in the QUERY DESK command bar (or
+its TRY buttons). They go from the browser to the named provider; there is no
+NEXUS backend and no API key.
+
+| Lookup | Source | Data and semantics |
+| --- | --- | --- |
+| IP address (IPv4 or IPv6) | Shodan InternetDB `internetdb.shodan.io/<ip>` and RIPEstat `stat.ripe.net/data/prefix-overview/data.json?resource=<ip>` | Both requests run in parallel. Shodan fields: open ports, hostnames, tags and CVE IDs listed for the IP (HTTP 404 means no record). RIPEstat fields: announced prefix, ASN and holder, registry block and related prefixes. One provider failing shows its error next to the other provider's rows; both failing shows an error. Shodan InternetDB is an observation of public exposure, not a security audit. |
+| CVE ID (`CVE-YYYY-NNNN…`, case-insensitive) | MITRE CVE Services `cveawg.mitre.org/api/cve/<CVE-ID>` | Official CVE 5.x record: ID, title (`cna.title`, otherwise the first 120 characters of the description), English description (otherwise the first listed), assigner, published/updated times, and the highest base score across CVSS v4.0, v3.1, v3.0 and v2 metrics in the CNA and ADP containers. Records without a score show `UNKNOWN`; 404 shows `CVE record not found`. Links to cve.org and NVD. |
+| Ticker | Binance `ticker/24hr?symbol=<SYMBOL>USDT` or Gold API `/price/XAU|XAG` | Uppercase known ticker symbols, `*USDT` pairs and `$SYMBOL` entries become ticker lookups. `XAU`/`GOLD` and `XAG`/`SILVER` use Gold API (USD spot, no 24 h change). Other symbols request the Binance USDT pair and show last, 24 h change/high/low, quote volume in USDT, base volume and a market link. A missing pair is reported as `No Binance USDT pair for <SYMBOL>`. Not investment advice. |
+| Any other text | Loaded terminal rows only | Text search over rows already in the browser: every token must occur in the panel name, title or detail of a loaded, successful source. Title matches rank first, then original row order; at most 30 hits, the panel shows 12. No network request is made. If feeds are still loading, the result says so. |
+
+Command bar keywords: `HELP` or `?` lists commands; `CLEAR` or `CLS` clears
+the lookup result and input; `REFRESH` or `RELOAD` forces every feed to
+reload now. Lowercase words (for example `gold` or `link`) are searches, not
+tickers; ticker lookups need uppercase, a `USDT` suffix or a `$` prefix.
+CVE IDs are matched case-insensitively. The desk also carries its own
+`LAST GOOD` / `UNAVAILABLE` / `STALE` labels and a per-panel RETRY button.
+Ticker, macro, prediction and grid values are informational context only —
+**not investment advice** — and no value is a NEXUS forecast or risk score.
+
+### 2.6 Local headline similarity (opt-in, browser only)
 
 Local headline similarity (COUNTRY SITUATION and TIMELINE views) is opt-in
 and runs only in the browser. On the first `SIMILAR` click a Web Worker loads

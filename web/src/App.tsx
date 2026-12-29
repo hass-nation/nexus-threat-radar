@@ -1,10 +1,12 @@
 import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { AlertPanel } from './components/AlertPanel';
 import { createIntelligenceMonitor } from './lib/createIntelligenceMonitor';
+import { createTerminalDesk } from './lib/createTerminalDesk';
 import { ChartCard } from './components/ChartCard';
 import { CommandPalette } from './components/CommandPalette';
 import { GlobeViewport } from './components/GlobeViewport';
 import { HelpOverlay } from './components/HelpOverlay';
+import { TerminalOverlay } from './components/TerminalPane';
 import { MarketTicker } from './components/MarketTicker';
 import {
   IntelligencePanel,
@@ -253,6 +255,7 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = createSignal(false);
   const [helpOpen, setHelpOpen] = createSignal(false);
   const [sqlOpen, setSqlOpen] = createSignal(false);
+  const [terminalOpen, setTerminalOpen] = createSignal(false);
   const [ops, setOps] = createSignal(false);
   const [toast, setToast] = createSignal<string | null>(null);
 
@@ -285,6 +288,9 @@ export function App() {
     string,
     { at: number; result: MarketSourceResult<CountryWeather> }
   >();
+
+  /* Multi-API terminal desk: feeds load only while the overlay or docked tab is visible. */
+  const terminalDesk = createTerminalDesk();
 
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
@@ -325,6 +331,10 @@ export function App() {
   const selectedCountryWeatherLoading = createMemo(
     () => Boolean(selectedCountry()) && selectedCountryWeather() === null && countryWeatherLoading(),
   );
+
+  createEffect(() => {
+    terminalDesk.setActive(terminalOpen() || rightTab() === 'terminal');
+  });
 
   /** Everything the URL encodes; defaults are omitted inside buildUrlSearch. */
   function currentUrlState(): UrlStateInput {
@@ -801,7 +811,7 @@ export function App() {
       setSelectedChokepoint(null);
       setSelectedVessel(null);
       setSelectedCountry(cc.toUpperCase());
-      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts') setRightTab('country');
+      if (rightTab() !== 'news' && rightTab() !== 'markets' && rightTab() !== 'graph' && rightTab() !== 'alerts' && rightTab() !== 'terminal') setRightTab('country');
     } else {
       setSelectedCountry(null);
     }
@@ -1035,6 +1045,7 @@ export function App() {
     }
     setHelpOpen(false);
     setSqlOpen(false);
+    setTerminalOpen(false);
     setPaletteOpen(true);
   }
 
@@ -1045,13 +1056,22 @@ export function App() {
     }
     setPaletteOpen(false);
     setSqlOpen(false);
+    setTerminalOpen(false);
     setHelpOpen(true);
   }
 
   function openSql(): void {
     setPaletteOpen(false);
     setHelpOpen(false);
+    setTerminalOpen(false);
     setSqlOpen(true);
+  }
+
+  function openTerminal(): void {
+    setPaletteOpen(false);
+    setHelpOpen(false);
+    setSqlOpen(false);
+    setTerminalOpen(true);
   }
 
   function focusGlobe(): void {
@@ -1165,13 +1185,17 @@ export function App() {
         setSqlOpen(false);
         return;
       }
+      if (terminalOpen()) {
+        setTerminalOpen(false);
+        return;
+      }
       if (typing) return;
       if (selectedCountry()) clearCountry();
       return;
     }
 
     if (typing) return;
-    if (paletteOpen() || helpOpen() || sqlOpen()) return;
+    if (paletteOpen() || helpOpen() || sqlOpen() || terminalOpen()) return;
     if (event.repeat && key !== '[' && key !== ']') return;
 
     if (key === ' ') {
@@ -1190,6 +1214,10 @@ export function App() {
       case '?':
         event.preventDefault();
         toggleHelp();
+        break;
+      case 'y':
+        event.preventDefault();
+        openTerminal();
         break;
       case 'g':
         focusGlobe();
@@ -1518,6 +1546,21 @@ export function App() {
         run: () => showTab('markets'),
       },
       {
+        id: 'open-terminal',
+        group: 'NAVIGATE',
+        label: 'Open NEXUS terminal (multi-API desk)',
+        hint: 'Y',
+        keywords: 'terminal bloomberg desk multi api crypto macro cve ip ticker metals polymarket space grid fear greed',
+        run: openTerminal,
+      },
+      {
+        id: 'tab-terminal',
+        group: 'NAVIGATE',
+        label: 'Dock terminal in intelligence panel',
+        keywords: 'terminal dock panel multi api feeds desk',
+        run: () => showTab('terminal'),
+      },
+      {
         id: 'toggle-chokepoints',
         group: 'NAVIGATE',
         label: showChokepoints()
@@ -1830,6 +1873,7 @@ export function App() {
         healthClickhouse={health()?.dependencies.clickhouse}
         healthNats={health()?.dependencies.nats}
         onOpenPalette={togglePalette}
+        onOpenTerminal={openTerminal}
         onToggleFullscreen={toggleFullscreen}
         onOpenHelp={toggleHelp}
       />
@@ -2084,6 +2128,9 @@ export function App() {
             history={history()}
             historyLoading={historyLoading()}
             onHistoryRetry={() => void refreshHistory()}
+            terminal={terminalDesk}
+            onOpenTerminal={openTerminal}
+            clockMs={nowMs()}
           />
         </aside>
       </main>
@@ -2112,6 +2159,14 @@ export function App() {
       />
 
       <HelpOverlay open={helpOpen()} onClose={() => setHelpOpen(false)} />
+
+      <TerminalOverlay
+        open={terminalOpen()}
+        desk={terminalDesk}
+        market={market()}
+        nowMs={nowMs()}
+        onClose={() => setTerminalOpen(false)}
+      />
 
       <Show when={sqlOpen()}>
         <Suspense

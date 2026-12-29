@@ -14,6 +14,7 @@ export interface TopBarProps {
   healthClickhouse?: string;
   healthNats?: string;
   onOpenPalette: () => void;
+  onOpenTerminal: () => void;
   onToggleFullscreen: () => void;
   onOpenHelp: () => void;
 }
@@ -78,6 +79,16 @@ export function TopBar(props: TopBarProps) {
         <button type="button" class="term-button" onClick={() => props.onOpenPalette()} title="Open command palette (Ctrl/Cmd+K)">
           <kbd>⌘K</kbd>
           <span>COMMAND</span>
+        </button>
+        <button
+          type="button"
+          class="term-button term-open-button"
+          onClick={() => props.onOpenTerminal()}
+          title="Open NEXUS multi-API terminal (Y)"
+          aria-keyshortcuts="Y"
+        >
+          <kbd>Y</kbd>
+          <span>TERMINAL</span>
         </button>
         <button
           type="button"

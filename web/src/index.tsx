@@ -3,6 +3,7 @@ import { App } from './App';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import './styles.css';
+import './terminal.css';
 
 const root = document.getElementById('root');
 if (!root) {

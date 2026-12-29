@@ -33,6 +33,7 @@ export const RIGHT_TABS = [
   'space',
   'markets',
   'cyber',
+  'terminal',
 ] as const;
 
 export type RightTab = (typeof RIGHT_TABS)[number];
