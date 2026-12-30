@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   BINANCE_SYMBOLS,
   TERMINAL_LOADERS,
+  binanceKlinesUrl,
+  formatClockTime,
+  formatCompactTime,
+  lookupAnnouncementText,
+  mapKlines,
+  parseRetryAfter,
+  terminalPanelHealth,
   TERMINAL_LOOKUP_PROVIDERS,
   TERMINAL_PROVIDER_COUNT,
   TERMINAL_SOURCE_DEFS,
@@ -77,9 +84,9 @@ describe('terminal source registry', () => {
       expect(def.stale_after_ms).toBeGreaterThanOrEqual(def.ttl_ms);
       expect(typeof TERMINAL_LOADERS[key]).toBe('function');
     }
-    expect(TERMINAL_LOOKUP_PROVIDERS).toHaveLength(3);
-    // 18 unique background provider labels (Coinbase and Kraken share one row, +1) + 3 lookups.
-    expect(TERMINAL_PROVIDER_COUNT).toBe(22);
+    expect(TERMINAL_LOOKUP_PROVIDERS).toHaveLength(5);
+    // 18 unique background provider labels (Coinbase and Kraken share one row, +1) + 5 lookups.
+    expect(TERMINAL_PROVIDER_COUNT).toBe(24);
   });
 
   it('requests eight Binance USDT pairs', () => {
@@ -96,6 +103,13 @@ describe('terminal URL builders', () => {
       'https://stat.ripe.net/data/prefix-overview/data.json?resource=2001%3A4860%3A4860%3A%3A8888',
     );
     expect(mitreCveUrl('cve-2024-3094')).toBe('https://cveawg.mitre.org/api/cve/CVE-2024-3094');
+    expect(binanceKlinesUrl('BTCUSDT')).toBe(
+      'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=25',
+    );
+    expect(parseRetryAfter('120')).toBe(120_000);
+    expect(parseRetryAfter('999999')).toBe(30 * 60_000);
+    expect(parseRetryAfter('not-a-date')).toBeNull();
+    expect(parseRetryAfter(null)).toBeNull();
   });
 
   it('builds Wikimedia pageview URLs with a UTC day offset', () => {
@@ -733,6 +747,136 @@ describe('terminal freshness labels', () => {
     const partialView = terminalFreshness(partial, def, NOW);
     expect(partialView).toMatchObject({ label: 'PARTIAL · T-30s', tone: 'amber' });
     expect(partialView.title).toContain('Coinbase unavailable');
+
+    const cached: TerminalSourceResult<unknown> = { ...ok([1]), cached: true };
+    const cachedView = terminalFreshness(cached, def, NOW);
+    expect(cachedView).toMatchObject({ label: 'LAST GOOD · T-30s', tone: 'amber' });
+    expect(cachedView.title).toContain('cached from an earlier visit');
+  });
+});
+
+describe('terminal panel health', () => {
+  it('marks all-live panels green and reports failed or partial sources', () => {
+    const id = <T,>(data: T): TerminalSourceResult<T> => ({
+      status: 'ok',
+      data,
+      error: null,
+      fetched_at: NOW - 10_000,
+      observed_at: null,
+      last_attempt_at: NOW - 10_000,
+    });
+    const failing: TerminalSourceResult<unknown> = {
+      status: 'ok',
+      data: { price: 1 },
+      error: 'HTTP 429',
+      warning: null,
+      fetched_at: NOW - 10_000,
+      observed_at: null,
+      last_attempt_at: NOW,
+    };
+    const results = {
+      nvd: id([]),
+      nws: id([]),
+      fema: failing,
+      grid: id({}),
+    } as unknown as TerminalResults;
+    expect(terminalPanelHealth(results, ['nvd'], NOW)).toMatchObject({ tone: 'green', label: 'ALL 1 LIVE', issues: [] });
+    const emergency = terminalPanelHealth(results, ['nws', 'fema'], NOW);
+    expect(emergency.tone).toBe('amber');
+    expect(emergency.label).toBe('1 ISSUE · 1/2 LIVE');
+    expect(emergency.issues[0]).toMatchObject({ key: 'fema', provider: 'FEMA', tone: 'amber', text: 'HTTP 429' });
+    // Missing rows are loading, not live.
+    expect(terminalPanelHealth(results, ['nws', 'binance'], NOW).label).toBe('LOADING');
+    const none: TerminalSourceResult<unknown> = {
+      status: 'error',
+      data: null,
+      error: 'HTTP 500',
+      fetched_at: null,
+      observed_at: null,
+      last_attempt_at: NOW,
+    };
+    const down = terminalPanelHealth({ ...results, grid: none } as unknown as TerminalResults, ['grid'], NOW);
+    expect(down.tone).toBe('red');
+    expect(down.issues[0]).toMatchObject({ key: 'grid', tone: 'red' });
+  });
+});
+
+describe('terminal time display and announcements', () => {
+  it('formats a UTC clock and compact times, and marks local time clearly', () => {
+    const ms = Date.parse('2026-12-29T23:05:09Z');
+    expect(formatClockTime(ms, 'utc')).toBe('2026-12-29 23:05:09 UTC');
+    expect(formatCompactTime(ms, 'utc')).toBe('29 DEC 23:05 UTC');
+    const local = new Date(ms);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    expect(formatClockTime(ms, 'local')).toBe(
+      `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())} ${pad(local.getHours())}:${pad(
+        local.getMinutes(),
+      )}:${pad(local.getSeconds())} LOCAL`,
+    );
+    expect(formatCompactTime(ms, 'local')).toMatch(/^29 DEC \d{2}:\d{2} LOCAL$/);
+    expect(formatClockTime(Number.NaN, 'utc')).toBe('—');
+  });
+
+  it('writes short screen-reader announcements for lookup results', () => {
+    expect(lookupAnnouncementText({ status: 'idle' })).toBe('');
+    expect(lookupAnnouncementText({ status: 'searching', query: 'BTC' })).toBe('Looking up BTC.');
+    expect(lookupAnnouncementText({ status: 'error', query: 'BTC', error: 'HTTP 400' })).toBe('Lookup failed for BTC.');
+    expect(lookupAnnouncementText({ status: 'done', outcome: { kind: 'help' } })).toBe('Command help is shown.');
+    expect(
+      lookupAnnouncementText({
+        status: 'done',
+        outcome: {
+          kind: 'cve',
+          data: {
+            id: 'CVE-2024-3094',
+            title: 'xz',
+            description: 'xz',
+            published_at: null,
+            updated_at: null,
+            assigner: 'mitre',
+            score: 10,
+            severity: 'CRITICAL',
+            vector: null,
+            url: 'https://www.cve.org/CVERecord?id=CVE-2024-3094',
+            nvd_url: 'https://nvd.nist.gov/vuln/detail/CVE-2024-3094',
+            kev: null,
+            kev_error: null,
+            kev_released_at: null,
+            epss: null,
+            epss_error: null,
+            epss_score_date: null,
+          },
+        },
+      }),
+    ).toBe('CVE lookup ready for CVE-2024-3094. CRITICAL, CVSS 10.');
+    expect(
+      lookupAnnouncementText({
+        status: 'done',
+        outcome: { kind: 'search', query: 'xz', hits: [], loadingFeeds: false },
+      }),
+    ).toBe('Search for xz found 0 hits.');
+    expect(
+      lookupAnnouncementText({
+        status: 'done',
+        outcome: { kind: 'search', query: 'xz', hits: [], loadingFeeds: true },
+      }),
+    ).toBe('Feeds are still loading. Run the search again in a moment.');
+  });
+
+  it('maps Binance klines closes and rejects malformed series', () => {
+    expect(
+      mapKlines([
+        [1, '1', '2', '0.5', '10.5'],
+        [2, '1', '2', '0.5', '11.25'],
+        [3, '1', '2', '0.5', 'bad'],
+        [4, '1', '2', '0.5', '12'],
+      ]),
+    ).toEqual([10.5, 11.25, 12]);
+    expect(mapKlines([[1, '1', '2', '0.5', '10']])).toBeNull();
+    expect(mapKlines({})).toBeNull();
+    const many = Array.from({ length: 30 }, (_, index) => [index, '1', '2', '0.5', String(index + 1)]);
+    expect(mapKlines(many)).toHaveLength(25);
+    expect(mapKlines(many)![0]).toBe(6);
   });
 });
 
@@ -866,6 +1010,12 @@ describe('terminal command parsing and lookups', () => {
       vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H',
       url: 'https://www.cve.org/CVERecord?id=CVE-2024-3094',
       nvd_url: 'https://nvd.nist.gov/vuln/detail/CVE-2024-3094',
+      kev: null,
+      kev_error: null,
+      kev_released_at: null,
+      epss: null,
+      epss_error: null,
+      epss_score_date: null,
     });
 
     const bare = parseCveRecord({

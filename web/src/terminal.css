@@ -116,6 +116,20 @@
   color: var(--green-soft);
   font-variant-numeric: tabular-nums;
 }
+.term-time-toggle {
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.term-time-toggle:hover {
+  border-color: var(--line);
+  color: #fff7e0;
+}
 .term-live-mark {
   display: inline-flex;
   align-items: center;
@@ -262,6 +276,133 @@
   line-height: 1.45;
 }
 
+/* Saved lookups, panel index and feed issues ------------------------------ */
+.term-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+  flex: 0 0 auto;
+  padding: 0 12px 6px;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+.term-saved-label {
+  color: var(--muted);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+}
+.term-saved-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  background: rgba(15, 23, 34, 0.8);
+}
+.term-saved-chip button {
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: #fde68a;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.term-saved-chip .term-saved-remove {
+  padding: 2px 5px;
+  border-left: 1px solid var(--line);
+  color: var(--dim);
+}
+.term-saved-chip button:hover {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fff7e0;
+}
+.term-saved-pin.mini-button {
+  padding: 2px 6px;
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+  font-size: 7.5px;
+  letter-spacing: 0.05em;
+}
+
+.term-index {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 4px;
+  flex: 0 0 auto;
+  padding: 5px 12px;
+  border-top: 1px solid rgba(56, 189, 248, 0.13);
+  background: rgba(2, 5, 9, 0.5);
+  font-size: 7.8px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+.term-index-label {
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+}
+.term-index-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-soft);
+  background: rgba(15, 23, 34, 0.7);
+  color: var(--dim);
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.term-index-item:hover {
+  border-color: var(--amber);
+  color: #fff7e0;
+}
+.term-index-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.term-index-issues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 4px;
+  flex: 0 0 auto;
+  padding: 0 12px 6px;
+  background: rgba(2, 5, 9, 0.5);
+  font-size: 7.8px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+.term-issue-btn {
+  padding: 2px 6px;
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  background: rgba(251, 191, 36, 0.07);
+  color: #fcd34d;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.term-issue-btn.is-red {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.07);
+  color: #fca5a5;
+}
+.term-issue-btn:hover {
+  border-color: currentColor;
+  color: #fff7e0;
+}
+
 /* Ticker tape ------------------------------------------------------------- */
 .term-tape-wrap {
   flex: 0 0 auto;
@@ -350,6 +491,7 @@
   page-break-inside: avoid;
   margin: 0 0 8px;
   min-width: 0;
+  scroll-margin-top: 6px;
   border: 1px solid var(--line);
   background:
     linear-gradient(180deg, rgba(10, 16, 24, 0.94), rgba(6, 10, 16, 0.95)),
@@ -397,6 +539,28 @@
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+}
+.term-panel-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line-soft);
+  background: rgba(15, 23, 34, 0.7);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.term-panel-refresh:hover:not(:disabled) {
+  border-color: var(--amber);
+  color: #fff7e0;
+}
+.term-panel-refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .term-panel-body {
   display: flex;
@@ -907,6 +1071,17 @@ a.term-row-title:hover {
   font-family: var(--mono);
   letter-spacing: 0.01em;
 }
+.term-row-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.term-cve-lookup.mini-button {
+  padding: 1px 5px;
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+}
 
 /* Fees and bars ----------------------------------------------------------- */
 .term-fee-grid {
@@ -1181,6 +1356,32 @@ a.term-row-title:hover {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.term-cve-context {
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px dashed var(--line);
+  background: rgba(148, 163, 184, 0.03);
+}
+.term-sparkline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.term-sparkline svg {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 4px;
+  border: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.045), rgba(2, 5, 9, 0.42));
+}
+.term-sparkline polyline {
+  fill: none;
+  stroke: var(--cyan);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
 .term-vector {
   padding: 4px 6px;
   border: 1px dashed var(--line);
@@ -1373,6 +1574,15 @@ a.term-row-title:hover {
   .term-quick.mini-button,
   .term-empty .mini-button {
     min-height: 34px;
+  }
+  .term-panel-refresh {
+    width: 30px;
+    height: 30px;
+  }
+  .term-index-item,
+  .term-issue-btn,
+  .term-saved-chip button {
+    min-height: 30px;
   }
   .term-cmd-input {
     min-height: 38px;

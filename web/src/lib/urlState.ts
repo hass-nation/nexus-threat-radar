@@ -2,7 +2,7 @@
  * Shareable deep-link state for the static NEXUS terminal.
  *
  * The query string encodes the whole view: selected country, open tab and
- * screen (dashboard or the dedicated terminal), map, tilt, globe or flights
+ * screen (dashboard or the dedicated terminal), the terminal lookup, map, tilt, globe or flights
  * mode, map layers (chokepoints, quakes,
  * vessels, hazards), map zoom box, globe camera, compare country, local alert rules
  * and the news text/source filter. Every helper is pure, validates its
@@ -56,6 +56,8 @@ export interface UrlState {
   tab: RightTab | null;
   /** `?screen=terminal` (or the legacy `?tab=terminal`) opens the dedicated terminal screen. */
   screen: UrlScreen;
+  /** `?lookup=CVE-2024-3094` runs this query desk lookup on the terminal screen. */
+  lookup: string | null;
   view: ViewMode | null;
   /** null = default (layer on); true/false = explicit layer state. */
   chokepoints: boolean | null;
@@ -74,6 +76,7 @@ export interface UrlStateInput {
   country?: string | null;
   tab?: RightTab | null;
   screen?: UrlScreen;
+  lookup?: string | null;
   view?: ViewMode | null;
   chokepoints?: boolean | null;
   quakes?: boolean | null;
@@ -182,6 +185,7 @@ export function parseUrlState(search: string): UrlState {
       country: null,
       tab: null,
       screen: null,
+      lookup: null,
       view: null,
       chokepoints: null,
       quakes: null,
@@ -226,6 +230,7 @@ export function parseUrlState(search: string): UrlState {
     country,
     tab,
     screen,
+    lookup: cleanQuery(params.get('lookup')),
     view,
     chokepoints: parseBoolParam((params.get('choke') ?? '').trim()),
     quakes: parseBoolParam((params.get('quakes') ?? '').trim()),
@@ -314,6 +319,8 @@ export function buildUrlSearch(state: UrlStateInput, currentSearch = ''): string
   const rawTab = (state.tab ?? '').trim().toLowerCase();
   setOrDelete('tab', state.tab && isRightTab(rawTab) ? rawTab : null);
   setOrDelete('screen', state.screen === 'terminal' ? 'terminal' : null);
+  // The lookup belongs to the terminal screen; dashboard URLs stay clean.
+  setOrDelete('lookup', state.screen === 'terminal' ? cleanQuery(state.lookup) : null);
 
   setOrDelete(
     'view',

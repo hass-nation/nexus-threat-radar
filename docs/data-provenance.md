@@ -188,23 +188,47 @@ position and selection kept. The screen renders one desk
 (`web/src/lib/createTerminalDesk.ts`, `web/src/components/TerminalScreen.tsx`,
 `web/src/lib/terminal.ts`). Opening it pushes one history entry, so browser
 Back and Forward move between the dashboard and the terminal. Feeds load only
-while the terminal screen is open. A 5-second local check refreshes each source
+while the terminal screen is open. Dashboard feeds and timers stop while the
+terminal screen is open, and gateway stream refetches are skipped; the
+terminal requests only its own market subset (the NEXUS snapshot file and
+CoinGecko, read by the tape and panels), never the dashboard's PortWatch, AIS
+vessel, Frankfurter or USGS legs. A 5-second local check refreshes each source
 on its own TTL (15 s for ISS, 60 s for spot quotes and fees, 2–15 minutes for
-the rest); polling stops when the screen is left. A failed refresh keeps the
-last good rows and
-shows `LAST GOOD · T-…` with the failed refresh noted inline; a failed first
-load shows the error with RETRY (`UNAVAILABLE`). A malformed non-empty
-provider payload is treated as a failed refresh, so it cannot replace
-last-good rows with an empty `LIVE` panel. When one leg of a combined source
-fails (Coinbase or Kraken; gold or silver), the surviving rows stay and the
-panel shows `PARTIAL · T-…` with the failed leg named inline. `LIVE · T-…`
-means a successful browser fetch inside the stale window; `STALE · T-…`
-means older than that window. The header feed count counts only sources
-without an error, warning or last-good fallback; the total stays 19. Failure
-retries wait at least 60 seconds. The desk uses 19 key-free background source
-rows and 3 on-demand lookup providers: 22 public API providers in total
-(Coinbase and Kraken share one source row). Values are shown as published,
-nothing is estimated, and NEXUS does not verify provider data.
+the rest). The first requests of a terminal visit are spread 120 ms apart.
+While the browser tab is hidden, start requests and the 5-second check are
+skipped; when the tab becomes visible again, due sources refresh at once.
+Polling stops when the screen is left.
+
+A failed refresh keeps the last good rows and shows `LAST GOOD · T-…` with
+the failed refresh noted inline; a failed first load shows the error with
+RETRY (`UNAVAILABLE`). A malformed non-empty provider payload is treated as a
+failed refresh, so it cannot replace last-good rows with an empty `LIVE`
+panel. When one leg of a combined source fails (Coinbase or Kraken; gold or
+silver), the surviving rows stay and the panel shows `PARTIAL · T-…` with the
+failed leg named inline. `LIVE · T-…` means a successful browser fetch inside
+the stale window; `STALE · T-…` means older than that window. The header feed
+count counts only fresh sources without an error, warning, cache or last-good
+fallback; the total stays 19. Failure retries wait at least 60 seconds; HTTP
+429 and 5xx failures start from 60 s and double with each full failure up to
+15 minutes. Jitter (0.8–1.2×) is clamped so a retry never waits less than
+60 seconds or more than 15 minutes, and a provider `Retry-After` header is
+honored up to 30 minutes. A success resets the failure count.
+
+Successful rows are also saved in this browser (`localStorage`
+`nexus.terminal.cache.v1`, max age 24 h). After a reload they are restored as
+`LAST GOOD · T-…` with their original fetch time, are excluded from the
+loaded feed count, and are replaced when a fresh fetch succeeds. Each panel
+has its own refresh button; the panel index lists all 10 panels with their
+health, and an ISSUES strip retries and jumps to a failed source. The clock in
+the window bar switches between UTC and local time (display only; UTC stays in
+tooltips of compact times).
+
+The desk uses 19 key-free background source rows and 5 on-demand lookup
+providers (Shodan InternetDB, RIPEstat, MITRE CVE Services, CISA KEV and
+FIRST EPSS): 24 public API providers in total (Coinbase and Kraken share one
+source row; Binance and Gold API are counted with the background rows).
+Values are shown as published, nothing is estimated, and NEXUS does not
+verify provider data.
 
 | Panel | Source | Fetch path | Data and semantics | Stale after |
 | --- | --- | --- | --- | --- |
@@ -236,8 +260,8 @@ NEXUS backend and no API key.
 | Lookup | Source | Data and semantics |
 | --- | --- | --- |
 | IP address (IPv4 or IPv6) | Shodan InternetDB `internetdb.shodan.io/<ip>` and RIPEstat `stat.ripe.net/data/prefix-overview/data.json?resource=<ip>` | Both requests run in parallel. Shodan fields: open ports, hostnames, tags and CVE IDs listed for the IP (HTTP 404 means no record). RIPEstat fields: announced prefix, ASN and holder, registry block and related prefixes. One provider failing shows its error next to the other provider's rows; both failing shows an error. Shodan InternetDB is an observation of public exposure, not a security audit. |
-| CVE ID (`CVE-YYYY-NNNN…`, case-insensitive) | MITRE CVE Services `cveawg.mitre.org/api/cve/<CVE-ID>` | Official CVE 5.x record: ID, title (`cna.title`, otherwise the first 120 characters of the description), English description (otherwise the first listed), assigner, published/updated times, and the highest base score across CVSS v4.0, v3.1, v3.0 and v2 metrics in the CNA and ADP containers. Records without a score show `UNKNOWN`; 404 shows `CVE record not found`. Links to cve.org and NVD. |
-| Ticker | Binance `ticker/24hr?symbol=<SYMBOL>USDT` or Gold API `/price/XAU|XAG` | Uppercase known ticker symbols, `*USDT` pairs and `$SYMBOL` entries become ticker lookups. `XAU`/`GOLD` and `XAG`/`SILVER` use Gold API (USD spot, no 24 h change). Other symbols request the Binance USDT pair and show last, 24 h change/high/low, quote volume in USDT, base volume and a market link. A missing pair is reported as `No Binance USDT pair for <SYMBOL>`. Not investment advice. |
+| CVE ID (`CVE-YYYY-NNNN…`, case-insensitive) | MITRE CVE Services `cveawg.mitre.org/api/cve/<CVE-ID>`, CISA KEV catalog and FIRST EPSS snapshot | Official CVE 5.x record: ID, title (`cna.title`, otherwise the first 120 characters of the description), English description (otherwise the first listed), assigner, published/updated times, and the highest base score across CVSS v4.0, v3.1, v3.0 and v2 metrics in the CNA and ADP containers. Records without a score show `UNKNOWN`; 404 shows `CVE record not found`. Links to cve.org and NVD. The lookup also fetches the existing NEXUS KEV catalog (`cisagov/kev-data`) and the FIRST EPSS KEV-CVE snapshot (`data/epss-kev.json`) in parallel, with a short 10-minute browser cache only when both succeed. It shows KEV status (`LISTED · ADDED <date> · DUE <date>` with vendor, product and name, or `NOT LISTED IN THE CISA KEV CATALOG`), the catalog release date, the EPSS 30-day probability and percentile (`NOT IN THE KEV-CVE EPSS SNAPSHOT` when absent, never 0%) and the score date. When a context feed fails, its row shows `UNAVAILABLE · <reason>` and no "not listed" claim is made. Every CYBER row has a LOOK UP button that runs the same lookup. |
+| Ticker | Binance `ticker/24hr?symbol=<SYMBOL>USDT` and `klines?symbol=<PAIR>&interval=1h&limit=25`, or Gold API `/price/XAU|XAG` | Uppercase known ticker symbols, `*USDT` pairs and `$SYMBOL` entries become ticker lookups. `XAU`/`GOLD` and `XAG`/`SILVER` use Gold API (USD spot, no 24 h change, no price line). Other symbols request the Binance USDT pair and show last, 24 h change/high/low, quote volume in USDT, base volume and a market link. Binance lookups also plot the last 25 hourly closes (24 hourly intervals, including the current hour) as a sparkline labelled `24H AGO … NOW` with the point count; if the kline request fails or has fewer than 2 valid closes, the quote stays and the panel shows `24H PRICE LINE UNAVAILABLE · <reason>`. A missing pair is reported as `No Binance USDT pair for <SYMBOL>`. Not investment advice. |
 | Any other text | Loaded terminal rows only | Text search over rows already in the browser: every token must occur in the panel name, title or detail of a loaded, successful source. Title matches rank first, then original row order; at most 30 hits, the panel shows 12. No network request is made. If feeds are still loading, the result says so. |
 
 Command bar keywords: `HELP` or `?` lists commands; `CLEAR` or `CLS` clears
@@ -245,9 +269,20 @@ the lookup result and input; `REFRESH` or `RELOAD` forces every feed to
 reload now. Lowercase words (for example `gold` or `link`) are searches, not
 tickers; ticker lookups need uppercase, a `USDT` suffix or a `$` prefix.
 CVE IDs are matched case-insensitively. The desk also carries its own
-`LAST GOOD` / `UNAVAILABLE` / `STALE` labels and a per-panel RETRY button.
+`LAST GOOD` / `UNAVAILABLE` / `STALE` labels and RETRY buttons (inline, in the
+panel index ISSUES strip and on each panel header as a per-panel refresh).
 Ticker, macro, prediction and grid values are informational context only —
 **not investment advice** — and no value is a NEXUS forecast or risk score.
+
+On the terminal screen only, the current lookup query is mirrored in the URL
+as `lookup=<query>` (`?screen=terminal&lookup=CVE-2024-3094`), so a deep link
+runs the lookup on open; `q` remains the dashboard news search. Saved lookups
+(`nexus.terminal.lookups.v1`, at most 12, local only), command history
+(`nexus.terminal.history.v1`, at most 20, local only, ArrowUp/ArrowDown) and
+the UTC/local clock choice (`nexus.terminal.time.v1`) stay in this browser
+and are never sent anywhere. The command bar offers suggestions from a local
+datalist, lookup results are announced in a polite screen-reader status
+region, and the CRYPTO TAPE table has a caption.
 
 ### 2.6 Local headline similarity (opt-in, browser only)
 

@@ -1,7 +1,6 @@
-import { For, Show, createEffect, createMemo, onMount, type JSX } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onMount, type JSX } from 'solid-js';
 import {
   fmtRelativeTime,
-  fmtUtcCompact,
   fmtUtcDateShort,
   formatCompact,
   formatNumber,
@@ -10,24 +9,32 @@ import {
 import { formatQuoteValue } from '../lib/marketView';
 import type { MarketOverview } from '../lib/marketLive';
 import {
+  KNOWN_TICKERS,
   TERMINAL_LOOKUP_PROVIDERS,
   TERMINAL_PROVIDER_COUNT,
   TERMINAL_SOURCE_DEFS,
   formatBps,
+  formatClockTime,
+  formatCompactTime,
   formatCryptoPrice,
   formatProbability,
   formatSignedPercentValue,
   formatUsd,
   formatUsdCompact,
+  lookupAnnouncementText,
   terminalFreshness,
+  terminalPanelHealth,
   type IpLookupResult,
   type TerminalFreshnessView,
   type TerminalLookupOutcome,
+  type TerminalPanelHealth,
   type TerminalSearchHit,
   type TerminalSourceKey,
+  type TerminalTimeMode,
   type TickerLookupResult,
   type CveLookupResult,
 } from '../lib/terminal';
+import { loadTimeMode, localStorageOrNull, saveTimeMode } from '../lib/terminalStore';
 import type { TerminalDesk } from '../lib/createTerminalDesk';
 
 export interface TerminalScreenProps {
@@ -41,6 +48,7 @@ interface PanelProps {
   desk: TerminalDesk;
   market: MarketOverview | null;
   nowMs: number;
+  timeMode: TerminalTimeMode;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -92,6 +100,46 @@ function carbonTone(index: string): string {
   if (clean === 'moderate') return 'tone-amber';
   if (clean === 'high' || clean === 'very high') return 'tone-red';
   return 'tone-dim';
+}
+
+function panelRefresh(props: PanelProps, ...sources: TerminalSourceKey[]) {
+  return {
+    onRefresh: () => void props.desk.refreshSources(sources),
+    refreshing: sources.some((key) => props.desk.loading(key)),
+  };
+}
+
+function shortIssue(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > 28 ? `${clean.slice(0, 27)}…` : clean;
+}
+
+function sparklinePoints(values: number[]): string {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  const width = 240;
+  const top = 4;
+  const height = 36;
+  return values
+    .map((value, index) => {
+      const x = values.length === 1 ? 0 : (index / (values.length - 1)) * width;
+      const y = span <= 0 ? top + height / 2 : top + (1 - (value - min) / span) * height;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function utcTitle(ms: number): string {
+  return `UTC: ${formatCompactTime(ms, 'utc')}`;
+}
+
+function localTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'device local time';
+  } catch {
+    return 'device local time';
+  }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -167,19 +215,36 @@ function SourceNotice(props: {
 }
 
 function Panel(props: {
+  id?: string;
   title: string;
   head?: JSX.Element;
   class?: string;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   children: JSX.Element;
 }) {
   return (
-    <section class={`term-panel ${props.class ?? ''}`.trim()} aria-label={props.title}>
+    <section id={props.id} class={`term-panel ${props.class ?? ''}`.trim()} aria-label={props.title}>
       <header class="term-panel-head">
         <div class="term-panel-name">
           <span class="term-panel-mark" aria-hidden="true" />
           <h2>{props.title}</h2>
         </div>
-        <div class="term-panel-head-right">{props.head}</div>
+        <div class="term-panel-head-right">
+          {props.head}
+          <Show when={props.onRefresh}>
+            <button
+              type="button"
+              class="term-panel-refresh"
+              onClick={() => props.onRefresh?.()}
+              disabled={props.refreshing}
+              aria-label={`Refresh ${props.title} sources`}
+              title="Refresh this panel's sources"
+            >
+              <span aria-hidden="true">↻</span>
+            </button>
+          </Show>
+        </div>
       </header>
       <div class="term-panel-body">{props.children}</div>
     </section>
@@ -309,8 +374,10 @@ function CryptoPanel(props: PanelProps) {
 
   return (
     <Panel
+      id="term-panel-crypto"
       title="CRYPTO TAPE"
       head={<SourceBadge desk={props.desk} source="binance" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'binance', 'cryptoGlobal', 'fearGreed', 'venues')}
     >
       <SourceNotice
         desk={props.desk}
@@ -321,6 +388,10 @@ function CryptoPanel(props: PanelProps) {
       <Show when={quotes().length > 0}>
         <div class="term-table-wrap">
           <table class="term-table term-crypto-table">
+            <caption class="sr-only">
+              Crypto spot quotes from Binance in USDT: asset, last price, 24 hour change, 24 hour high and 24 hour
+              quote volume.
+            </caption>
             <thead>
               <tr>
                 <th scope="col">ASSET</th>
@@ -435,8 +506,10 @@ function PredictionsPanel(props: PanelProps) {
   const markets = () => props.desk.data('polymarket') ?? [];
   return (
     <Panel
+      id="term-panel-predictions"
       title="PREDICTION MARKETS"
       head={<SourceBadge desk={props.desk} source="polymarket" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'polymarket')}
     >
       <SourceNotice
         desk={props.desk}
@@ -502,8 +575,10 @@ function MacroPanel(props: PanelProps) {
   };
   return (
     <Panel
+      id="term-panel-macro"
       title="RATES, DEBT &amp; METALS"
       head={<span class="mini-chip tone-cyan">MACRO</span>}
+      {...panelRefresh(props, 'fiscalDebt', 'fiscalRates', 'metals')}
     >
       <Subhead
         label="US PUBLIC DEBT · FISCALDATA"
@@ -617,10 +692,16 @@ function MacroPanel(props: PanelProps) {
 function CyberPanel(props: PanelProps) {
   const cves = () => props.desk.data('nvd') ?? [];
   const shown = () => cves().slice(0, 8);
+  const openLookup = (id: string): void => {
+    props.desk.setCommand(id);
+    void props.desk.runCommand(id);
+  };
   return (
     <Panel
+      id="term-panel-cyber"
       title="CYBER THREATS"
       head={<SourceBadge desk={props.desk} source="nvd" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'nvd')}
     >
       <Subhead label="CRITICAL CVEs · PUBLISHED LAST 48H · NVD" />
       <SourceNotice
@@ -643,8 +724,19 @@ function CyberPanel(props: PanelProps) {
                   >
                     {cve.id} ↗
                   </a>
-                  <span class="term-score tone-red">
-                    {cve.score !== null ? `CVSS ${formatNumber(cve.score, 1)}` : cve.severity}
+                  <span class="term-row-actions">
+                    <span class="term-score tone-red">
+                      {cve.score !== null ? `CVSS ${formatNumber(cve.score, 1)}` : cve.severity}
+                    </span>
+                    <button
+                      type="button"
+                      class="mini-button term-cve-lookup"
+                      onClick={() => openLookup(cve.id)}
+                      aria-label={`Look up ${cve.id} in the query desk`}
+                      title="Look up this CVE in the query desk (MITRE record, CISA KEV and FIRST EPSS)"
+                    >
+                      LOOK UP
+                    </button>
                   </span>
                 </div>
                 <div class="term-row-desc term-clamp-2" title={cve.description}>
@@ -660,8 +752,8 @@ function CyberPanel(props: PanelProps) {
         </ul>
       </Show>
       <div class="term-panel-foot">
-        NVD API 2.0 · CRITICAL SEVERITY FILTER · 48-HOUR WINDOW AT FETCH TIME · TYPE A CVE ID IN THE COMMAND BAR FOR ITS
-        MITRE RECORD
+        NVD API 2.0 · CRITICAL SEVERITY FILTER · 48-HOUR WINDOW AT FETCH TIME · USE LOOK UP OR TYPE A CVE ID IN THE
+        COMMAND BAR FOR ITS MITRE RECORD, KEV STATUS AND EPSS SCORE
       </div>
     </Panel>
   );
@@ -676,8 +768,10 @@ function EmergencyPanel(props: PanelProps) {
   const declarations = () => props.desk.data('fema') ?? [];
   return (
     <Panel
+      id="term-panel-emergency"
       title="US EMERGENCY WATCH"
       head={<span class="mini-chip tone-amber">US ONLY</span>}
+      {...panelRefresh(props, 'nws', 'fema')}
     >
       <Subhead
         label="ACTIVE EXTREME WEATHER ALERTS · NWS"
@@ -771,8 +865,10 @@ function OnchainPanel(props: PanelProps) {
   const maxTvl = () => Math.max(...chains().map((chain) => chain.tvl), 1);
   return (
     <Panel
+      id="term-panel-onchain"
       title="ONCHAIN &amp; DEFI"
       head={<SourceBadge desk={props.desk} source="defi" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'mempool', 'defi')}
     >
       <Subhead
         label="BITCOIN FEES · SAT/VB · MEMPOOL.SPACE"
@@ -848,8 +944,10 @@ function SpacePanel(props: PanelProps) {
   const news = () => props.desk.data('spaceNews') ?? [];
   return (
     <Panel
+      id="term-panel-space"
       title="SPACE &amp; ORBIT"
       head={<SourceBadge desk={props.desk} source="iss" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'iss', 'launches', 'spaceNews')}
     >
       <Subhead
         label="ISS · LIVE POSITION · WHERE-THE-ISS"
@@ -879,9 +977,16 @@ function SpacePanel(props: PanelProps) {
         </div>
         <div class="term-foot-inline">
           VISIBILITY {iss()!.visibility.toUpperCase()} · OBSERVED{' '}
-          {iss()!.observed_at !== null
-            ? `${fmtRelativeTime(iss()!.observed_at, props.nowMs)} (${fmtUtcCompact(iss()!.observed_at!)})`
-            : 'NOT LISTED'}
+          {iss()!.observed_at !== null ? (
+            <>
+              {fmtRelativeTime(iss()!.observed_at, props.nowMs)}{' '}
+              <span title={utcTitle(iss()!.observed_at!)}>
+                ({formatCompactTime(iss()!.observed_at!, props.timeMode)})
+              </span>
+            </>
+          ) : (
+            'NOT LISTED'
+          )}
         </div>
       </Show>
 
@@ -907,7 +1012,7 @@ function SpacePanel(props: PanelProps) {
                 <div class="term-row-meta">
                   <span>{launch.provider || 'PROVIDER NOT LISTED'}</span>
                   <span>{launch.status.toUpperCase()}</span>
-                  <span>{fmtUtcCompact(launch.start)}</span>
+                  <span title={utcTitle(launch.start)}>{formatCompactTime(launch.start, props.timeMode)}</span>
                 </div>
                 <Show when={launch.location}>
                   <div class="term-row-meta">{launch.location}</div>
@@ -972,7 +1077,12 @@ function TechPanel(props: PanelProps) {
     return article?.date ? dateLabel(article.date) : '';
   };
   return (
-    <Panel title="TECH &amp; CULTURE" head={<span class="mini-chip tone-dim">HN · WIKIMEDIA</span>}>
+    <Panel
+      id="term-panel-tech"
+      title="TECH &amp; CULTURE"
+      head={<span class="mini-chip tone-dim">HN · WIKIMEDIA</span>}
+      {...panelRefresh(props, 'hn', 'wikimedia')}
+    >
       <Subhead
         label="HACKER NEWS · FRONT PAGE"
         badge={<SourceBadge desk={props.desk} source="hn" nowMs={props.nowMs} />}
@@ -1086,8 +1196,10 @@ function GridPanel(props: PanelProps) {
   const isActual = () => grid()?.actual !== null && grid()?.actual !== undefined;
   return (
     <Panel
+      id="term-panel-grid"
       title="UK GRID &amp; CARBON"
       head={<SourceBadge desk={props.desk} source="grid" nowMs={props.nowMs} />}
+      {...panelRefresh(props, 'grid')}
     >
       <SourceNotice desk={props.desk} source="grid" />
       <Show when={grid()}>
@@ -1179,7 +1291,8 @@ function QueryHelp(props: { desk: TerminalDesk }) {
           / <b>SILVER</b> — Gold API spot.
         </li>
         <li>
-          <b>CVE-2024-3094</b> — record from MITRE CVE Services, with published CVSS metrics.
+          <b>CVE-2024-3094</b> — record from MITRE CVE Services with published CVSS metrics, plus CISA KEV status and
+          FIRST EPSS score from NEXUS context when listed.
         </li>
         <li>
           <b>8.8.8.8</b> (IPv4 or IPv6) — Shodan InternetDB open ports / hosts plus RIPEstat network owner.
@@ -1189,6 +1302,9 @@ function QueryHelp(props: { desk: TerminalDesk }) {
         </li>
         <li>
           <b>REFRESH</b> — reload all feeds now. <b>CLEAR</b> or <b>CLS</b> — clear this desk. <b>HELP</b> — this list.
+        </li>
+        <li>
+          <b>PIN CURRENT</b> saves a lookup in this browser only. <b>Up / Down</b> in the command bar recalls earlier entries.
         </li>
       </ul>
       <p class="term-panel-foot">
@@ -1286,7 +1402,7 @@ function QueryIp(props: { data: IpLookupResult }) {
   );
 }
 
-function QueryCve(props: { data: CveLookupResult }) {
+function QueryCve(props: { data: CveLookupResult; timeMode: TerminalTimeMode }) {
   const data = () => props.data;
   const scoreTone = () =>
     data().severity === 'CRITICAL' || data().severity === 'HIGH' ? 'tone-red' : 'tone-amber';
@@ -1309,16 +1425,85 @@ function QueryCve(props: { data: CveLookupResult }) {
         </div>
         <div>
           <span>PUBLISHED</span>
-          <b>{data().published_at !== null ? fmtUtcCompact(data().published_at!) : 'NOT LISTED'}</b>
+          <b title={data().published_at !== null ? utcTitle(data().published_at!) : undefined}>
+            {data().published_at !== null ? formatCompactTime(data().published_at!, props.timeMode) : 'NOT LISTED'}
+          </b>
         </div>
         <div>
           <span>UPDATED</span>
-          <b>{data().updated_at !== null ? fmtUtcCompact(data().updated_at!) : 'NOT LISTED'}</b>
+          <b title={data().updated_at !== null ? utcTitle(data().updated_at!) : undefined}>
+            {data().updated_at !== null ? formatCompactTime(data().updated_at!, props.timeMode) : 'NOT LISTED'}
+          </b>
         </div>
       </div>
       <Show when={data().vector}>
         <div class="term-vector">{data().vector}</div>
       </Show>
+      <div class="term-subhead">
+        <span>NEXUS THREAT CONTEXT · CISA KEV · FIRST EPSS</span>
+      </div>
+      <div class="term-kv term-cve-context">
+        <Show
+          when={data().kev}
+          fallback={
+            <div>
+              <span>CISA KEV</span>
+              <b class="term-down">UNAVAILABLE · {data().kev_error ?? 'KEV catalog unavailable'}</b>
+            </div>
+          }
+        >
+          {(kev) => (
+            <div>
+              <span>CISA KEV</span>
+              <b class={kev().listed ? 'term-down' : undefined}>
+                {kev().listed
+                  ? `LISTED · ADDED ${
+                      kev().date_added !== null ? fmtUtcDateShort(kev().date_added!) : 'DATE NOT LISTED'
+                    }${kev().due_date !== null ? ` · DUE ${fmtUtcDateShort(kev().due_date!)}` : ''}${
+                      kev().ransomware ? ' · RANSOMWARE USE KNOWN' : ''
+                    }`
+                  : 'NOT LISTED IN THE CISA KEV CATALOG'}
+              </b>
+            </div>
+          )}
+        </Show>
+        <Show when={data().kev?.listed}>
+          <div>
+            <span>KEV DETAIL</span>
+            <b>
+              {[data().kev!.vendor, data().kev!.product, data().kev!.name].filter(Boolean).join(' · ') ||
+                'NOT LISTED'}
+            </b>
+          </div>
+        </Show>
+        <Show
+          when={data().epss}
+          fallback={
+            <div>
+              <span>FIRST EPSS</span>
+              <b class="term-down">UNAVAILABLE · {data().epss_error ?? 'EPSS snapshot unavailable'}</b>
+            </div>
+          }
+        >
+          {(epss) => (
+            <div>
+              <span>FIRST EPSS</span>
+              <b class={epss().listed ? 'term-amber' : undefined}>
+                {epss().listed && epss().score !== null && epss().percentile !== null
+                  ? `${formatNumber(epss().score! * 100, 2)}% · ${formatNumber(epss().percentile! * 100, 1)}TH PERCENTILE`
+                  : 'NOT IN THE KEV-CVE EPSS SNAPSHOT'}
+              </b>
+            </div>
+          )}
+        </Show>
+      </div>
+      <div class="term-foot-inline">
+        CISA KEV{' '}
+        {data().kev_released_at !== null ? `CATALOG ${fmtUtcDateShort(data().kev_released_at!)}` : 'CATALOG DATE NOT LISTED'}{' '}
+        · FIRST EPSS{' '}
+        {data().epss_score_date !== null ? `SCORE DATE ${fmtUtcDateShort(data().epss_score_date!)}` : 'SCORE DATE NOT LISTED'}{' '}
+        · EPSS IS FIRST'S 30-DAY EXPLOIT PROBABILITY · VALUES AS PUBLISHED
+      </div>
       <div class="term-query-links">
         <a href={data().url} target="_blank" rel="noopener noreferrer">
           CVE.ORG RECORD ↗
@@ -1328,7 +1513,8 @@ function QueryCve(props: { data: CveLookupResult }) {
         </a>
       </div>
       <p class="term-panel-foot">
-        OFFICIAL CVE RECORD FROM MITRE CVE SERVICES · SCORE AS PUBLISHED IN A CNA OR ADP METRIC
+        OFFICIAL CVE RECORD FROM MITRE CVE SERVICES · SCORE AS PUBLISHED IN A CNA OR ADP METRIC · NEXUS CONTEXT FROM CISA
+        KEV AND THE FIRST EPSS DAILY SNAPSHOT (KEV CVEs)
       </p>
     </div>
   );
@@ -1351,6 +1537,26 @@ function QueryTicker(props: { data: TickerLookupResult; nowMs: number }) {
           {isGold() ? 'SPOT · USD' : formatSignedPercentValue(data().change_24h_pct)}
         </span>
       </div>
+      <Show when={data().sparkline && data().sparkline!.length >= 2}>
+        <div class="term-sparkline">
+          <svg
+            viewBox="0 0 240 44"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label={`${data().name} ${data().symbol} 24 hour close price line, ${data().sparkline!.length} hourly points from Binance klines`}
+          >
+            <polyline points={sparklinePoints(data().sparkline!)} />
+          </svg>
+          <div class="term-spark-caption">
+            <span>24H AGO</span>
+            <span>1H CLOSE · BINANCE KLINES · {data().sparkline!.length} POINTS</span>
+            <span>NOW</span>
+          </div>
+        </div>
+      </Show>
+      <Show when={!data().sparkline && data().sparkline_error}>
+        <div class="term-foot-inline">24H PRICE LINE UNAVAILABLE · {data().sparkline_error}</div>
+      </Show>
       <div class="term-kv">
         <Show when={data().high !== null}>
           <div>
@@ -1492,6 +1698,7 @@ function QueryPanel(props: PanelProps) {
     const state = lookup();
     return state.status === 'searching' ? state.query : '';
   };
+  const announcement = createMemo(() => lookupAnnouncementText(lookup()));
 
   createEffect(() => {
     const state = lookup();
@@ -1510,7 +1717,7 @@ function QueryPanel(props: PanelProps) {
   };
 
   return (
-    <section ref={sectionRef} class="term-panel term-query-panel" aria-label="Query desk">
+    <section id="term-panel-query" ref={sectionRef} class="term-panel term-query-panel" aria-label="Query desk">
       <header class="term-panel-head">
         <div class="term-panel-name">
           <span class="term-panel-mark" aria-hidden="true" />
@@ -1521,6 +1728,9 @@ function QueryPanel(props: PanelProps) {
         </div>
       </header>
       <div class="term-panel-body">
+        <div class="sr-only" role="status" aria-live="polite">
+          {announcement()}
+        </div>
         <div class="term-quick-row" role="group" aria-label="Example queries">
           <span class="term-quick-label">TRY</span>
           <button type="button" class="mini-button term-quick" onClick={() => runExample('BTC')}>
@@ -1545,7 +1755,7 @@ function QueryPanel(props: PanelProps) {
                 <b>BTC</b> or <b>$PEPE</b> — crypto quote (Binance). <b>XAU</b> / <b>GOLD</b> — Gold API spot.
               </li>
               <li>
-                <b>CVE-2024-3094</b> — official CVE record from MITRE CVE Services.
+                <b>CVE-2024-3094</b> — MITRE CVE record, plus CISA KEV status and FIRST EPSS score from NEXUS context.
               </li>
               <li>
                 <b>8.8.8.8</b> — Shodan InternetDB ports and hosts, plus RIPEstat network owner.
@@ -1555,7 +1765,8 @@ function QueryPanel(props: PanelProps) {
               </li>
             </ul>
             <p class="term-panel-foot">
-              LOOKUPS GO FROM THIS BROWSER TO THE NAMED PROVIDER · NO API KEYS · NO NEXUS SERVER
+              LOOKUPS GO FROM THIS BROWSER TO THE NAMED PROVIDERS OR THIS SITE'S DAILY EPSS SNAPSHOT · NO API KEYS · NO
+              NEXUS SERVER
             </p>
           </div>
         </Show>
@@ -1585,7 +1796,7 @@ function QueryPanel(props: PanelProps) {
           <QueryHelp desk={props.desk} />
         </Show>
         <Show when={ipData()}>{(data) => <QueryIp data={data()} />}</Show>
-        <Show when={cveData()}>{(data) => <QueryCve data={data()} />}</Show>
+        <Show when={cveData()}>{(data) => <QueryCve data={data()} timeMode={props.timeMode} />}</Show>
         <Show when={tickerData()}>
           {(data) => <QueryTicker data={data()} nowMs={props.nowMs} />}
         </Show>
@@ -1602,6 +1813,38 @@ function QueryPanel(props: PanelProps) {
 /* ------------------------------------------------------------------------ */
 
 function CommandBar(props: PanelProps) {
+  let historyPos: number | null = null;
+  let draft = '';
+  const suggestions = createMemo(() => {
+    const values: string[] = ['HELP', 'REFRESH', 'CLEAR', 'CVE-2024-3094', '8.8.8.8'];
+    for (const quote of props.desk.data('binance') ?? []) values.push(quote.base);
+    for (const ticker of KNOWN_TICKERS) values.push(ticker);
+    return Array.from(new Set(values));
+  });
+  const onKeyDown = (event: KeyboardEvent): void => {
+    const history = props.desk.history();
+    if (event.key === 'ArrowUp') {
+      if (history.length === 0) return;
+      event.preventDefault();
+      if (historyPos === null) {
+        draft = props.desk.command();
+        historyPos = 0;
+      } else {
+        historyPos = Math.min(history.length - 1, historyPos + 1);
+      }
+      props.desk.setCommand(history[historyPos]);
+    } else if (event.key === 'ArrowDown') {
+      if (historyPos === null) return;
+      event.preventDefault();
+      if (historyPos > 0) {
+        historyPos -= 1;
+        props.desk.setCommand(history[historyPos]);
+      } else {
+        historyPos = null;
+        props.desk.setCommand(draft);
+      }
+    }
+  };
   return (
     <form
       class="term-cmdbar"
@@ -1609,6 +1852,7 @@ function CommandBar(props: PanelProps) {
       aria-label="Terminal command bar"
       onSubmit={(event) => {
         event.preventDefault();
+        historyPos = null;
         void props.desk.runCommand(props.desk.command());
       }}
     >
@@ -1622,11 +1866,19 @@ function CommandBar(props: PanelProps) {
         autocomplete="off"
         autocapitalize="off"
         spellcheck={false}
+        list="term-command-suggestions"
         aria-label="Terminal command: ticker, CVE, IP address, HELP, or text to search"
         placeholder="BTC · CVE-2024-3094 · 8.8.8.8 · or a word to search"
         value={props.desk.command()}
-        onInput={(event) => props.desk.setCommand(event.currentTarget.value)}
+        onInput={(event) => {
+          historyPos = null;
+          props.desk.setCommand(event.currentTarget.value);
+        }}
+        onKeyDown={onKeyDown}
       />
+      <datalist id="term-command-suggestions">
+        <For each={suggestions()}>{(value) => <option value={value} />}</For>
+      </datalist>
       <button type="submit" class="term-cmd-go">
         RUN
       </button>
@@ -1640,11 +1892,149 @@ function CommandBar(props: PanelProps) {
   );
 }
 
+interface PanelIndexEntry {
+  id: string;
+  label: string;
+  keys: readonly TerminalSourceKey[];
+}
+
+const PANEL_INDEX: readonly PanelIndexEntry[] = [
+  { id: 'term-panel-crypto', label: 'CRYPTO', keys: ['binance', 'cryptoGlobal', 'fearGreed', 'venues'] },
+  { id: 'term-panel-predictions', label: 'PREDICTIONS', keys: ['polymarket'] },
+  { id: 'term-panel-macro', label: 'RATES & METALS', keys: ['fiscalDebt', 'fiscalRates', 'metals'] },
+  { id: 'term-panel-cyber', label: 'CYBER', keys: ['nvd'] },
+  { id: 'term-panel-emergency', label: 'EMERGENCY', keys: ['nws', 'fema'] },
+  { id: 'term-panel-onchain', label: 'ONCHAIN', keys: ['mempool', 'defi'] },
+  { id: 'term-panel-space', label: 'SPACE', keys: ['iss', 'launches', 'spaceNews'] },
+  { id: 'term-panel-tech', label: 'TECH', keys: ['hn', 'wikimedia'] },
+  { id: 'term-panel-grid', label: 'GRID', keys: ['grid'] },
+  { id: 'term-panel-query', label: 'QUERY', keys: [] },
+];
+
+function jumpToPanel(id: string): void {
+  if (typeof document === 'undefined') return;
+  document.getElementById(id)?.scrollIntoView({ block: 'start' });
+}
+
+function SavedLookups(props: PanelProps) {
+  const canPin = createMemo(() => {
+    const query = props.desk.lookupQuery();
+    if (!query) return false;
+    return !props.desk.saved().some((item) => item.toLowerCase() === query.toLowerCase());
+  });
+  return (
+    <Show when={props.desk.saved().length > 0 || canPin()}>
+      <div class="term-saved" role="group" aria-label="Saved lookups, stored in this browser only">
+        <span class="term-saved-label" title="Saved lookups stay in this browser only">
+          SAVED · LOCAL
+        </span>
+        <For each={props.desk.saved()}>
+          {(query) => (
+            <span class="term-saved-chip">
+              <button
+                type="button"
+                class="term-saved-run"
+                onClick={() => {
+                  props.desk.setCommand(query);
+                  void props.desk.runCommand(query);
+                }}
+                title={`Run saved lookup ${query}`}
+              >
+                {query}
+              </button>
+              <button
+                type="button"
+                class="term-saved-remove"
+                onClick={() => props.desk.removeSavedLookup(query)}
+                aria-label={`Remove saved lookup ${query}`}
+                title="Remove saved lookup"
+              >
+                ×
+              </button>
+            </span>
+          )}
+        </For>
+        <Show when={canPin()}>
+          <button
+            type="button"
+            class="mini-button term-saved-pin"
+            onClick={() => props.desk.saveCurrentLookup()}
+            title="Save this lookup in this browser only"
+          >
+            PIN CURRENT
+          </button>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+function PanelIndex(props: PanelProps) {
+  const rows = createMemo(() =>
+    PANEL_INDEX.map((panel) => ({
+      ...panel,
+      health:
+        panel.keys.length > 0
+          ? terminalPanelHealth(props.desk.results(), panel.keys, props.nowMs, props.desk.loading)
+          : ({ tone: 'dim', label: 'ON-DEMAND', issues: [] } as TerminalPanelHealth),
+    })),
+  );
+  const issues = createMemo(() =>
+    rows().flatMap((panel) => panel.health.issues.map((issue) => ({ ...issue, panelId: panel.id }))),
+  );
+  return (
+    <>
+      <nav class="term-index" aria-label="Terminal panel index">
+        <span class="term-index-label">JUMP</span>
+        <For each={rows()}>
+          {(panel) => (
+            <button
+              type="button"
+              class="term-index-item"
+              onClick={() => jumpToPanel(panel.id)}
+              title={`${panel.label} · ${panel.health.label}`}
+              aria-label={`Go to ${panel.label} panel. ${panel.health.label}`}
+            >
+              <span class={`term-index-dot tone-${panel.health.tone}`} aria-hidden="true" />
+              {panel.label}
+            </button>
+          )}
+        </For>
+      </nav>
+      <Show when={issues().length > 0}>
+        <div
+          class="term-index-issues"
+          role="group"
+          aria-label="Feed issues. Activate one to retry that source and jump to its panel"
+        >
+          <span class="term-index-label">ISSUES</span>
+          <For each={issues()}>
+            {(issue) => (
+              <button
+                type="button"
+                class={`term-issue-btn ${issue.tone === 'red' ? 'is-red' : ''}`}
+                onClick={() => {
+                  void props.desk.refreshSource(issue.key, true);
+                  jumpToPanel(issue.panelId);
+                }}
+                title={`${issue.provider}: ${issue.text}. Click to retry and go to the panel.`}
+                aria-label={`Retry ${issue.provider}: ${issue.text}`}
+              >
+                {issue.provider.toUpperCase()} · {shortIssue(issue.text)} ↻
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
+}
+
 function DeskView(props: PanelProps) {
   const tape = createMemo(() => buildTapeRows(props.desk, props.market));
   return (
     <div class="term-desk">
-      <CommandBar desk={props.desk} market={props.market} nowMs={props.nowMs} />
+      <CommandBar desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
       <div class="term-cmd-meta">
         <span>
           {props.desk.okCount()}/{props.desk.totalCount} FEEDS LOADED · {TERMINAL_PROVIDER_COUNT} KEY-FREE PUBLIC API
@@ -1656,6 +2046,8 @@ function DeskView(props: PanelProps) {
             : 'STARTING FEEDS…'}
         </span>
       </div>
+      <SavedLookups desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+      <PanelIndex desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
       <div class="term-tape-wrap" aria-label="Cross-asset tape">
         <Show
           when={tape().length > 0}
@@ -1676,16 +2068,16 @@ function DeskView(props: PanelProps) {
       </div>
       <div class="term-grid-wrap">
         <div class="term-grid">
-          <CryptoPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <PredictionsPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <MacroPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <CyberPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <EmergencyPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <OnchainPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <SpacePanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <TechPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <GridPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
-          <QueryPanel desk={props.desk} market={props.market} nowMs={props.nowMs} />
+          <CryptoPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <PredictionsPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <MacroPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <CyberPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <EmergencyPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <OnchainPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <SpacePanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <TechPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <GridPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
+          <QueryPanel desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={props.timeMode} />
         </div>
       </div>
       <div class="term-desk-foot">
@@ -1705,6 +2097,12 @@ function DeskView(props: PanelProps) {
 
 export function TerminalScreen(props: TerminalScreenProps) {
   let screenRef: HTMLElement | undefined;
+  const [timeMode, setTimeMode] = createSignal<TerminalTimeMode>(loadTimeMode(localStorageOrNull()));
+  const toggleTimeMode = (): void => {
+    const next: TerminalTimeMode = timeMode() === 'utc' ? 'local' : 'utc';
+    setTimeMode(next);
+    saveTimeMode(localStorageOrNull(), next);
+  };
 
   onMount(() => {
     // Ready for typing as soon as the screen opens. This is a page, not a
@@ -1727,7 +2125,24 @@ export function TerminalScreen(props: TerminalScreenProps) {
             </span>
             <span class="term-window-stat">{TERMINAL_PROVIDER_COUNT} API PROVIDERS</span>
             <span class="term-window-stat term-utc">
-              UTC {new Date(props.nowMs).toISOString().slice(0, 19).replace('T', ' ')}
+              <button
+                type="button"
+                class="term-time-toggle"
+                onClick={toggleTimeMode}
+                aria-label={`Time display is ${
+                  timeMode() === 'utc' ? 'UTC' : `local time, ${localTimeZone()}`
+                }. Switch time display`}
+                title={
+                  timeMode() === 'utc'
+                    ? `UTC time is shown. Click to show local time (${localTimeZone()}).`
+                    : `Local time (${localTimeZone()}) is shown. UTC: ${formatCompactTime(
+                        props.nowMs,
+                        'utc',
+                      )}. Click to show UTC.`
+                }
+              >
+                {formatClockTime(props.nowMs, timeMode())}
+              </button>
             </span>
             <span class="term-live-mark">
               <span class="term-live-dot" aria-hidden="true" />
@@ -1747,7 +2162,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
             </button>
           </div>
         </header>
-        <DeskView desk={props.desk} market={props.market} nowMs={props.nowMs} />
+        <DeskView desk={props.desk} market={props.market} nowMs={props.nowMs} timeMode={timeMode()} />
       </section>
     </main>
   );

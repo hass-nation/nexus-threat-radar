@@ -130,8 +130,9 @@ offline.
   position. Opening it adds one history entry, so browser Back/Forward move
   between the dashboard and the terminal. It runs one lazy desk that loads
   only while the screen is open and stops polling when the screen is left. It
-  combines 22 key-free public API providers (19 background source rows plus 3
-  on-demand lookups)
+  combines 24 key-free public API providers (19 background source rows plus 5
+  on-demand lookup providers: Shodan InternetDB, RIPEstat, MITRE CVE Services,
+  CISA KEV and FIRST EPSS)
   in 10 panels: crypto tape (Binance USDT quotes, CoinPaprika, Alternative.me
   Fear & Greed, Coinbase/Kraken BTC-USD venue basis), prediction markets
   (Polymarket implied probabilities, not forecasts), rates/debt/metals
@@ -143,16 +144,40 @@ offline.
   News front page, Wikimedia pageviews), UK grid & carbon (National Grid ESO
   carbon intensity, generation mix and 24 h range; UK only), and a QUERY DESK.
   The command bar accepts `HELP`/`?`, `CLEAR`/`CLS`, `REFRESH`/`RELOAD`, CVE IDs
-  (MITRE CVE Services), IPv4/IPv6 addresses (Shodan InternetDB + RIPEstat) and
-  tickers (`$SYMBOL`, uppercase known symbols or `*USDT` via Binance USDT pairs
-  or Gold API); other text searches the rows already loaded in the browser.
+  (MITRE CVE Services, plus CISA KEV status and FIRST EPSS score from the
+  existing NEXUS context feeds), IPv4/IPv6 addresses (Shodan InternetDB +
+  RIPEstat) and tickers (`$SYMBOL`, uppercase known symbols or `*USDT` via
+  Binance USDT pairs or Gold API); other text searches the rows already loaded
+  in the browser. Binance ticker lookups add a 24-hour hourly-close sparkline
+  (25 closes covering 24 hourly intervals, including the current hour) from
+  Binance klines; if that request fails the quote stays and a line unavailable
+  note is shown. CVE lookups show `UNAVAILABLE` for a failed KEV
+  or EPSS feed and never claim "not listed" without data. Every CYBER row has
+  a LOOK UP button. On the terminal screen the current lookup query is
+  mirrored in the URL as `lookup=<query>` (`q` stays the dashboard news
+  search), so a deep link runs the lookup on open.
+  Saved lookups (max 12) and command history (max 20) stay in this browser
+  only; ArrowUp/ArrowDown recall history and the input offers local
+  suggestions from a datalist. A panel index lists all 10 panels with health
+  dots and an ISSUES strip retries and jumps to a failed source; each panel
+  header has a refresh button, and the window clock switches between UTC and
+  local time (display only).
   Binance quotes and volumes are labelled USDT, not USD; Coinbase, Kraken and
   Gold API quotes are USD; a venue basis therefore includes the USDT/USD
   difference. Each source shows LIVE / STALE / LAST GOOD / UNAVAILABLE with a
   freshness badge and RETRY button; a failed refresh keeps the last good rows
   (`LAST GOOD · T-…` with the reason inline), malformed non-empty payloads are
   treated as failures, and a single failed venue or metal shows `PARTIAL` and
-  is excluded from the header feed count. Values are shown as published and
+  is excluded from the header feed count. Successful rows are cached in this
+  browser (`nexus.terminal.cache.v1`, max 24 h) and restored after a reload as
+  `LAST GOOD · T-…` until a fresh fetch succeeds. The first requests of a
+  visit are spread 120 ms apart, the 5-second check pauses while the tab is
+  hidden and refreshes due sources when the tab is visible again, and HTTP
+  429/5xx failures back off (60 s doubling to 15 min with jitter; provider
+  `Retry-After` honored up to 30 min). Dashboard feeds and timers stop while
+  the terminal screen is open; the terminal requests only the snapshot and
+  CoinGecko market rows it reads, not the dashboard's PortWatch, AIS,
+  Frankfurter or USGS feeds. Values are shown as published and
   are informational only — not investment
   advice. See `docs/data-provenance.md` §2.5 for per-source semantics.
 - **Shareable view state**: the URL mirrors the whole view — selected country,
@@ -422,10 +447,74 @@ warning for the main bundle, the three.js chunk and the asset sizes.
   registry, URL builders, mappers, freshness, command parsing, lookups and
   search (`lib/terminal.ts`, `tests/terminal.test.ts`), the shared terminal
   controller, loader failure handling and on-demand lookup fetches
-  (`lib/createTerminalDesk.ts`, `tests/terminalDesk.test.ts`) and map
+  (`lib/createTerminalDesk.ts`, `tests/terminalDesk.test.ts`), browser-local
+  terminal storage for the row cache, saved lookups, command history and time
+  mode (`lib/terminalStore.ts`, `tests/terminalStore.test.ts`) and map
   interaction (`lib/mapInteraction.ts`).
-- Latest feature pass (2026-12-29, terminal as a dedicated screen, frontend
-  only): `npx tsc --noEmit` passes; `npm test` passes with 34 files, 388 tests
+- Latest feature pass (2026-12-30, terminal polish, frontend only):
+  `npx tsc --noEmit` passes; `npm test` passes with 35 files, 408 tests
+  (`tests/terminal.test.ts`, `tests/terminalDesk.test.ts`,
+  `tests/terminalStore.test.ts` and `tests/urlState.test.ts` pass with 87
+  tests); the base-path `VITE_LIVE_PUBLIC=1` build passes. This pass adds:
+  CISA KEV status and FIRST EPSS score on CVE lookups via the existing
+  `lib/cyber.ts` feeds (10-minute browser cache only when both succeed; a
+  failed feed shows `UNAVAILABLE`, never "not listed" or a zero score) and
+  LOOK UP buttons on CYBER rows; a 25-point 1 h close sparkline (24 hourly
+  intervals, including the current hour) from Binance klines on Binance
+  ticker lookups (the quote stays if the kline request fails, with a
+  line-unavailable note); dashboard feeds and timers stop while the terminal
+  screen is open (the terminal market read requests only the snapshot and
+  CoinGecko, not the dashboard's PortWatch, AIS, Frankfurter or USGS legs);
+  last good rows restored from
+  `nexus.terminal.cache.v1` (24 h max age) as `LAST GOOD · T-…`, excluded
+  from the loaded feed count; 120 ms request stagger, hidden-tab pause and
+  refresh on visibility; 429/5xx backoff (60 s doubling to 15 min, jitter,
+  `Retry-After` up to 30 min); the lookup query mirrored in
+  `?screen=terminal&lookup=…` (`q` remains the news search); browser-only
+  saved lookups (max 12) and command history (max 20) with ArrowUp/ArrowDown
+  and a suggestion datalist; a panel index with health dots and an ISSUES
+  retry strip; per-panel refresh buttons; a UTC/local clock toggle
+  (`nexus.terminal.time.v1`); screen-reader lookup announcements and a table
+  caption. Provider count 22 → 24 (CISA KEV and FIRST EPSS added; 19
+  background rows + 5 lookup providers). Headless Chromium checks of the
+  rebuilt base-path preview: `?screen=terminal&lookup=CVE-2024-3094` ran the
+  lookup and kept the URL; CVE-2024-3094 is not in the live 2026-12-29 KEV
+  catalog, so the panel showed `NOT LISTED IN THE CISA KEV CATALOG` and `NOT
+  IN THE KEV-CVE EPSS SNAPSHOT`; `CVE-2026-152654` showed `LISTED · ADDED 28
+  DEC 2026 · DUE 31 DEC 2026`, vendor/product/name and `2.67% · 86.6TH
+  PERCENTILE`; a `BTC` lookup drew a 25-point sparkline (`24H AGO · 1H CLOSE ·
+  BINANCE KLINES · 25 POINTS`); CYBER LOOK UP opened `?…&lookup=CVE-<id>`;
+  the panel index jumped to the QUERY panel; the CYBER refresh button made a
+  new NVD request; the ISSUES NVD button retried and its badge changed from
+  LAST GOOD to LIVE (issue removed); the clock toggled to `LOCAL`
+  (Europe/London), persisted across reload and toggled back to UTC; saved
+  lookup `BTC` and history persisted across reload; ArrowUp/ArrowDown
+  recalled `BTC` and `CVE-2024-3094`; 0 dashboard-only requests
+  (GDACS/EONET/GDELT/Tor) were made on the terminal screen, and after BACK to
+  the dashboard EONET, GDACS and Onionoo were requested; when all 21 source
+  badges were LIVE, an offline reload restored them as `LAST GOOD · T-…` (0
+  LIVE, 0/19 feeds loaded, per-panel RETRY lines, 19 ISSUES buttons) and
+  saved chip removal cleared storage; 390×844 had no horizontal overflow
+  (390 px document width). Desktop, cache-restore, QUERY-desk and mobile
+  screenshots were inspected; clean loads logged no console errors or failed
+  requests. Hidden-tab pause, stagger and backoff were checked with fake-timer
+  unit tests, not in the browser. A follow-up pass fixed the defects found in
+  audit: the terminal-only load no longer fetches the dashboard market legs
+  (`fetchTerminalMarketOverview` in `lib/marketLive.ts` requests only the
+  snapshot file and CoinGecko, and `TerminalScreen` uses that subset until the
+  dashboard market is loaded); gateway stream refetches and queued dashboard
+  refreshes are skipped unless the dashboard is the active screen; 429/5xx
+  jitter is clamped to the 60 s floor and 15 min ceiling; Binance klines now
+  request 25 hourly closes so the `24H AGO … NOW` labels cover 24 hourly
+  intervals; duplicated constants (`MAX_RETRY_AFTER_MS`,
+  `COMMAND_HISTORY_MAX_CHARS`) were shared. Re-check on the rebuilt preview:
+  0 ArcGIS/Digitraffic/Frankfurter/USGS requests on a terminal deep link
+  (CoinGecko requested; the same-origin snapshot is read from
+  `data/market-snapshot.json`), 21/21 badges LIVE, the klines URL had
+  `limit=25` and the sparkline 25 points with aria-label "25 hourly points",
+  and after BACK all four dashboard market legs were requested; 0 console
+  errors. Firefox and Safari were not verified.
+- Earlier pass (2026-12-29, terminal as a dedicated screen, frontend only): `npx tsc --noEmit` passes; `npm test` passes with 34 files, 388 tests
   (5 new URL-state tests); `npx vitest run tests/urlState.test.ts
   tests/terminal.test.ts tests/terminalDesk.test.ts` passes (67 tests); the
   `VITE_BASE_PATH=/nexus-threat-radar/ VITE_LIVE_PUBLIC=1 npm run build`

@@ -51,6 +51,7 @@ import { loadMarketHistory, type MarketHistory } from './lib/history';
 import {
   clearMarketCache,
   fetchMarketOverview,
+  fetchTerminalMarketOverview,
   snapshotLocalNewsCounts,
   type MarketOverview,
   type MarketSourceResult,
@@ -218,6 +219,8 @@ export function App() {
 
   /* Market and maritime data (public browser APIs + static snapshot) */
   const [market, setMarket] = createSignal<MarketOverview | null>(null);
+  /* Terminal-screen market read: only snapshot and CoinGecko; never the dashboard-only legs. */
+  const [terminalMarket, setTerminalMarket] = createSignal<MarketOverview | null>(null);
   const [marketLoading, setMarketLoading] = createSignal(true);
   const [marketError, setMarketError] = createSignal<string | null>(null);
   const [history, setHistory] = createSignal<MarketSourceResult<MarketHistory> | null>(null);
@@ -306,6 +309,10 @@ export function App() {
 
   /* Multi-API terminal desk: feeds load only while the terminal screen is open. */
   const terminalDesk = createTerminalDesk();
+  /* Deep link: run the lookup named in the URL (?screen=terminal&lookup=...). */
+  if (initialUrl.screen === 'terminal' && initialUrl.lookup) {
+    void terminalDesk.runCommand(initialUrl.lookup);
+  }
 
   /* ---------------------------------------------------------------- */
   /* Derived state                                                     */
@@ -357,6 +364,7 @@ export function App() {
       country: selectedCountry(),
       tab: rightTab() === 'ddos' ? null : rightTab(),
       screen: screen() === 'terminal' ? 'terminal' : null,
+      lookup: screen() === 'terminal' ? terminalDesk.lookupQuery() : null,
       view: viewMode() === 'map' ? null : viewMode(),
       chokepoints: showChokepoints() ? null : false,
       quakes: showQuakes() ? null : false,
@@ -521,6 +529,7 @@ export function App() {
   }
 
   async function refreshAll(): Promise<void> {
+    if (screen() !== 'dashboard') return;
     if (refreshing) {
       refreshQueued = true;
       return;
@@ -544,16 +553,19 @@ export function App() {
       refreshing = false;
       if (refreshQueued) {
         refreshQueued = false;
-        void refreshAll();
+        if (screen() === 'dashboard') void refreshAll();
       }
     }
   }
 
   function scheduleRefetch(): void {
+    // Stream envelopes can arrive while the terminal screen is open; refetch
+    // only the dashboard, never behind the terminal.
+    if (screen() !== 'dashboard') return;
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     refetchTimer = setTimeout(() => {
       refetchTimer = undefined;
-      void refreshAll();
+      if (screen() === 'dashboard') void refreshAll();
     }, STREAM_REFETCH_MS);
   }
 
@@ -568,6 +580,15 @@ export function App() {
       setMarketError(errorText(error));
     } finally {
       setMarketLoading(false);
+    }
+  }
+
+  /** Terminal screen: only snapshot + CoinGecko are requested; dashboard legs stay idle. */
+  async function refreshTerminalMarket(): Promise<void> {
+    try {
+      setTerminalMarket(await fetchTerminalMarketOverview());
+    } catch {
+      // Each source carries its own error row; keep any previous subset.
     }
   }
 
@@ -1172,6 +1193,14 @@ export function App() {
     setHelpOpen(false);
     setSqlOpen(false);
     setScreen(next);
+    if (next === 'terminal') {
+      // Browser Forward can return to a terminal entry that still names a lookup.
+      const lookup = parseUrlState(window.location.search).lookup;
+      if (lookup !== terminalDesk.lookupQuery()) {
+        if (lookup) void terminalDesk.runCommand(lookup);
+        else terminalDesk.clearCommand();
+      }
+    }
   }
 
   function focusGlobe(): void {
@@ -1846,30 +1875,95 @@ export function App() {
   /* ---------------------------------------------------------------- */
   /* Lifecycle                                                         */
   /* ---------------------------------------------------------------- */
-  onMount(() => {
-    stopVanta = startVantaBackground(vantaHost);
-    stopBoot = animateBoot(document.querySelector('.app') ?? document.body);
 
+  /* Dashboard feeds and timers run only while the dashboard screen is visible. */
+  function startDashboardTimers(): void {
+    if (pollTimer !== undefined) return;
+    pollTimer = window.setInterval(() => {
+      if (screen() === 'dashboard') void refreshAll();
+    }, POLL_MS);
+    marketTimer = window.setInterval(() => {
+      if (screen() !== 'dashboard') return;
+      void refreshMarket();
+      void refreshHistory();
+    }, MARKET_POLL_MS);
+    flightsTimer = window.setInterval(() => {
+      if (screen() !== 'dashboard') return;
+      if (viewMode() === 'flights') maybeRefreshFlights();
+    }, 180_000);
+    hazardsTimer = window.setInterval(() => {
+      if (screen() === 'dashboard') void refreshHazards();
+    }, HAZARDS_POLL_MS);
+    cyberTimer = window.setInterval(() => {
+      if (screen() === 'dashboard') void refreshCyber();
+    }, CYBER_POLL_MS);
+    spaceTimer = window.setInterval(() => {
+      if (screen() === 'dashboard') void refreshSpace();
+    }, SPACE_POLL_MS);
+  }
+
+  function stopDashboardTimers(): void {
+    if (pollTimer !== undefined) {
+      window.clearInterval(pollTimer);
+      pollTimer = undefined;
+    }
+    if (marketTimer !== undefined) {
+      window.clearInterval(marketTimer);
+      marketTimer = undefined;
+    }
+    if (flightsTimer !== undefined) {
+      window.clearInterval(flightsTimer);
+      flightsTimer = undefined;
+    }
+    if (hazardsTimer !== undefined) {
+      window.clearInterval(hazardsTimer);
+      hazardsTimer = undefined;
+    }
+    if (cyberTimer !== undefined) {
+      window.clearInterval(cyberTimer);
+      cyberTimer = undefined;
+    }
+    if (spaceTimer !== undefined) {
+      window.clearInterval(spaceTimer);
+      spaceTimer = undefined;
+    }
+  }
+
+  function loadDashboardFeeds(): void {
     void refreshAll();
     void refreshMarket();
     void refreshHistory();
     void refreshHazards();
     void refreshSpace();
     void refreshCyber();
+  }
+
+  /* Leaving the dashboard stops its feeds; returning reloads them once. */
+  createEffect(
+    on(screen, (value, previous) => {
+      if (value === 'terminal') {
+        stopDashboardTimers();
+      } else if (previous === 'terminal') {
+        loadDashboardFeeds();
+        startDashboardTimers();
+      }
+    }),
+  );
+
+  onMount(() => {
+    stopVanta = startVantaBackground(vantaHost);
+    stopBoot = animateBoot(document.querySelector('.app') ?? document.body);
+
+    if (screen() === 'dashboard') {
+      loadDashboardFeeds();
+      startDashboardTimers();
+    } else {
+      // The terminal reads only the NEXUS market snapshot and CoinGecko fallback.
+      void refreshTerminalMarket();
+    }
     void initWasm();
 
     liveRefreshTimer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    pollTimer = window.setInterval(() => void refreshAll(), POLL_MS);
-    marketTimer = window.setInterval(() => {
-      void refreshMarket();
-      void refreshHistory();
-    }, MARKET_POLL_MS);
-    flightsTimer = window.setInterval(() => {
-      if (viewMode() === 'flights') maybeRefreshFlights();
-    }, 180_000);
-    hazardsTimer = window.setInterval(() => void refreshHazards(), HAZARDS_POLL_MS);
-    cyberTimer = window.setInterval(() => void refreshCyber(), CYBER_POLL_MS);
-    spaceTimer = window.setInterval(() => void refreshSpace(), SPACE_POLL_MS);
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('pagehide', persistLastVisit);
@@ -1938,12 +2032,7 @@ export function App() {
     stopVanta?.();
     stopVanta = undefined;
     if (liveRefreshTimer !== undefined) window.clearInterval(liveRefreshTimer);
-    if (pollTimer !== undefined) window.clearInterval(pollTimer);
-    if (marketTimer !== undefined) window.clearInterval(marketTimer);
-    if (flightsTimer !== undefined) window.clearInterval(flightsTimer);
-    if (hazardsTimer !== undefined) window.clearInterval(hazardsTimer);
-    if (cyberTimer !== undefined) window.clearInterval(cyberTimer);
-    if (spaceTimer !== undefined) window.clearInterval(spaceTimer);
+    stopDashboardTimers();
     if (refetchTimer !== undefined) clearTimeout(refetchTimer);
     if (toastTimer !== undefined) clearTimeout(toastTimer);
     window.removeEventListener('keydown', handleKeyDown);
@@ -1976,7 +2065,7 @@ export function App() {
       <div class="crt-overlay" aria-hidden="true" />
 
       <Show when={screen() === 'terminal'}>
-        <TerminalScreen desk={terminalDesk} market={market()} nowMs={nowMs()} onBack={closeTerminal} />
+        <TerminalScreen desk={terminalDesk} market={market() ?? terminalMarket()} nowMs={nowMs()} onBack={closeTerminal} />
       </Show>
 
       <Show when={screen() === 'dashboard'}>

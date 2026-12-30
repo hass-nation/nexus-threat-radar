@@ -1371,5 +1371,77 @@ export function clearMarketCache(): void {
   marketCache = null;
 }
 
+/** Placeholder for a dashboard-only leg that the terminal market read never requests. */
+function notRequestedResult<T>(
+  source: string,
+  sourceName: string,
+  sourceUrl: string,
+  staleAfterMs: number,
+): MarketSourceResult<T> {
+  return {
+    status: 'missing',
+    data: null,
+    error: null,
+    source,
+    source_name: sourceName,
+    source_url: sourceUrl,
+    fetched_at: null,
+    observed_at: null,
+    freshness: emptyFreshness(staleAfterMs),
+  };
+}
+
+let terminalMarketCache: { at: number; promise: Promise<MarketOverview> } | null = null;
+
+/**
+ * Terminal-screen market subset: only the snapshot and CoinGecko rows the
+ * terminal tape and panels read. The dashboard-only legs (PortWatch, AIS
+ * vessels, Frankfurter, USGS) are returned as explicit `missing` results and
+ * are never requested. Separate cache from the full dashboard overview.
+ */
+export function fetchTerminalMarketOverview(nowMs = Date.now()): Promise<MarketOverview> {
+  if (terminalMarketCache && nowMs - terminalMarketCache.at < MARKET_CACHE_MS) {
+    return terminalMarketCache.promise;
+  }
+  const promise = Promise.all([fetchCoinGeckoQuotes(nowMs), loadMarketSnapshot(nowMs)])
+    .then(
+      ([coingecko, snapshot]): MarketOverview => ({
+        generated_at: nowMs,
+        notice: MARKET_NOTICE,
+        portwatch: notRequestedResult(
+          'portwatch',
+          'IMF PortWatch',
+          PORTWATCH_DOCS_URL,
+          MARKET_STALE_AFTER_MS.portwatch,
+        ),
+        vessels: notRequestedResult(
+          'digitraffic_ais',
+          'Digitraffic AIS',
+          DIGITRAFFIC_DOCS_URL,
+          MARKET_STALE_AFTER_MS.vessels,
+        ),
+        frankfurter: notRequestedResult(
+          'frankfurter',
+          'Frankfurter (ECB reference rates)',
+          FRANKFURTER_DOCS_URL,
+          MARKET_STALE_AFTER_MS.frankfurter,
+        ),
+        coingecko,
+        usgs: notRequestedResult('usgs', 'USGS earthquakes', USGS_DOCS_URL, MARKET_STALE_AFTER_MS.usgs),
+        snapshot,
+      }),
+    )
+    .catch((error: unknown) => {
+      if (terminalMarketCache?.promise === promise) terminalMarketCache = null;
+      throw error;
+    });
+  terminalMarketCache = { at: nowMs, promise };
+  return promise;
+}
+
+export function clearTerminalMarketCache(): void {
+  terminalMarketCache = null;
+}
+
 // Re-exported so UI code can show the same age format as the freshness label.
 export { fmtAge };

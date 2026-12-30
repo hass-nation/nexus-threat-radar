@@ -16,6 +16,7 @@ const EMPTY = {
   country: null,
   tab: null,
   screen: null,
+  lookup: null,
   view: null,
   chokepoints: null,
   quakes: null,
@@ -266,6 +267,27 @@ describe('buildUrlSearch', () => {
     );
     const state = parseUrlState(buildUrlSearch({ country: 'DE', tab: 'news', screen: 'terminal' }, ''));
     expect(state).toMatchObject({ country: 'DE', tab: 'news', screen: 'terminal' });
+  });
+
+  it('parses and builds the terminal lookup parameter only on the terminal screen', () => {
+    expect(parseUrlState('?screen=terminal&lookup=CVE-2024-3094')).toMatchObject({
+      screen: 'terminal',
+      lookup: 'CVE-2024-3094',
+    });
+    expect(parseUrlState('?screen=terminal&lookup=%20%20BTC%20%20')).toMatchObject({ lookup: 'BTC' });
+    expect(parseUrlState('?screen=terminal&lookup=').lookup).toBeNull();
+    expect(buildUrlSearch({ screen: 'terminal', lookup: 'CVE-2024-3094' }, '')).toBe(
+      '?screen=terminal&lookup=CVE-2024-3094',
+    );
+    expect(buildUrlSearch({ screen: 'terminal', lookup: '8.8.8.8', query: 'oil' }, '')).toBe(
+      '?screen=terminal&lookup=8.8.8.8&q=oil',
+    );
+    expect(buildUrlSearch({ screen: 'terminal', lookup: '   ' }, '?screen=terminal&lookup=BTC')).toBe('?screen=terminal');
+    expect(buildUrlSearch({ screen: null, lookup: 'BTC' }, '?screen=terminal&lookup=BTC')).toBe('');
+    // The news search parameter q is separate from the terminal lookup.
+    const state = parseUrlState('?screen=terminal&lookup=BTC&q=oil');
+    expect(state.lookup).toBe('BTC');
+    expect(state.query).toBe('oil');
   });
 
   it('round-trips the full view state', () => {

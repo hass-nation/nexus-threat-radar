@@ -7,6 +7,8 @@
 // Informational only — not investment advice.
 
 import { fmtAge, fmtUtcCompact, formatCompact, formatNumber, parseTimeMs } from './format';
+import { fetchEpssSnapshot, fetchKevCatalog, type EpssSnapshot, type KevCatalog } from './cyber';
+import type { MarketSourceResult } from './marketLive';
 
 /* ------------------------------------------------------------------------ */
 /* Result envelope and source metadata                                      */
@@ -26,6 +28,8 @@ export interface TerminalSourceResult<T> {
   observed_at: number | null;
   /** Time of the most recent attempt (success or failure). */
   last_attempt_at: number;
+  /** True when these rows were restored from browser storage and not yet refreshed. */
+  cached?: boolean;
 }
 
 export interface TerminalFetchPayload<T> {
@@ -428,10 +432,12 @@ export const TERMINAL_LOOKUP_PROVIDERS = [
   'Shodan InternetDB',
   'RIPEstat',
   'MITRE CVE Services',
+  'CISA KEV',
+  'FIRST EPSS',
 ] as const;
 
 /**
- * Unique background providers plus the three on-demand lookup providers.
+ * Unique background providers plus the five on-demand lookup providers.
  * Coinbase and Kraken share one `venues` source row, so add one for the split.
  */
 export const TERMINAL_PROVIDER_COUNT =
@@ -469,6 +475,7 @@ export const BINANCE_URL = `https://api.binance.com/api/v3/ticker/24hr?symbols=$
   JSON.stringify(BINANCE_SYMBOLS),
 )}`;
 export const BINANCE_TICKER_URL = 'https://api.binance.com/api/v3/ticker/24hr';
+export const BINANCE_KLINES_URL = 'https://api.binance.com/api/v3/klines';
 export const COINPAPRIKA_URL = 'https://api.coinpaprika.com/v1/global';
 export const FEAR_GREED_URL = 'https://api.alternative.me/fng/?limit=2';
 export const DEFILLAMA_URL = 'https://api.llama.fi/v2/chains';
@@ -501,6 +508,11 @@ export const MITRE_CVE_BASE = 'https://cveawg.mitre.org/api/cve';
 
 export function goldApiUrl(symbol: string): string {
   return `${GOLD_API_BASE}/${encodeURIComponent(symbol.toUpperCase())}`;
+}
+
+/** Binance hourly klines: 25 closes span 24 hourly intervals, including the current hour. */
+export function binanceKlinesUrl(pair: string): string {
+  return `${BINANCE_KLINES_URL}?symbol=${encodeURIComponent(pair)}&interval=1h&limit=25`;
 }
 
 export function shodanUrl(ip: string): string {
@@ -555,11 +567,26 @@ export function carbonRangeUrl(nowMs: number): string {
 
 export class TerminalFetchError extends Error {
   status: number;
-  constructor(message: string, status = 0) {
+  /** Delay requested by the provider (Retry-After header), when given. */
+  retry_after_ms: number | null;
+  constructor(message: string, status = 0, retryAfterMs: number | null = null) {
     super(message);
     this.name = 'TerminalFetchError';
     this.status = status;
+    this.retry_after_ms = retryAfterMs;
   }
+}
+
+export const MAX_RETRY_AFTER_MS = 30 * MINUTE;
+
+/** Parse a Retry-After header (seconds or HTTP date); capped at 30 minutes. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Math.min(Number(text) * 1000, MAX_RETRY_AFTER_MS);
+  const date = Date.parse(text);
+  if (!Number.isFinite(date)) return null;
+  return Math.min(Math.max(0, date - Date.now()), MAX_RETRY_AFTER_MS);
 }
 
 export function terminalErrorText(error: unknown): string {
@@ -584,7 +611,11 @@ async function fetchJson(url: string, timeoutMs = 15_000): Promise<unknown> {
       throw new TerminalFetchError(`fetch failed: ${terminalErrorText(error)}`, 0);
     }
     if (!response.ok) {
-      throw new TerminalFetchError(`HTTP ${response.status}`, response.status);
+      const retryAfter =
+        response.status === 429 || response.status >= 500
+          ? parseRetryAfter(response.headers.get('retry-after'))
+          : null;
+      throw new TerminalFetchError(`HTTP ${response.status}`, response.status, retryAfter);
     }
     try {
       return (await response.json()) as unknown;
@@ -680,6 +711,42 @@ export function formatBps(value: number): string {
   const rounded = Math.abs(value) < 0.05 ? 0 : value;
   const sign = rounded > 0 ? '+' : rounded < 0 ? '-' : '±';
   return `${sign}${formatNumber(Math.abs(rounded), 1)} bps`;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Time display mode (display only; source times stay UTC)                  */
+/* ------------------------------------------------------------------------ */
+
+export type TerminalTimeMode = 'utc' | 'local';
+
+const SHORT_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** `YYYY-MM-DD HH:MM:SS UTC` or the same clock in this device's local time. */
+export function formatClockTime(ms: number, mode: TerminalTimeMode): string {
+  if (!Number.isFinite(ms)) return '—';
+  const d = new Date(ms);
+  if (mode === 'utc') {
+    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(
+      d.getUTCMinutes(),
+    )}:${pad2(d.getUTCSeconds())} UTC`;
+  }
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(
+    d.getMinutes(),
+  )}:${pad2(d.getSeconds())} LOCAL`;
+}
+
+/** `17 DEC 13:32 UTC` or the same instant in this device's local time (`LOCAL`). */
+export function formatCompactTime(ms: number, mode: TerminalTimeMode): string {
+  if (!Number.isFinite(ms)) return '—';
+  const d = new Date(ms);
+  if (mode === 'utc') {
+    return `${pad2(d.getUTCDate())} ${SHORT_MONTHS[d.getUTCMonth()]} ${pad2(d.getUTCHours())}:${pad2(
+      d.getUTCMinutes(),
+    )} UTC`;
+  }
+  return `${pad2(d.getDate())} ${SHORT_MONTHS[d.getMonth()]} ${pad2(d.getHours())}:${pad2(
+    d.getMinutes(),
+  )} LOCAL`;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -782,6 +849,19 @@ export function mapMempool(raw: unknown): MempoolFees | null {
     economy: num(r.economyFee),
     minimum: num(r.minimumFee),
   };
+}
+
+/** Closes from Binance klines rows ([openTime, open, high, low, close, …]), last 25 kept. */
+export function mapKlines(raw: unknown): number[] | null {
+  if (!Array.isArray(raw)) return null;
+  const closes: number[] = [];
+  for (const item of raw) {
+    if (!Array.isArray(item)) continue;
+    const close = num(item[4]);
+    if (close === null || close <= 0) continue;
+    closes.push(close);
+  }
+  return closes.length >= 2 ? closes.slice(-25) : null;
 }
 
 export function mapCoinbaseSpot(raw: unknown): number | null {
@@ -1518,7 +1598,8 @@ export function terminalFreshness(
   const fetchedNote = fetched !== null ? ` · last fetch ${fmtUtcCompact(fetched)}` : '';
   const refreshNote = result.error ? ` · refresh failed: ${result.error}` : '';
   const partialNote = !result.error && result.warning ? ` · partial: ${result.warning}` : '';
-  const title = `${def.provider} · ${def.label}${refreshNote}${partialNote}${fetchedNote}`;
+  const cachedNote = result.cached ? ' · cached from an earlier visit in this browser' : '';
+  const title = `${def.provider} · ${def.label}${refreshNote}${partialNote}${fetchedNote}${cachedNote}`;
   if (result.error) {
     return {
       label: fetched !== null ? `LAST GOOD · ${fmtAge(fetched, nowMs)}` : 'LAST GOOD',
@@ -1529,6 +1610,13 @@ export function terminalFreshness(
   if (fetched === null) {
     return { label: 'UNAVAILABLE', tone: 'red', title };
   }
+  if (result.cached) {
+    return {
+      label: `LAST GOOD · ${fmtAge(fetched, nowMs)}`,
+      tone: 'amber',
+      title,
+    };
+  }
   const age = Math.max(0, nowMs - fetched);
   if (result.warning) {
     return { label: `PARTIAL · ${fmtAge(fetched, nowMs)}`, tone: 'amber', title };
@@ -1537,6 +1625,60 @@ export function terminalFreshness(
     return { label: `STALE · ${fmtAge(fetched, nowMs)}`, tone: 'amber', title };
   }
   return { label: `LIVE · ${fmtAge(fetched, nowMs)}`, tone: 'green', title };
+}
+
+const HEALTH_TONE_RANK: Record<TerminalTone, number> = {
+  dim: 1,
+  green: 0,
+  amber: 2,
+  red: 3,
+  cyan: 0,
+};
+
+export interface TerminalHealthIssue {
+  key: TerminalSourceKey;
+  provider: string;
+  tone: 'red' | 'amber';
+  text: string;
+}
+
+export interface TerminalPanelHealth {
+  tone: TerminalTone;
+  label: string;
+  issues: TerminalHealthIssue[];
+}
+
+/** Worst freshness tone across one panel's sources, plus its failed or partial sources. */
+export function terminalPanelHealth(
+  results: TerminalResults,
+  keys: readonly TerminalSourceKey[],
+  nowMs: number,
+  loading: (key: TerminalSourceKey) => boolean = () => false,
+): TerminalPanelHealth {
+  const issues: TerminalHealthIssue[] = [];
+  let worst: TerminalTone = 'green';
+  let liveCount = 0;
+  for (const key of keys) {
+    const def = TERMINAL_SOURCE_DEFS[key];
+    const result = results[key];
+    const view = terminalFreshness(result, def, nowMs, loading(key));
+    if (view.tone === 'green') liveCount += 1;
+    if (HEALTH_TONE_RANK[view.tone] > HEALTH_TONE_RANK[worst]) worst = view.tone;
+    if (result?.error) {
+      issues.push({ key, provider: def.provider, tone: result.data !== null ? 'amber' : 'red', text: result.error });
+    } else if (result?.warning) {
+      issues.push({ key, provider: def.provider, tone: 'amber', text: result.warning });
+    }
+  }
+  const label =
+    issues.length > 0
+      ? `${issues.length} ISSUE${issues.length === 1 ? '' : 'S'} · ${liveCount}/${keys.length} LIVE`
+      : worst === 'green'
+        ? `ALL ${keys.length} LIVE`
+        : worst === 'dim'
+          ? 'LOADING'
+          : 'STALE OR CACHED';
+  return { tone: worst, label, issues };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -1678,6 +1820,24 @@ export interface IpLookupResult {
   ripestat_error: string | null;
 }
 
+/** CISA KEV membership for one CVE (from the NEXUS KEV catalog feed). */
+export interface CveKevContext {
+  listed: boolean;
+  date_added: number | null;
+  due_date: number | null;
+  ransomware: boolean | null;
+  vendor: string;
+  product: string;
+  name: string;
+}
+
+/** FIRST EPSS score for one CVE (from the daily KEV-CVE snapshot). */
+export interface CveEpssContext {
+  listed: boolean;
+  score: number | null;
+  percentile: number | null;
+}
+
 export interface CveLookupResult {
   id: string;
   title: string;
@@ -1690,6 +1850,16 @@ export interface CveLookupResult {
   vector: string | null;
   url: string;
   nvd_url: string;
+  /** CISA KEV context; null when the KEV feed failed (see kev_error). */
+  kev: CveKevContext | null;
+  kev_error: string | null;
+  /** Catalog release time published by CISA, when known. */
+  kev_released_at: number | null;
+  /** FIRST EPSS context; null when the snapshot failed (see epss_error). */
+  epss: CveEpssContext | null;
+  epss_error: string | null;
+  /** Score date published by FIRST for the snapshot, when known. */
+  epss_score_date: number | null;
 }
 
 export interface TickerLookupResult {
@@ -1704,6 +1874,10 @@ export interface TickerLookupResult {
   quote_volume: number | null;
   updated_at: number | null;
   url: string | null;
+  /** Hourly closes for the last 24 hours (25 points) from Binance klines; null when unavailable. */
+  sparkline: number[] | null;
+  /** Why the 24 h line is missing, when the provider request failed. */
+  sparkline_error: string | null;
 }
 
 export interface TerminalSearchHit {
@@ -1719,6 +1893,37 @@ export type TerminalLookupOutcome =
   | { kind: 'cve'; data: CveLookupResult }
   | { kind: 'ticker'; data: TickerLookupResult }
   | { kind: 'search'; query: string; hits: TerminalSearchHit[]; loadingFeeds: boolean };
+
+/** Short sentence for screen readers when a query desk lookup completes. */
+export function lookupAnnouncementText(
+  state:
+    | { status: 'idle' }
+    | { status: 'searching'; query: string }
+    | { status: 'done'; outcome: TerminalLookupOutcome }
+    | { status: 'error'; query: string; error: string },
+): string {
+  if (state.status === 'idle') return '';
+  if (state.status === 'searching') return `Looking up ${state.query}.`;
+  if (state.status === 'error') return `Lookup failed for ${state.query}.`;
+  const outcome = state.outcome;
+  switch (outcome.kind) {
+    case 'help':
+      return 'Command help is shown.';
+    case 'ip':
+      return `IP lookup ready for ${outcome.data.ip}.`;
+    case 'cve':
+      return `CVE lookup ready for ${outcome.data.id}. ${outcome.data.severity}${
+        outcome.data.score !== null ? `, CVSS ${outcome.data.score}` : ''
+      }.`;
+    case 'ticker':
+      return `Ticker lookup ready for ${outcome.data.symbol} from ${outcome.data.source}.`;
+    case 'search': {
+      const count = outcome.hits.length;
+      if (count === 0 && outcome.loadingFeeds) return 'Feeds are still loading. Run the search again in a moment.';
+      return `Search for ${outcome.query} found ${count} ${count === 1 ? 'hit' : 'hits'}.`;
+    }
+  }
+}
 
 export function mapShodan(raw: unknown, fallbackIp: string): ShodanRecord | null {
   const r = asRecord(raw);
@@ -1856,22 +2061,95 @@ export function parseCveRecord(raw: unknown): CveLookupResult | null {
     vector: best?.vector ?? null,
     url: `https://www.cve.org/CVERecord?id=${encodeURIComponent(id)}`,
     nvd_url: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(id)}`,
+    kev: null,
+    kev_error: null,
+    kev_released_at: null,
+    epss: null,
+    epss_error: null,
+    epss_score_date: null,
   };
+}
+
+const CVE_CONTEXT_TTL_MS = 10 * MINUTE;
+
+interface CveContextResult {
+  kev: MarketSourceResult<KevCatalog>;
+  epss: MarketSourceResult<EpssSnapshot>;
+}
+
+let cveContextCache: { at: number; value: CveContextResult } | null = null;
+
+/** Drop the short KEV/EPSS lookup cache (used by tests). */
+export function resetCveContextCache(): void {
+  cveContextCache = null;
+}
+
+/** Fetch the existing NEXUS KEV catalog and EPSS snapshot feeds; cache both only when both succeed. */
+async function loadCveContext(): Promise<CveContextResult> {
+  const now = Date.now();
+  if (cveContextCache && now - cveContextCache.at < CVE_CONTEXT_TTL_MS) return cveContextCache.value;
+  const [kev, epss] = await Promise.all([fetchKevCatalog(now), fetchEpssSnapshot(now)]);
+  const value = { kev, epss };
+  if (kev.status === 'ok' && epss.status === 'ok') cveContextCache = { at: now, value };
+  return value;
 }
 
 export async function lookupCve(rawId: string): Promise<CveLookupResult> {
   const id = rawId.trim().toUpperCase();
-  let raw: unknown;
-  try {
-    raw = await fetchJson(mitreCveUrl(id), 15_000);
-  } catch (error) {
+  const [recordResult, contextResult] = await Promise.allSettled([
+    fetchJson(mitreCveUrl(id), 15_000),
+    loadCveContext(),
+  ]);
+  if (recordResult.status === 'rejected') {
+    const error = recordResult.reason;
     if (error instanceof TerminalFetchError && error.status === 404) {
       throw new TerminalFetchError(`CVE record not found (${id})`, 404);
     }
     throw error;
   }
-  const parsed = parseCveRecord(raw);
+  const parsed = parseCveRecord(recordResult.value);
   if (!parsed) throw new TerminalFetchError('invalid MITRE CVE record', 200);
+  if (contextResult.status === 'fulfilled') {
+    const { kev, epss } = contextResult.value;
+    if (kev.status === 'ok' && kev.data) {
+      const entry = kev.data.entries.find((item) => item.cve === id) ?? null;
+      parsed.kev = entry
+        ? {
+            listed: true,
+            date_added: entry.date_added,
+            due_date: entry.due_date,
+            ransomware: entry.ransomware,
+            vendor: entry.vendor,
+            product: entry.product,
+            name: entry.name,
+          }
+        : {
+            listed: false,
+            date_added: null,
+            due_date: null,
+            ransomware: null,
+            vendor: '',
+            product: '',
+            name: '',
+          };
+      parsed.kev_released_at = kev.data.released_at ?? null;
+    } else {
+      parsed.kev_error = kev.error ?? 'KEV catalog unavailable';
+    }
+    if (epss.status === 'ok' && epss.data) {
+      const score = epss.data.scores.get(id) ?? null;
+      parsed.epss = score
+        ? { listed: true, score: score.epss, percentile: score.percentile }
+        : { listed: false, score: null, percentile: null };
+      parsed.epss_score_date = epss.data.score_date ?? null;
+    } else {
+      parsed.epss_error = epss.error ?? 'EPSS snapshot unavailable';
+    }
+  } else {
+    const message = terminalErrorText(contextResult.reason);
+    parsed.kev_error = message;
+    parsed.epss_error = message;
+  }
   return parsed;
 }
 
@@ -1894,21 +2172,33 @@ export async function lookupTicker(rawValue: string): Promise<TickerLookupResult
       quote_volume: null,
       updated_at: quote.updated_at,
       url: goldApiUrl(quote.symbol),
+      sparkline: null,
+      sparkline_error: null,
     };
   }
   const pair = symbol.endsWith('USDT') ? symbol : `${symbol}USDT`;
   if (!/^[A-Z0-9]{2,16}$/.test(pair)) throw new TerminalFetchError('invalid ticker symbol');
-  let raw: unknown;
-  try {
-    raw = await fetchJson(`${BINANCE_TICKER_URL}?symbol=${encodeURIComponent(pair)}`, 12_000);
-  } catch (error) {
+  const [ticker, klines] = await Promise.allSettled([
+    fetchJson(`${BINANCE_TICKER_URL}?symbol=${encodeURIComponent(pair)}`, 12_000),
+    fetchJson(binanceKlinesUrl(pair), 12_000),
+  ]);
+  if (ticker.status === 'rejected') {
+    const error = ticker.reason;
     if (error instanceof TerminalFetchError && error.status === 400) {
       throw new TerminalFetchError(`No Binance USDT pair for ${symbol}`, 400);
     }
     throw error;
   }
-  const quote = mapCryptoQuote(raw);
+  const quote = mapCryptoQuote(ticker.value);
   if (!quote) throw new TerminalFetchError('invalid Binance ticker response', 200);
+  let sparkline: number[] | null = null;
+  let sparklineError: string | null = null;
+  if (klines.status === 'fulfilled') {
+    sparkline = mapKlines(klines.value);
+    if (!sparkline) sparklineError = 'no valid kline rows';
+  } else {
+    sparklineError = terminalErrorText(klines.reason);
+  }
   return {
     source: 'Binance',
     symbol: quote.symbol,
@@ -1922,6 +2212,8 @@ export async function lookupTicker(rawValue: string): Promise<TickerLookupResult
     // Browser fetch time only: the Binance ticker payload has no update timestamp.
     updated_at: Date.now(),
     url: `https://www.binance.com/en/trade/${encodeURIComponent(quote.base)}_USDT`,
+    sparkline,
+    sparkline_error: sparklineError,
   };
 }
 
